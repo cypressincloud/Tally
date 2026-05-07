@@ -3,10 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="32dp"
-    app:cardCornerRadius="20dp"
-    app:cardElevation="8dp"
-    app:cardBackgroundColor="@color/white">
+    android:layout_margin="24dp"
+    app:cardBackgroundColor="@color/white"
+    app:cardCornerRadius="28dp"
+    app:cardElevation="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,51 +15,68 @@
         android:padding="24dp">
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="提示"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="?android:attr/textColorPrimary"
-            android:layout_marginBottom="16dp"/>
-
-        <TextView
-            android:id="@+id/tv_message"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="需要先开启照片备注功能"
-            android:textSize="16sp"
+            android:gravity="center"
+            android:text="提示"
             android:textColor="?android:attr/textColorPrimary"
-            android:lineSpacingExtra="4dp"
-            android:layout_marginBottom="24dp"/>
+            android:textSize="20sp"
+            android:textStyle="bold" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="end">
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_input_field"
+            android:padding="16dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tv_message"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="需要先开启照片备注功能"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btn_cancel"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/input_bg"
                 android:text="取消"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary"
                 android:textSize="16sp"
-                android:textColor="@color/text_secondary"
-                android:paddingHorizontal="20dp"/>
+                android:textStyle="bold"
+                app:cornerRadius="16dp"
+                app:elevation="0dp" />
 
             <Button
                 android:id="@+id/btn_go_settings"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="去设置"
-                android:textSize="16sp"
-                android:backgroundTint="@color/app_blue"
-                android:textColor="@color/real_white"
-                android:paddingHorizontal="20dp"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
                 android:layout_marginStart="8dp"
-                app:cornerRadius="12dp"/>
+                android:layout_weight="1"
+                android:backgroundTint="@color/app_blue"
+                android:text="去设置"
+                android:textAllCaps="false"
+                android:textColor="@color/real_white"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:cornerRadius="16dp" />
         </LinearLayout>
+
     </LinearLayout>
 </androidx.cardview.widget.CardView>
