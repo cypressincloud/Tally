@@ -16,7 +16,6 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
@@ -231,23 +230,36 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
     }
 
     private void confirmClear() {
-        new AlertDialog.Builder(this)
-                .setTitle("清空向量库")
-                .setMessage("将删除全部已学习的样本与锚点，此操作不可撤销。确定继续？")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("清空", (d, w) -> {
-                    final Context app = getApplicationContext();
-                    com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
-                        CategoryVectorStore.get(app).clearAll();
-                        runOnUiThread(() -> {
-                            if (isFinishing()) return;
-                            refreshStoreInfo();
-                            cardResult.setVisibility(View.GONE);
-                            Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show();
-                        });
-                    });
-                })
+        com.example.budgetapp.util.CustomDialogHelper.builder(this)
+                .title("清空向量库")
+                .message("将删除全部已学习的样本与锚点，此操作不可撤销。")
+                .extra("清空后悬浮窗不再自动选择分类，\n需要重新学习才能恢复。")
+                .cancelText("取消")
+                .confirmText("清空")
+                .confirmColorRes(R.color.income_red)
+                .onConfirm(this::clearVectorStore)
                 .show();
+    }
+
+    private void clearVectorStore() {
+        final Context app = getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+            try {
+                CategoryVectorStore.get(app).clearAll();
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    refreshStoreInfo();
+                    cardResult.setVisibility(View.GONE);
+                    Toast.makeText(this, "向量库已清空", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        Toast.makeText(this, "清空失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
     // ==================== 学习回调 ====================
