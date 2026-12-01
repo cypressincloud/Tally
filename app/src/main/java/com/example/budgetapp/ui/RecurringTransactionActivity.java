@@ -701,28 +701,44 @@ public class RecurringTransactionActivity extends AppCompatActivity {
     }
 
     /**
-     * 显示删除确认对话框
+     * 显示删除确认对话框（自定义样式）
      */
     private void showDeleteConfirmDialog(RecurringRule rule) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除周期记账")
-                .setMessage("确定要删除该周期记账规则吗？")
-                .setPositiveButton("仅删除规则", (d, which) -> {
-                    AppDatabase.databaseWriteExecutor.execute(() -> {
-                        AppDatabase.getDatabase(this).recurringRuleDao().delete(rule);
-                        runOnUiThread(() -> Toast.makeText(this, "规则已删除", Toast.LENGTH_SHORT).show());
-                    });
-                })
-                .setNegativeButton("删除规则及未来账单", (d, which) -> {
-                    AppDatabase.databaseWriteExecutor.execute(() -> {
-                        AppDatabase db = AppDatabase.getDatabase(this);
-                        db.transactionDao().deleteUnsettledTransactionsByRule(rule.id);
-                        db.recurringRuleDao().delete(rule);
-                        runOnUiThread(() -> Toast.makeText(this, "规则及未生效账单已删除", Toast.LENGTH_SHORT).show());
-                    });
-                })
-                .setNeutralButton("取消", null)
-                .show();
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_delete_recurring_rule, null);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setView(view);
+        AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+
+        view.findViewById(R.id.option_rule_only).setOnClickListener(v -> {
+            dialog.dismiss();
+            deleteRecurringRule(rule, false);
+        });
+        view.findViewById(R.id.option_rule_and_bills).setOnClickListener(v -> {
+            dialog.dismiss();
+            deleteRecurringRule(rule, true);
+        });
+        view.findViewById(R.id.btn_delete_cancel).setOnClickListener(v -> dialog.dismiss());
+
+        dialog.show();
+    }
+
+    /**
+     * @param withBills true = 同时删除尚未生效的账单
+     */
+    private void deleteRecurringRule(RecurringRule rule, boolean withBills) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            AppDatabase db = AppDatabase.getDatabase(this);
+            if (withBills) {
+                db.transactionDao().deleteUnsettledTransactionsByRule(rule.id);
+            }
+            db.recurringRuleDao().delete(rule);
+            runOnUiThread(() -> Toast.makeText(this,
+                    withBills ? "规则及未生效账单已删除" : "规则已删除",
+                    Toast.LENGTH_SHORT).show());
+        });
     }
 
     /**

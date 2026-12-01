@@ -38,9 +38,11 @@ public class AutoRenewalActivity extends AppCompatActivity {
         setContentView(R.layout.activity_auto_renewal);
 
         View rootView = findViewById(R.id.root_layout);
+        // 保留布局里声明的 paddingTop（与其它设置页统一的 16dp 上边距），再叠加系统栏 inset
+        final int basePaddingTop = rootView.getPaddingTop();
         ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
             androidx.core.graphics.Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            v.setPadding(insets.left, basePaddingTop + insets.top, insets.right, insets.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
 

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  无水波纹的单选按钮。
+  Material3 默认 RadioButton 按下时会有圆形 state layer（水波纹），
+  这里用纯 shape 选择器替代，只保留选中/未选中两态。
+  外层 inset 10dp 让 20dp 的圆点居中在 40dp 的按钮区域内，保持与默认样式一致的行高与文字起始位置。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 选中：蓝色圆环 + 实心圆点 -->
+    <item android:state_checked="true">
+        <inset
+            android:insetBottom="10dp"
+            android:insetLeft="10dp"
+            android:insetRight="10dp"
+            android:insetTop="10dp">
+            <layer-list>
+                <item>
+                    <shape android:shape="oval">
+                        <size
+                            android:width="20dp"
+                            android:height="20dp" />
+                        <solid android:color="@android:color/transparent" />
+                        <stroke
+                            android:width="2dp"
+                            android:color="@color/app_blue" />
+                    </shape>
+                </item>
+                <item
+                    android:width="10dp"
+                    android:height="10dp"
+                    android:gravity="center">
+                    <shape android:shape="oval">
+                        <size
+                            android:width="10dp"
+                            android:height="10dp" />
+                        <solid android:color="@color/app_blue" />
+                    </shape>
+                </item>
+            </layer-list>
+        </inset>
+    </item>
+
+    <!-- 未选中：灰色圆环 -->
+    <item>
+        <inset
+            android:insetBottom="10dp"
+            android:insetLeft="10dp"
+            android:insetRight="10dp"
+            android:insetTop="10dp">
+            <shape android:shape="oval">
+                <size
+                    android:width="20dp"
+                    android:height="20dp" />
+                <solid android:color="@android:color/transparent" />
+                <stroke
+                    android:width="2dp"
+                    android:color="#B0B0B0" />
+            </shape>
+        </inset>
+    </item>
+</selector>

@@ -1,10 +1,11 @@
 package com.example.budgetapp.ui;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.net.Uri;
+import android.net.Uri;import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.LayoutInflater;
@@ -35,6 +36,9 @@ import com.example.budgetapp.R;
 import com.example.budgetapp.util.AssistantConfig;
 import com.example.budgetapp.util.KeywordManager;
 import com.example.budgetapp.util.ShizukuManager;
+import com.example.budgetapp.vector.BgeEmbedder;
+import com.example.budgetapp.vector.CategoryVectorStore;
+import com.example.budgetapp.vector.VectorConfig;
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService;
 
 import java.util.ArrayList;
@@ -71,6 +75,12 @@ public class AssistantManagerActivity extends AppCompatActivity {
     private TextView tvShizukuStatus;
     private SharedPreferences sp;
 
+    // ===== 向量模型智能分类 =====
+    private SwitchCompat switchVectorCategory;
+    private TextView tvVectorStatus;
+    /** 本次页面生命周期内是否已检查过"空库自动学习"，避免反复触发 */
+    private boolean autoLearnChecked = false;
+
     // 监听 Shizuku 权限申请结果
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
         if (requestCode == REQUEST_CODE_SHIZUKU) {
@@ -79,12 +89,12 @@ public class AssistantManagerActivity extends AppCompatActivity {
                     Toast.makeText(this, "Shizuku 授权成功", Toast.LENGTH_SHORT).show();
                     enableKeepAliveAndAccessibility();
                 } else {
-                    Toast.makeText(this, "用户拒绝了 Shizuku 授权", Toast.LENGTH_SHORT).show();
                     if (switchShizukuKeepAlive != null) {
                         switchShizukuKeepAlive.setChecked(false);
                     }
                     sp.edit().putBoolean(KEY_SHIZUKU_ENABLED, false).apply();
                     updateShizukuStatusDisplay();
+                    showShizukuPermissionDeniedDialog();
                 }
             });
         }
@@ -176,6 +186,13 @@ public class AssistantManagerActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         loadData();
+        refreshVectorStatus();
+
+        // 之前已开启开关但从没学过 → 进页面时补一次自动学习
+        if (!autoLearnChecked && VectorConfig.isEnabled(this)) {
+            autoLearnChecked = true;
+            autoLearnIfEmpty();
+        }
 
         // ===== 新增：页面回到前台时更新 Shizuku 状态，并在已配置时尝试自愈拉起 =====
         updateShizukuStatusDisplay();
@@ -235,6 +252,9 @@ public class AssistantManagerActivity extends AppCompatActivity {
             Intent intent = new Intent(AssistantManagerActivity.this, KeywordSettingActivity.class);
             startActivity(intent);
         });
+
+        // ===== 向量模型智能分类 =====
+        initVectorCard();
 
         // ===== 新增 Shizuku 视图绑定与事件监听 =====
         switchShizukuKeepAlive = findViewById(R.id.switchShizukuKeepAlive);
@@ -350,29 +370,161 @@ public class AssistantManagerActivity extends AppCompatActivity {
     }
 
     private void showShizukuNotRunningDialog() {
-        new AlertDialog.Builder(this)
-                .setTitle("Shizuku 未运行")
-                .setMessage("Shizuku 是一个能通过 ADB 无线调试或 Root 赋予应用系统权限的工具。\n\n如需免跳转自动开启无障碍并保活后台，请先安装并启动 Shizuku。")
-                .setPositiveButton("打开/下载 Shizuku", (dialog, which) -> {
-                    try {
-                        Intent intent = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
-                        if (intent != null) {
-                            startActivity(intent);
-                        } else {
-                            Intent marketIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=moe.shizuku.privileged.api"));
-                            startActivity(marketIntent);
-                        }
-                    } catch (Exception e) {
-                        Intent webIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"));
-                        startActivity(webIntent);
-                    }
-                })
-                .setNegativeButton("取消", null)
+        com.example.budgetapp.util.CustomDialogHelper.builder(this)
+                .title("Shizuku 未运行")
+                .message("Shizuku 能通过无线调试或 Root 赋予应用系统权限。\n开启后可免跳转自动激活无障碍，并保持后台存活。")
+                .extra("1. 安装并打开 Shizuku\n2. 用「无线调试」或 Root 启动服务\n3. 回到本页重新打开右侧开关")
+                .cancelText("稍后再说")
+                .confirmText("打开 Shizuku")
+                .confirmColorRes(R.color.app_blue)
+                .onConfirm(this::openShizukuOrDownload)
                 .show();
     }
 
-    private void checkAccessibilityPermission() {
-        if (!isAccessibilitySettingsOn()) {
+    /** 打开 Shizuku，未安装则跳应用市场，再兜底跳官网 */
+    private void openShizukuOrDownload() {
+        try {
+            Intent intent = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (intent != null) {
+                startActivity(intent);
+            } else {
+                Intent marketIntent = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=moe.shizuku.privileged.api"));
+                startActivity(marketIntent);
+            }
+        } catch (Exception e) {
+            Intent webIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"));
+            startActivity(webIntent);
+        }
+    }
+
+    /** Shizuku 授权被拒绝时的引导弹窗 */
+    private void showShizukuPermissionDeniedDialog() {
+        com.example.budgetapp.util.CustomDialogHelper.builder(this)
+                .title("未获得 Shizuku 授权")
+                .message("需要 Shizuku 授权，才能免跳转激活无障碍服务并保持后台存活。")
+                .extra("如果之前误点了「拒绝」，请打开 Shizuku → 授权管理 → 找到 Tally → 允许；\n也可以直接点下方「重新申请」。")
+                .cancelText("取消")
+                .confirmText("重新申请")
+                .confirmColorRes(R.color.app_blue)
+                .onConfirm(() -> ShizukuManager.requestPermission(REQUEST_CODE_SHIZUKU))
+                .show();
+    }
+
+    // ==================== 向量模型智能分类 ====================
+
+    private void initVectorCard() {
+        switchVectorCategory = findViewById(R.id.switchVectorCategory);
+        tvVectorStatus = findViewById(R.id.tvVectorStatus);
+
+        if (switchVectorCategory != null) {
+            switchVectorCategory.setChecked(VectorConfig.isEnabled(this));
+            switchVectorCategory.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                VectorConfig.setEnabled(this, isChecked);
+                if (isChecked) {
+                    BgeEmbedder.get(this).warmUpAsync();
+                    Toast.makeText(this, "已开启向量智能分类", Toast.LENGTH_SHORT).show();
+                    autoLearnIfEmpty();
+                }
+                refreshVectorStatus();
+            });
+        }
+
+        View card = findViewById(R.id.cardVector);
+        if (card != null) {
+            card.setOnClickListener(v ->
+                    startActivity(new Intent(AssistantManagerActivity.this, VectorLearningActivity.class)));
+        }
+    }
+
+    private void refreshVectorStatus() {
+        if (tvVectorStatus == null) return;
+        if (!VectorConfig.isEnabled(this)) {
+            tvVectorStatus.setText("开启后按语义自动选分类");
+            return;
+        }
+        if (!BgeEmbedder.get(this).isReady()) {
+            tvVectorStatus.setText("模型加载中… 点击进入学习");
+            BgeEmbedder.get(this).warmUpAsync();
+            return;
+        }
+        // 数据库查询必须放后台线程，Room 默认禁止主线程访问
+        final Context app = getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+            try {
+                CategoryVectorStore store = CategoryVectorStore.get(app);
+                int count = store.count();
+                int cats = store.countDistinctCategories();
+                int pairs = store.countDistinctPairs();
+                runOnUiThread(() -> {
+                    if (isFinishing() || tvVectorStatus == null) return;
+                    if (count == 0) {
+                        tvVectorStatus.setText("尚未学习，点击进入学习");
+                    } else {
+                        tvVectorStatus.setText("已学习 " + count + " 条 · "
+                                + cats + " 个分类 · " + pairs + " 个细分类");
+                    }
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && tvVectorStatus != null) {
+                        tvVectorStatus.setText("向量库不可用，点击进入学习页查看");
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * 开关打开但向量库还是空的 → 自动从本机账单学一次。
+     * 否则用户会一直看到兜底分类，误以为功能没生效。
+     */
+    private void autoLearnIfEmpty() {
+        final Context app = getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+            try {
+                if (CategoryVectorStore.get(app).count() > 0) return;
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        Toast.makeText(this, "正在从本机账单学习，稍后生效…", Toast.LENGTH_LONG).show();
+                    }
+                });
+                com.example.budgetapp.vector.VectorLearningPipeline.startLocal(app,
+                        new com.example.budgetapp.vector.VectorLearningPipeline.Listener() {
+                            @Override
+                            public void onStage(int stage, String label) {
+                            }
+
+                            @Override
+                            public void onProgress(int done, int total) {
+                            }
+
+                            @Override
+                            public void onFinished(com.example.budgetapp.vector.VectorLearningPipeline.LearnResult r) {
+                                runOnUiThread(() -> {
+                                    if (isFinishing()) return;
+                                    refreshVectorStatus();
+                                    Toast.makeText(AssistantManagerActivity.this,
+                                            "学习完成：" + r.kept + " 条", Toast.LENGTH_SHORT).show();
+                                });
+                            }
+
+                            @Override
+                            public void onError(String msg) {
+                                runOnUiThread(() -> {
+                                    if (isFinishing()) return;
+                                    refreshVectorStatus();
+                                    Toast.makeText(AssistantManagerActivity.this,
+                                            "自动学习失败：" + msg, Toast.LENGTH_LONG).show();
+                                });
+                            }
+                        });
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void checkAccessibilityPermission() {        if (!isAccessibilitySettingsOn()) {
             AlertDialog.Builder builder = new AlertDialog.Builder(this);
             View view = LayoutInflater.from(this).inflate(R.layout.dialog_permission_request, null);
             builder.setView(view);

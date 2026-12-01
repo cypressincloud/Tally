@@ -1470,6 +1470,7 @@ public class RecordFragment extends Fragment {
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
 
         TextView tvDate = dialogView.findViewById(R.id.tv_dialog_date);
+        final TextView tvCategoryHint = dialogView.findViewById(R.id.tv_category_hint);
         RadioGroup rgType = dialogView.findViewById(R.id.rg_type);
         RecyclerView rvCategory = dialogView.findViewById(R.id.rv_category);
         EditText etAmount = dialogView.findViewById(R.id.et_amount);
@@ -1661,6 +1662,8 @@ public class RecordFragment extends Fragment {
             } else {
                 etCustomCategory.setVisibility(View.GONE);
             }
+            com.example.budgetapp.util.CategoryHintHelper.refresh(
+                    tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory);
         });
 
         categoryAdapter.setOnCategoryLongClickListener(category -> {
@@ -1732,6 +1735,8 @@ public class RecordFragment extends Fragment {
                             categoryAdapter.setSelectedCategory(category);
                             selectedCategory[0] = category;
                             etCustomCategory.setVisibility(View.GONE);
+                            com.example.budgetapp.util.CategoryHintHelper.refresh(
+                                    tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory);
                             subCatDialog.dismiss();
                         });
                         cgSubCategories.addView(chip);
@@ -1860,7 +1865,14 @@ public class RecordFragment extends Fragment {
                     etCustomCategory.setVisibility(View.GONE);
                 }
             }
+            com.example.budgetapp.util.CategoryHintHelper.refresh(
+                    tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory);
         });
+
+        // 自定义分类输入时实时刷新提示
+        com.example.budgetapp.util.CategoryHintHelper.bindCustomWatcher(etCustomCategory, () ->
+                com.example.budgetapp.util.CategoryHintHelper.refresh(
+                        tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory));
 
         if (existingTransaction != null) {
             btnSave.setText("保存修改");
@@ -2172,6 +2184,10 @@ public class RecordFragment extends Fragment {
                 }
             }
         });
+
+        // 打开时先渲染一次当前分类
+        com.example.budgetapp.util.CategoryHintHelper.refresh(
+                tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory);
 
         dialog.show();
     }

@@ -23,6 +23,9 @@ public interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY date DESC")
     LiveData<List<Transaction>> getAllTransactions();
 
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    Transaction getByIdSync(int id);
+
     @Query("SELECT * FROM transactions")
     List<Transaction> getAllTransactionsSync();
 

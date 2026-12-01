@@ -38,7 +38,7 @@
                     <RelativeLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="16dp">
+                        android:layout_marginBottom="4dp">
 
                         <ImageView
                             android:id="@+id/iv_window_exclude_budget"
@@ -59,6 +59,18 @@
                             android:textStyle="bold"
                             android:textColor="?android:attr/textColorPrimary"/>
                     </RelativeLayout>
+
+                    <!-- 当前选中的分类：只选一级时显示「购物」，选了二级显示「购物 - 日用」 -->
+                    <TextView
+                        android:id="@+id/tv_window_category_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:gravity="center"
+                        android:text=""
+                        android:textColor="#888888"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rv_window_category"
