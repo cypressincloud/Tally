@@ -10,10 +10,29 @@ android {
         applicationId = "com.example.budgetapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 106
-        versionName = "3.8.5"
+        versionCode = 107
+        versionName = "3.8.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // ONNX Runtime 只保留真机常用 ABI，去掉 x86 可省约 15MB
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    // .onnx 不能被 aapt 压缩，否则 ORT 需要先解压，启动更慢且占双份空间
+    androidResources {
+        noCompress += listOf("onnx")
+    }
+
+    // 导出 Room schema，用于核对迁移 SQL 是否与实体定义一致
+    defaultConfig {
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += mapOf("room.schemaLocation" to "$projectDir/schemas")
+            }
+        }
     }
 
     buildTypes {
@@ -91,5 +110,8 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.0")
 
     implementation("com.caverock:androidsvg-aar:1.4")
+
+    // 9. 本地文本向量推理（无障碍智能分类）
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
 
 }

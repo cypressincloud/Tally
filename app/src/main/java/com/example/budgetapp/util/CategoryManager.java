@@ -29,11 +29,30 @@ public class CategoryManager {
     public static void saveExpenseCategories(Context context, List<String> list) {
         saveList(context, KEY_EXPENSE, list);
         com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
+        scheduleAnchorRebuild(context);
     }
 
     public static void saveIncomeCategories(Context context, List<String> list) {
         saveList(context, KEY_INCOME, list);
         com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
+        scheduleAnchorRebuild(context);
+    }
+
+    /**
+     * 【向量分类】分类体系变化后重建锚点（FR-3.7）。
+     * 异步执行，失败静默——锚点只是加速项，缺了会自动退化为纯样本检索。
+     */
+    private static void scheduleAnchorRebuild(Context context) {
+        try {
+            final Context app = context.getApplicationContext();
+            com.example.budgetapp.vector.BgeEmbedder.get(app).executor().execute(() -> {
+                try {
+                    com.example.budgetapp.vector.CategoryVectorStore.get(app).rebuildAnchors(app);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     // 【新增】二级分类开关状态
@@ -46,6 +65,7 @@ public class CategoryManager {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         prefs.edit().putBoolean(KEY_ENABLE_SUB_CATEGORY, enabled).apply();
         com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
+        scheduleAnchorRebuild(context);
     }
 
     // 【新增】获取某分类的二级分类列表
@@ -57,6 +77,7 @@ public class CategoryManager {
     public static void saveSubCategories(Context context, String parentCategory, List<String> list) {
         saveList(context, "sub_cat_" + parentCategory, list);
         com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
+        scheduleAnchorRebuild(context);
     }
 
     private static List<String> getList(Context context, String key, String defaultValue) {

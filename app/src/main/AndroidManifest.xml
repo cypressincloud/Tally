@@ -143,6 +143,13 @@
             android:exported="false"/>
 
         <activity
+            android:name=".ui.VectorLearningActivity"
+            android:label="向量模型学习"
+            android:theme="@style/Theme.BudgetApp"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ui.SecuritySettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait"/>

@@ -10,7 +10,8 @@ import androidx.annotation.NonNull;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-@Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class}, version = 27, exportSchema = false)
+@Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
+        CategoryVector.class, CategoryAnchor.class}, version = 28, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -19,6 +20,12 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract GoalDao goalDao();
     
     public abstract RecurringRuleDao recurringRuleDao();
+
+    /** 向量库：分类样本 */
+    public abstract CategoryVectorDao categoryVectorDao();
+
+    /** 向量库：分类锚点 */
+    public abstract CategoryAnchorDao categoryAnchorDao();
 
     private static volatile AppDatabase INSTANCE;
     private static final int NUMBER_OF_THREADS = 4;
@@ -229,6 +236,54 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    // 【向量分类】27 -> 28：新增 category_vectors / category_anchors 两张表
+    static final Migration MIGRATION_27_28 = new Migration(27, 28) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            // 这两张表是本次新增的，迁移时一定不存在。
+            // 先 DROP 是为了防御：若上一次迁移因校验失败留下半成品表，这里可以自愈重建。
+            database.execSQL("DROP TABLE IF EXISTS `category_vectors`");
+            database.execSQL("DROP TABLE IF EXISTS `category_anchors`");
+
+            database.execSQL("CREATE TABLE IF NOT EXISTS `category_vectors` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`textHash` TEXT NOT NULL, " +
+                    "`rawText` TEXT NOT NULL, " +
+                    "`coreText` TEXT NOT NULL, " +
+                    "`type` INTEGER NOT NULL, " +
+                    "`category` TEXT NOT NULL, " +
+                    "`subCategory` TEXT NOT NULL, " +
+                    "`vector` BLOB NOT NULL, " +
+                    "`weight` REAL NOT NULL, " +
+                    "`hitCount` INTEGER NOT NULL, " +
+                    "`source` INTEGER NOT NULL, " +
+                    "`transactionId` INTEGER NOT NULL, " +
+                    "`modelVersion` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`lastHitAt` INTEGER NOT NULL)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_category_vectors_type_category_subCategory` " +
+                    "ON `category_vectors` (`type`, `category`, `subCategory`)");
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_category_vectors_textHash_type_category_subCategory` " +
+                    "ON `category_vectors` (`textHash`, `type`, `category`, `subCategory`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_category_vectors_transactionId` " +
+                    "ON `category_vectors` (`transactionId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_category_vectors_modelVersion` " +
+                    "ON `category_vectors` (`modelVersion`)");
+
+            database.execSQL("CREATE TABLE IF NOT EXISTS `category_anchors` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`type` INTEGER NOT NULL, " +
+                    "`category` TEXT NOT NULL, " +
+                    "`subCategory` TEXT NOT NULL, " +
+                    "`anchorText` TEXT NOT NULL, " +
+                    "`vector` BLOB NOT NULL, " +
+                    "`modelVersion` TEXT NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL)");
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_category_anchors_type_category_subCategory` " +
+                    "ON `category_anchors` (`type`, `category`, `subCategory`)");
+        }
+    };
+
     public static AppDatabase getDatabase(final Context context) {
         if (INSTANCE == null) {
             synchronized (AppDatabase.class) {
@@ -245,7 +300,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
-                                    MIGRATION_26_27
+                                    MIGRATION_26_27, MIGRATION_27_28
                             )
                             .fallbackToDestructiveMigration()
                             .build();

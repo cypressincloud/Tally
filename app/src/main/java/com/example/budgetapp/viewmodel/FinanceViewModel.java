@@ -151,14 +151,29 @@ public class FinanceViewModel extends AndroidViewModel {
             transactionDao.delete(transaction);
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate(); // 【新增】
+            // 【向量分类】账单删除后同步删除对应样本（FR-6.5）
+            try {
+                if (transaction != null && transaction.id > 0) {
+                    com.example.budgetapp.vector.VectorLearningQueue.get(getApplication())
+                            .enqueueDelete(transaction.id);
+                }
+            } catch (Throwable ignored) {
+            }
         });
     }
 
     public void updateTransaction(Transaction transaction) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
+            // 【向量分类】先取旧值，判断分类是否被修改（FR-6）
+            Transaction old = null;
+            try {
+                old = transactionDao.getByIdSync(transaction.id);
+            } catch (Throwable ignored) {
+            }
             transactionDao.update(transaction);
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate(); // 【新增】
+            syncVectorSample(old, transaction);
         });
     }
 
@@ -265,7 +280,41 @@ public class FinanceViewModel extends AndroidViewModel {
             });
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate(); // 【新增】事务完成后通知刷新
+            syncVectorSample(oldTx, newTx);
         });
+    }
+
+    /**
+     * 【向量分类】应用内修改分类后重新学习（FR-6）。
+     *
+     * 只改标签不重算向量；文本变了才重新 embedding。类型变成转账/借还时删除样本。
+     */
+    private void syncVectorSample(Transaction oldTx, Transaction newTx) {
+        try {
+            if (newTx == null || newTx.id <= 0) return;
+            if (!com.example.budgetapp.vector.VectorConfig.isEnabled(getApplication())) return;
+
+            // 变成转账/借入/借出 → 不属于分类学习范围，删除样本
+            if (newTx.type != 0 && newTx.type != 1) {
+                com.example.budgetapp.vector.VectorLearningQueue.get(getApplication())
+                        .enqueueDelete(newTx.id);
+                return;
+            }
+
+            boolean catChanged = oldTx == null || !eq(oldTx.category, newTx.category);
+            boolean subChanged = oldTx == null || !eq(oldTx.subCategory, newTx.subCategory);
+            boolean textChanged = oldTx == null || !eq(oldTx.note, newTx.note);
+            if (!catChanged && !subChanged && !textChanged) return;
+
+            com.example.budgetapp.vector.VectorLearningQueue.get(getApplication())
+                    .enqueueRelabel(newTx.id, newTx.note, newTx.type,
+                            newTx.category, newTx.subCategory, textChanged);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean eq(String a, String b) {
+        return (a == null ? "" : a).equals(b == null ? "" : b);
     }
 
     // 【增强】撤回账单对己方资产的影响 (兼容 0支出, 1收入, 3负债, 4借出)

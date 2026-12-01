@@ -49,6 +49,15 @@ public class MyApplication extends Application {
         // 2. 启动守护 Worker
         AccessibilityGuardWorker.startPeriodicWork(this);
 
+        // 3. 【向量分类】模型预热 + 消费上次遗留的学习队列（失败静默，不影响启动）
+        try {
+            if (com.example.budgetapp.vector.VectorConfig.isEnabled(this)) {
+                com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
+                com.example.budgetapp.vector.VectorLearningQueue.get(this).resumePending();
+            }
+        } catch (Throwable ignored) {
+        }
+
         // 1. 监听系统锁屏广播（一旦屏幕熄灭，就将状态改为未解锁）
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         registerReceiver(new BroadcastReceiver() {

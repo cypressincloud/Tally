@@ -7,16 +7,18 @@
     android:layout_height="match_parent"
     android:background="@color/bar_background"
     android:importantForAccessibility="noHideDescendants"
+    android:paddingTop="16dp"
     android:orientation="vertical">
 
-    <!-- 1. 顶部标题栏 (与设置页面其他子页面保持一致：大标题 28sp，加粗) -->
+    <!-- 1. 顶部标题栏
+         与 activity_currency_settings 完全对齐：根布局 paddingTop=16dp + 标题 paddingTop=8dp -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:paddingHorizontal="16dp"
         android:paddingTop="8dp"
-        android:paddingBottom="16dp">
+        android:paddingBottom="24dp">
 
         <TextView
             android:layout_width="0dp"
