@@ -1,0 +1,457 @@
+package com.example.budgetapp.xiaoai;
+
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.Log;
+import android.widget.Toast;
+
+import com.example.budgetapp.BackupManager;
+import com.example.budgetapp.database.AppDatabase;
+import com.example.budgetapp.database.AssetAccount;
+import com.example.budgetapp.database.Transaction;
+import com.example.budgetapp.util.AssistantConfig;
+import com.example.budgetapp.util.AutoAssetManager;
+import com.example.budgetapp.util.AutoTrackLogManager;
+
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 接收来自超级小爱 / 小米钱包 LSPosed Hook 转发的 AI 记账广播，执行静默入账与原地补全。
+ */
+public class XiaoAiBillReceiver extends BroadcastReceiver {
+    private static final String TAG = "XiaoAiBillReceiver";
+    private static final ExecutorService SERIAL_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService AI_REFINE_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    // 匹配超级小爱卡片标题，例如 "支出38元-餐饮"、"收入120.5元-工资"
+    private static final Pattern TITLE_PATTERN = Pattern.compile("(支出|收入)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*元?(?:\\s*[-—:：]\\s*(.+))?");
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (context == null || intent == null) return;
+        String action = intent.getAction();
+        if (!XiaoAiHookConfig.ACTION_XIAOAI_BILL_BASIC.equals(action)
+                && !XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)) {
+            return;
+        }
+
+        if (!XiaoAiHookConfig.isEnabled(context)) {
+            Log.d(TAG, "XiaoAi hijack disabled in settings, ignoring action=" + action);
+            return;
+        }
+
+        final Context appContext = context.getApplicationContext();
+        final PendingResult pendingResult = goAsync();
+
+        SERIAL_EXECUTOR.execute(() -> {
+            try {
+                if (XiaoAiHookConfig.ACTION_XIAOAI_BILL_BASIC.equals(action)) {
+                    handleBasicBill(appContext, intent);
+                } else if (XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)) {
+                    handleDetailBill(appContext, intent);
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to process XiaoAi bill broadcast", t);
+                logTrack(appContext, "处理小爱账单异常: " + t.getMessage());
+            } finally {
+                pendingResult.finish();
+            }
+        });
+    }
+
+    /**
+     * 第一段：超级小爱卡片基础信息（毫秒级到达，先保底落库）
+     */
+    private void handleBasicBill(Context context, Intent intent) {
+        String billId = intent.getStringExtra(XiaoAiHookConfig.EXTRA_BILL_ID);
+        String title = intent.getStringExtra(XiaoAiHookConfig.EXTRA_TITLE);
+        String subTitle = intent.getStringExtra(XiaoAiHookConfig.EXTRA_SUB_TITLE);
+        String appName = intent.getStringExtra(XiaoAiHookConfig.EXTRA_APP_NAME);
+
+        if (TextUtils.isEmpty(title)) return;
+        Matcher matcher = TITLE_PATTERN.matcher(title.trim());
+        if (!matcher.find()) {
+            logTrack(context, "无法解析小爱卡片标题: " + title);
+            return;
+        }
+
+        int txType = "收入".equals(matcher.group(1)) ? 1 : 0;
+        double amount;
+        try {
+            amount = Double.parseDouble(matcher.group(2));
+        } catch (Exception e) {
+            return;
+        }
+        if (amount <= 0) return;
+
+        String rawCategory = matcher.group(3) != null ? matcher.group(3).trim() : "";
+        long timestamp = parseSubTitleTime(subTitle);
+
+        // 若该 billId 已被完整详情入账过，不再用精简版覆盖
+        if (!TextUtils.isEmpty(billId) && XiaoAiBillStore.getLocalTxId(context, billId) > 0) {
+            logTrack(context, "billId=" + billId + " 已入账，跳过基础版重复写入");
+            return;
+        }
+
+        // 基础版使用极速本地匹配（<50ms，不发网络请求）
+        XiaoAiCategoryMatcher.MatchResult matched = XiaoAiCategoryMatcher.matchFast(
+                context, txType, rawCategory, "");
+
+        int assetId = resolveAssetId(context, appName, "");
+        String noteText = formatNoteWithTime(timestamp, rawCategory);
+
+        Transaction tx = new Transaction(timestamp, txType, matched.category, amount, noteText, "");
+        tx.subCategory = matched.subCategory;
+        tx.assetId = assetId;
+        tx.isSettled = true;
+
+        AppDatabase db = AppDatabase.getDatabase(context);
+        long insertedId = db.transactionDao().insertAndReturnId(tx);
+        int localId = (int) insertedId;
+        if (!TextUtils.isEmpty(billId) && localId > 0) {
+            XiaoAiBillStore.bindBillId(context, billId, localId);
+        }
+
+        applyAssetBalanceDelta(db, assetId, txType, amount);
+        BackupManager.triggerAutoUploadIfEnabled(context);
+
+        logTrack(context, String.format(Locale.CHINA,
+                "[小爱基础入账] billId=%s txId=%d %s ¥%.2f 分类=%s/%s 备注=%s 来源=%s",
+                billId, localId, txType == 1 ? "收入" : "支出", amount,
+                tx.category, tx.subCategory, tx.note, appName));
+
+        // 若小米钱包被系统杀后台，通过 bindService 静默拉起钱包并携带 billId + 消费时间锚点触发详情补全
+        if (!TextUtils.isEmpty(billId)) {
+            wakeWalletToFetchDetail(context, billId, timestamp);
+        }
+
+        showQuickToast(context, String.format(Locale.CHINA,
+                "小爱AI记账已同步：%s ¥%.2f [%s]",
+                txType == 1 ? "收入" : "支出", amount, formatCatLabel(tx.category, tx.subCategory)));
+    }
+
+    /**
+     * 第二段：小米钱包完整账单明细（含准确 note 备注与二级分类，原地补全或新建）
+     */
+    private void handleDetailBill(Context context, Intent intent) throws Exception {
+        String detailJsonStr = intent.getStringExtra(XiaoAiHookConfig.EXTRA_DETAIL_JSON);
+        if (TextUtils.isEmpty(detailJsonStr)) return;
+
+        JSONObject item = new JSONObject(detailJsonStr);
+        String billId = item.optString("id", "");
+        if (TextUtils.isEmpty(billId)) {
+            billId = intent.getStringExtra(XiaoAiHookConfig.EXTRA_BILL_ID);
+        }
+
+        long amountCents = item.optLong("amount", 0L);
+        if (amountCents <= 0) return;
+        double amount = amountCents / 100.0;
+
+        // 小米钱包: type=2 为支出, type=1 为收入
+        int miType = item.optInt("type", 2);
+        int txType = (miType == 1) ? 1 : 0;
+
+        long timestamp = item.optLong("time", System.currentTimeMillis());
+        if (timestamp <= 0) timestamp = System.currentTimeMillis();
+
+        String rawNote = item.optString("note", "").trim();
+        String miCategoryName = item.optString("categoryName", "").trim();
+        int fromApp = item.optInt("fromApp", 0);
+        String sourcePkg = mapFromAppToPackage(fromApp);
+
+        // 第 1 步（<50ms 立即落库完整备注）：走本地缓存 -> 离线向量模型 -> 实时分类树匹配
+        XiaoAiCategoryMatcher.MatchResult fast = XiaoAiCategoryMatcher.matchFast(
+                context, txType, miCategoryName, rawNote);
+
+        AppDatabase db = AppDatabase.getDatabase(context);
+        int existingTxId = !TextUtils.isEmpty(billId) ? XiaoAiBillStore.getLocalTxId(context, billId) : -1;
+        final int targetTxId;
+
+        if (existingTxId > 0) {
+            Transaction existing = db.transactionDao().getByIdSync(existingTxId);
+            if (existing != null) {
+                double oldAmount = existing.amount;
+                int oldType = existing.type;
+                int oldAssetId = existing.assetId;
+
+                int newAssetId = existing.assetId > 0 ? existing.assetId : resolveAssetId(context, sourcePkg, rawNote);
+
+                existing.date = timestamp;
+                existing.type = txType;
+                existing.amount = amount;
+                existing.category = fast.category;
+                existing.subCategory = fast.subCategory;
+                String cleanRemark = !TextUtils.isEmpty(fast.remark) ? fast.remark : rawNote;
+                existing.note = formatNoteWithTime(timestamp, cleanRemark);
+                existing.assetId = newAssetId;
+
+                db.transactionDao().update(existing);
+                targetTxId = existingTxId;
+
+                if (oldAssetId != newAssetId || oldType != txType || Math.abs(oldAmount - amount) > 0.001) {
+                    revertAssetBalanceDelta(db, oldAssetId, oldType, oldAmount);
+                    applyAssetBalanceDelta(db, newAssetId, txType, amount);
+                }
+
+                BackupManager.triggerAutoUploadIfEnabled(context);
+                logTrack(context, String.format(Locale.CHINA,
+                        "[小爱详情秒补] billId=%s txId=%d %s ¥%.2f 分类=%s/%s 备注=%s (src=%s)",
+                        billId, existingTxId, txType == 1 ? "收入" : "支出", amount,
+                        existing.category, existing.subCategory, existing.note, fast.source));
+
+                showQuickToast(context, String.format(Locale.CHINA,
+                        "已同步小爱账单：[%s] %s",
+                        formatCatLabel(existing.category, existing.subCategory), cleanRemark));
+            } else {
+                targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast);
+            }
+        } else {
+            targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast);
+        }
+
+        // 第 2 步（后台异步云端 AI 精排，绝不阻塞完整备注显示）
+        if (!fast.confident && targetTxId > 0) {
+            scheduleAsyncAiRefinement(context, targetTxId, billId, timestamp, txType, miCategoryName, rawNote);
+        }
+    }
+
+    private int insertDetailTransaction(Context context, AppDatabase db, String billId, long timestamp, int txType,
+                                        double amount, String sourcePkg, String rawNote,
+                                        XiaoAiCategoryMatcher.MatchResult matched) {
+        int assetId = resolveAssetId(context, sourcePkg, rawNote);
+        String cleanRemark = !TextUtils.isEmpty(matched.remark) ? matched.remark : rawNote;
+        String finalNote = formatNoteWithTime(timestamp, cleanRemark);
+
+        Transaction tx = new Transaction(timestamp, txType, matched.category, amount, finalNote, "");
+        tx.subCategory = matched.subCategory;
+        tx.assetId = assetId;
+        tx.isSettled = true;
+
+        long insertedId = db.transactionDao().insertAndReturnId(tx);
+        int localId = (int) insertedId;
+        if (!TextUtils.isEmpty(billId) && localId > 0) {
+            XiaoAiBillStore.bindBillId(context, billId, localId);
+        }
+
+        applyAssetBalanceDelta(db, assetId, txType, amount);
+        BackupManager.triggerAutoUploadIfEnabled(context);
+
+        logTrack(context, String.format(Locale.CHINA,
+                "[小爱详情直入] billId=%s txId=%d %s ¥%.2f 分类=%s/%s 备注=%s (src=%s)",
+                billId, localId, txType == 1 ? "收入" : "支出", amount,
+                tx.category, tx.subCategory, tx.note, matched.source));
+
+        showQuickToast(context, String.format(Locale.CHINA,
+                "小爱AI记账已同步：%s ¥%.2f [%s] %s",
+                txType == 1 ? "收入" : "支出", amount,
+                formatCatLabel(tx.category, tx.subCategory), cleanRemark));
+        return localId;
+    }
+
+    /**
+     * 在独立后台线程调用用户配置的文本 AI 做语义精排，若有更优分类/备注则静默原地更新
+     */
+    private void scheduleAsyncAiRefinement(Context context, int txId, String billId, long timestamp,
+                                           int txType, String miCategoryName, String rawNote) {
+        AI_REFINE_EXECUTOR.execute(() -> {
+            try {
+                XiaoAiCategoryMatcher.MatchResult aiRes = XiaoAiCategoryMatcher.alignWithUserAi(
+                        context, txType, miCategoryName, rawNote);
+                if (aiRes == null) return;
+
+                AppDatabase db = AppDatabase.getDatabase(context);
+                Transaction current = db.transactionDao().getByIdSync(txId);
+                if (current == null) return;
+
+                String newNote = formatNoteWithTime(timestamp, !TextUtils.isEmpty(aiRes.remark) ? aiRes.remark : rawNote);
+                boolean changed = !TextUtils.equals(current.category, aiRes.category)
+                        || !TextUtils.equals(current.subCategory, aiRes.subCategory)
+                        || !TextUtils.equals(current.note, newNote);
+
+                if (changed) {
+                    current.category = aiRes.category;
+                    current.subCategory = aiRes.subCategory;
+                    current.note = newNote;
+                    db.transactionDao().update(current);
+                    BackupManager.triggerAutoUploadIfEnabled(context);
+                    logTrack(context, String.format(Locale.CHINA,
+                            "[AI异步精排更新] billId=%s txId=%d 分类=%s/%s 备注=%s",
+                            billId, txId, current.category, current.subCategory, current.note));
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Async AI refinement failed: " + t.getMessage());
+            }
+        });
+    }
+
+    private int resolveAssetId(Context context, String packageName, String textHint) {
+        try {
+            if (!TextUtils.isEmpty(packageName)) {
+                String matchText = !TextUtils.isEmpty(textHint) ? textHint : packageName;
+                int matched = AutoAssetManager.matchAsset(context, packageName, matchText);
+                if (matched > 0) return matched;
+            }
+            int defaultId = new AssistantConfig(context).getDefaultAssetId();
+            return Math.max(defaultId, 0);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private void applyAssetBalanceDelta(AppDatabase db, int assetId, int txType, double amount) {
+        if (assetId <= 0 || amount <= 0) return;
+        AssetAccount account = db.assetAccountDao().getAssetByIdSync(assetId);
+        if (account == null) return;
+        if (txType == 0) {
+            // 支出：普通资产减少，负债增加
+            if (account.type == 1) {
+                account.amount += amount;
+            } else {
+                account.amount -= amount;
+            }
+        } else if (txType == 1) {
+            // 收入：普通资产增加，负债减少
+            if (account.type == 1) {
+                account.amount -= amount;
+            } else {
+                account.amount += amount;
+            }
+        }
+        account.updateTime = System.currentTimeMillis();
+        db.assetAccountDao().update(account);
+    }
+
+    private void revertAssetBalanceDelta(AppDatabase db, int assetId, int txType, double amount) {
+        if (assetId <= 0 || amount <= 0) return;
+        AssetAccount account = db.assetAccountDao().getAssetByIdSync(assetId);
+        if (account == null) return;
+        if (txType == 0) {
+            if (account.type == 1) {
+                account.amount -= amount;
+            } else {
+                account.amount += amount;
+            }
+        } else if (txType == 1) {
+            if (account.type == 1) {
+                account.amount += amount;
+            } else {
+                account.amount -= amount;
+            }
+        }
+        account.updateTime = System.currentTimeMillis();
+        db.assetAccountDao().update(account);
+    }
+
+    private long parseSubTitleTime(String subTitle) {
+        if (TextUtils.isEmpty(subTitle)) return System.currentTimeMillis();
+        String[] patterns = {"yyyy年M月d日 HH:mm", "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm"};
+        for (String p : patterns) {
+            try {
+                Date d = new SimpleDateFormat(p, Locale.CHINA).parse(subTitle.trim());
+                if (d != null) return d.getTime();
+            } catch (Exception ignored) {}
+        }
+        return System.currentTimeMillis();
+    }
+
+    private String mapFromAppToPackage(int fromApp) {
+        switch (fromApp) {
+            case 1:
+                return "com.eg.android.AlipayGphone";
+            case 2:
+                return "com.tencent.mm";
+            case 7:
+                return "com.sankuai.meituan";
+            case 10:
+                return "com.taobao.taobao";
+            default:
+                return "";
+        }
+    }
+
+    private String formatNoteWithTime(long timestamp, String remarkContent) {
+        String timePrefix = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date(timestamp));
+        if (TextUtils.isEmpty(remarkContent)) {
+            return timePrefix;
+        }
+        String trimmed = remarkContent.trim();
+        // 避免重复拼接时间前缀
+        if (trimmed.startsWith(timePrefix)) {
+            return trimmed;
+        }
+        return timePrefix + " " + trimmed;
+    }
+
+    /**
+     * 通过 bindService 静默拉起小米钱包导出的 MipayService（不受 Android 后台限制、零界面闪烁），
+     * 并在 6 秒后自动解绑释放。
+     */
+    private void wakeWalletToFetchDetail(Context context, String billId, long billTimeMs) {
+        MAIN_HANDLER.post(() -> {
+            try {
+                Intent bindIntent = new Intent();
+                bindIntent.setComponent(new ComponentName(
+                        XiaoAiHookConfig.TARGET_WALLET_PKG,
+                        "com.mipay.counter.MipayService"
+                ));
+                bindIntent.putExtra(XiaoAiHookConfig.EXTRA_BILL_ID, billId);
+                bindIntent.putExtra(XiaoAiHookConfig.EXTRA_BILL_TIME, billTimeMs);
+
+                final ServiceConnection conn = new ServiceConnection() {
+                    @Override
+                    public void onServiceConnected(ComponentName name, IBinder service) {
+                        Log.i(TAG, "Silently bound MipayService for billId=" + billId);
+                    }
+
+                    @Override
+                    public void onServiceDisconnected(ComponentName name) {}
+                };
+
+                boolean bound = context.bindService(bindIntent, conn, Context.BIND_AUTO_CREATE);
+                Log.i(TAG, "bindService(MipayService) result=" + bound + " billId=" + billId);
+                if (bound) {
+                    MAIN_HANDLER.postDelayed(() -> {
+                        try {
+                            context.unbindService(conn);
+                        } catch (Throwable ignored) {}
+                    }, 6000L);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "wakeWalletToFetchDetail failed: " + t.getMessage());
+            }
+        });
+    }
+
+    private String formatCatLabel(String cat, String subCat) {
+        if (!TextUtils.isEmpty(subCat)) {
+            return cat + "/" + subCat;
+        }
+        return !TextUtils.isEmpty(cat) ? cat : "未分类";
+    }
+
+    private void showQuickToast(Context context, String msg) {
+        MAIN_HANDLER.post(() -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show());
+    }
+
+    private void logTrack(Context context, String msg) {
+        Log.i(TAG, msg);
+        AutoTrackLogManager.addLog(XiaoAiHookConfig.TARGET_VOICEASSIST_PKG, msg);
+        AutoTrackLogManager.saveLogsToDisk(context);
+    }
+}

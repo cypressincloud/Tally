@@ -10,8 +10,8 @@ android {
         applicationId = "com.example.budgetapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 107
-        versionName = "3.8.6"
+        versionCode = 108
+        versionName = "3.8.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -113,5 +113,8 @@ dependencies {
 
     // 9. 本地文本向量推理（无障碍智能分类）
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+
+    // 10. LSPosed / Xposed Hook API（仅编译期依赖，零体积开销）
+    compileOnly("de.robv.android.xposed:api:82")
 
 }

@@ -14,6 +14,9 @@ public interface TransactionDao {
     @Insert
     void insert(Transaction transaction);
 
+    @Insert
+    long insertAndReturnId(Transaction transaction);
+
     @Delete
     void delete(Transaction transaction);
 

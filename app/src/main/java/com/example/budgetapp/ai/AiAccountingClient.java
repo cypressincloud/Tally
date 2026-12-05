@@ -62,6 +62,28 @@ public class AiAccountingClient {
         return parseDrafts(context, reply);
     }
 
+    /**
+     * 轻量纯文本补全接口（供小爱记账自定义分类对齐等场景复用用户已配置的文本模型）
+     */
+    public String completeText(String systemPrompt, String userContent) throws Exception {
+        return completeTextFast(systemPrompt, userContent, 0);
+    }
+
+    /**
+     * 低延迟纯文本补全接口：限制 max_tokens 并采用较短超时，适用于简单 JSON 分类任务
+     */
+    public String completeTextFast(String systemPrompt, String userContent, int maxTokens) throws Exception {
+        ensureTextReady();
+        return chatWithEndpoint(
+                config.textModel,
+                config.getEffectiveTextBaseUrl(),
+                config.getEffectiveTextApiKey(),
+                systemPrompt,
+                new JSONObject().put("role", "user").put("content", userContent),
+                maxTokens
+        );
+    }
+
     public List<TransactionDraft> parseVisionImage(Context context, String prompt, byte[] imageBytes, String mimeType) throws Exception {
         ensureVisionReady();
         String base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP);
@@ -222,12 +244,23 @@ public class AiAccountingClient {
     }
 
     private String chatWithEndpoint(String model, String baseUrl, String apiKey, String systemPrompt, JSONObject userMessage) throws Exception {
+        return chatWithEndpoint(model, baseUrl, apiKey, systemPrompt, userMessage, 0);
+    }
+
+    private String chatWithEndpoint(String model, String baseUrl, String apiKey, String systemPrompt, JSONObject userMessage, int maxTokens) throws Exception {
         HttpURLConnection connection = openConnectionWithEndpoint(resolveUrlWithBase(baseUrl, "/chat/completions"), apiKey, true);
+        if (maxTokens > 0) {
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(12000);
+        }
         connection.setDoOutput(true);
 
         JSONObject payload = new JSONObject();
         payload.put("model", model);
         payload.put("temperature", 0.1);
+        if (maxTokens > 0) {
+            payload.put("max_tokens", maxTokens);
+        }
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject().put("role", "system").put("content", systemPrompt));
         messages.put(userMessage);
