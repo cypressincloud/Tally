@@ -1,0 +1,210 @@
+package com.example.budgetapp.ui;
+
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.example.budgetapp.R;
+
+import java.util.Arrays;
+import java.util.List;
+
+public class OpenSourceLicenseActivity extends AppCompatActivity {
+
+    private static final class LicenseItem {
+        final String name;
+        final String license;
+        final String description;
+        final String url;
+
+        LicenseItem(String name, String license, String description, String url) {
+            this.name = name;
+            this.license = license;
+            this.description = description;
+            this.url = url;
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        setContentView(R.layout.activity_open_source_license);
+
+        View rootView = findViewById(R.id.open_source_root);
+        final int padLeft = rootView.getPaddingLeft();
+        final int padTop = rootView.getPaddingTop();
+        final int padRight = rootView.getPaddingRight();
+        final int padBottom = rootView.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
+            Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            v.setPadding(
+                    padLeft + insets.left,
+                    padTop + insets.top,
+                    padRight + insets.right,
+                    padBottom + insets.bottom
+            );
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        RecyclerView rv = findViewById(R.id.rv_open_source_licenses);
+        rv.setLayoutManager(new LinearLayoutManager(this));
+        rv.setAdapter(new LicenseAdapter(buildLicenseList()));
+    }
+
+    private List<LicenseItem> buildLicenseList() {
+        return Arrays.asList(
+                new LicenseItem(
+                        "AndroidX & Jetpack",
+                        "Apache 2.0",
+                        "Room 数据库、Lifecycle、Navigation、WorkManager、Biometric 等基础组件",
+                        "https://developer.android.com/jetpack"
+                ),
+                new LicenseItem(
+                        "Material Components for Android",
+                        "Apache 2.0",
+                        "Material Design 界面组件与主题样式",
+                        "https://github.com/material-components/material-components-android"
+                ),
+                new LicenseItem(
+                        "MPAndroidChart",
+                        "Apache 2.0",
+                        "收支统计图表与可视化展示",
+                        "https://github.com/PhilJay/MPAndroidChart"
+                ),
+                new LicenseItem(
+                        "Gson",
+                        "Apache 2.0",
+                        "JSON 数据序列化与备份解析",
+                        "https://github.com/google/gson"
+                ),
+                new LicenseItem(
+                        "Apache POI",
+                        "Apache 2.0",
+                        "Excel 账单文件导入与导出支持",
+                        "https://poi.apache.org/"
+                ),
+                new LicenseItem(
+                        "FlexboxLayout",
+                        "Apache 2.0",
+                        "分类与标签流式弹性布局",
+                        "https://github.com/google/flexbox-layout"
+                ),
+                new LicenseItem(
+                        "lunar-java (6tail)",
+                        "MIT",
+                        "农历与节假日日期计算",
+                        "https://github.com/6tail/lunar-java"
+                ),
+                new LicenseItem(
+                        "AndroidSVG",
+                        "Apache 2.0",
+                        "矢量图标渲染支持",
+                        "https://github.com/BigBadaboom/androidsvg"
+                ),
+                new LicenseItem(
+                        "Shizuku API",
+                        "Apache 2.0",
+                        "无障碍自动保活与免权限激活支持",
+                        "https://github.com/RikkaApps/Shizuku-API"
+                ),
+                new LicenseItem(
+                        "ONNX Runtime",
+                        "MIT",
+                        "本地离线文本向量推理引擎",
+                        "https://github.com/microsoft/onnxruntime"
+                ),
+                new LicenseItem(
+                        "BAAI/bge-small-zh-v1.5",
+                        "MIT",
+                        "本地离线中文文本向量嵌入模型（智能分类）",
+                        "https://huggingface.co/BAAI/bge-small-zh-v1.5"
+                ),
+                new LicenseItem(
+                        "ML Kit Text Recognition",
+                        "Apache 2.0",
+                        "本地中文 OCR 文字识别支持",
+                        "https://developers.google.com/ml-kit/vision/text-recognition"
+                ),
+                new LicenseItem(
+                        "Xposed Framework API",
+                        "Apache 2.0",
+                        "澎湃 OS 4 小爱 AI 记账劫持模块编译期接口",
+                        "https://github.com/rovo89/XposedBridge"
+                )
+        );
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开链接：" + url, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private class LicenseAdapter extends RecyclerView.Adapter<LicenseAdapter.VH> {
+        private final List<LicenseItem> items;
+
+        LicenseAdapter(List<LicenseItem> items) {
+            this.items = items;
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_open_source_license, parent, false);
+            return new VH(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            LicenseItem item = items.get(position);
+            holder.tvName.setText(item.name);
+            holder.tvLicense.setText(item.license);
+            holder.tvDesc.setText(item.description);
+            holder.tvUrl.setText(item.url);
+            holder.itemView.setOnClickListener(v -> openUrl(item.url));
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        class VH extends RecyclerView.ViewHolder {
+            final TextView tvName;
+            final TextView tvLicense;
+            final TextView tvDesc;
+            final TextView tvUrl;
+
+            VH(View itemView) {
+                super(itemView);
+                tvName = itemView.findViewById(R.id.tv_lib_name);
+                tvLicense = itemView.findViewById(R.id.tv_lib_license);
+                tvDesc = itemView.findViewById(R.id.tv_lib_desc);
+                tvUrl = itemView.findViewById(R.id.tv_lib_url);
+            }
+        }
+    }
+}

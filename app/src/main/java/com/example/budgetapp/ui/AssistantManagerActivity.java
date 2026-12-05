@@ -39,6 +39,7 @@ import com.example.budgetapp.util.ShizukuManager;
 import com.example.budgetapp.vector.BgeEmbedder;
 import com.example.budgetapp.vector.CategoryVectorStore;
 import com.example.budgetapp.vector.VectorConfig;
+import com.example.budgetapp.xiaoai.XiaoAiHookConfig;
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService;
 
 import java.util.ArrayList;
@@ -80,6 +81,10 @@ public class AssistantManagerActivity extends AppCompatActivity {
     private TextView tvVectorStatus;
     /** 本次页面生命周期内是否已检查过"空库自动学习"，避免反复触发 */
     private boolean autoLearnChecked = false;
+
+    // ===== 澎湃 OS 4 小爱 AI 记账劫持 =====
+    private SwitchCompat switchXiaoAiHijack;
+    private TextView tvXiaoAiHijackStatus;
 
     // 监听 Shizuku 权限申请结果
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
@@ -187,6 +192,7 @@ public class AssistantManagerActivity extends AppCompatActivity {
         super.onResume();
         loadData();
         refreshVectorStatus();
+        refreshXiaoAiHijackStatus();
 
         // 之前已开启开关但从没学过 → 进页面时补一次自动学习
         if (!autoLearnChecked && VectorConfig.isEnabled(this)) {
@@ -255,6 +261,9 @@ public class AssistantManagerActivity extends AppCompatActivity {
 
         // ===== 向量模型智能分类 =====
         initVectorCard();
+
+        // ===== 澎湃 OS 4 小爱 AI 记账劫持 =====
+        initXiaoAiHijackCard();
 
         // ===== 新增 Shizuku 视图绑定与事件监听 =====
         switchShizukuKeepAlive = findViewById(R.id.switchShizukuKeepAlive);
@@ -435,6 +444,85 @@ public class AssistantManagerActivity extends AppCompatActivity {
             card.setOnClickListener(v ->
                     startActivity(new Intent(AssistantManagerActivity.this, VectorLearningActivity.class)));
         }
+    }
+
+    // ==================== 小米澎湃 OS 4 小爱 AI 记账劫持 ====================
+
+    private void initXiaoAiHijackCard() {
+        switchXiaoAiHijack = findViewById(R.id.switchXiaoAiHijack);
+        tvXiaoAiHijackStatus = findViewById(R.id.tvXiaoAiHijackStatus);
+
+        if (switchXiaoAiHijack != null) {
+            switchXiaoAiHijack.setChecked(XiaoAiHookConfig.isEnabled(this));
+            switchXiaoAiHijack.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed()) return;
+                XiaoAiHookConfig.setEnabled(this, isChecked);
+                refreshXiaoAiHijackStatus();
+                if (isChecked) {
+                    if (!XiaoAiHookConfig.isXiaomiHyperOs4() || !XiaoAiHookConfig.isModuleActive()) {
+                        showXiaoAiGuideDialog();
+                    } else {
+                        Toast.makeText(this, "已开启小爱 AI 记账劫持，三指上滑即可静默同步", Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    Toast.makeText(this, "已关闭小爱 AI 记账劫持", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        View card = findViewById(R.id.cardXiaoAiHijack);
+        if (card != null) {
+            card.setOnClickListener(v -> showXiaoAiGuideDialog());
+        }
+    }
+
+    private void refreshXiaoAiHijackStatus() {
+        if (tvXiaoAiHijackStatus == null) return;
+        boolean enabled = XiaoAiHookConfig.isEnabled(this);
+        boolean isHyperOs4 = XiaoAiHookConfig.isXiaomiHyperOs4();
+        boolean moduleActive = XiaoAiHookConfig.isModuleActive();
+
+        if (!enabled) {
+            tvXiaoAiHijackStatus.setText("仅小米澎湃 OS 4 可用，需 Root + LSPosed 权限");
+            tvXiaoAiHijackStatus.setTextColor(0xFF888888);
+            return;
+        }
+
+        if (!isHyperOs4) {
+            String osVer = XiaoAiHookConfig.getHyperOsVersion();
+            tvXiaoAiHijackStatus.setText("当前系统(" + (osVer.isEmpty() ? "非澎湃OS4" : osVer)
+                    + ")可能不兼容，仅支持小米澎湃 OS 4 + Root");
+            tvXiaoAiHijackStatus.setTextColor(0xFFE53935);
+            return;
+        }
+
+        if (moduleActive) {
+            tvXiaoAiHijackStatus.setText("已激活：仅小米澎湃 OS 4 + Root，三指上滑将静默入账");
+            tvXiaoAiHijackStatus.setTextColor(0xFF43A047);
+        } else {
+            tvXiaoAiHijackStatus.setText("未检测到 LSPosed 激活（仅小米澎湃 OS 4 + Root 可用，点击查看配置）");
+            tvXiaoAiHijackStatus.setTextColor(0xFFFB8C00);
+        }
+    }
+
+    private void showXiaoAiGuideDialog() {
+        String osVer = XiaoAiHookConfig.getHyperOsVersion();
+        String statusLine = "系统检测：" + (XiaoAiHookConfig.isXiaomiHyperOs4() ? "小米澎湃 " + osVer + " (支持)" : "非澎湃 OS 4 (" + osVer + ")")
+                + "\n模块状态：" + (XiaoAiHookConfig.isModuleActive() ? "LSPosed 已激活" : "未激活");
+
+        new AlertDialog.Builder(this)
+                .setTitle("小爱 AI 记账劫持说明")
+                .setMessage(statusLine
+                        + "\n\n使用前提：\n"
+                        + "1. 仅支持小米澎湃 OS 4 系统，且手机已获取 Root 权限并安装 LSPosed 框架；\n"
+                        + "2. 在 LSPosed 管理器中启用本模块，并勾选作用域：\n"
+                        + "   • 超级小爱 (com.miui.voiceassist)\n"
+                        + "   • 小米钱包 (com.mipay.wallet)\n"
+                        + "   • 本应用 (com.example.budgetapp)\n"
+                        + "3. 勾选后强行停止并重启「超级小爱」与「小米钱包」（或重启手机）；\n"
+                        + "4. 若已在本应用配置 AI 文本模型，将自动按你的自定义一/二级分类进行语义对齐与备注清洗。")
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void refreshVectorStatus() {

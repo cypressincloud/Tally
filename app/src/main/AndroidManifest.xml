@@ -2,9 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 允许查询 Shizuku 服务 -->
+    <!-- 允许查询 Shizuku 服务及澎湃小爱/钱包 -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.miui.voiceassist" />
+        <package android:name="com.mipay.wallet" />
     </queries>
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -35,6 +37,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="budgetapp"
+                    android:host="xiaoai" />
             </intent-filter>
         </activity>
 
@@ -121,6 +131,12 @@
         <activity
             android:name=".ui.WebdavSettingsActivity"
             android:label="WebDAV备份设置"
+            android:theme="@style/Theme.BudgetApp"
+            android:exported="false"/>
+
+        <activity
+            android:name=".ui.OpenSourceLicenseActivity"
+            android:label="开源许可"
             android:theme="@style/Theme.BudgetApp"
             android:exported="false"/>
 
@@ -319,6 +335,36 @@
                 <action android:name="com.example.budgetapp.action.DAILY_INTEREST" />
             </intent-filter>
         </receiver>
+
+        <!-- 澎湃 OS 4 小爱 AI 记账劫持接收器 -->
+        <receiver
+            android:name=".xiaoai.XiaoAiBillReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.budgetapp.ACTION_XIAOAI_BILL_BASIC" />
+                <action android:name="com.example.budgetapp.ACTION_XIAOAI_BILL_DETAIL" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 仅向超级小爱 Hook 暴露开关状态的只读配置 Provider -->
+        <provider
+            android:name=".xiaoai.XiaoAiConfigProvider"
+            android:authorities="com.example.budgetapp.xiaoai.config"
+            android:exported="true" />
+
+        <!-- LSPosed / Xposed 模块声明（仅用于小米澎湃 OS 4 小爱 AI 记账劫持） -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="小米澎湃 OS 4 三指上滑小爱 AI 记账劫持模块（需 Root + LSPosed）" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
 <!--        <service android:name=".service.NotificationMonitorService"-->
 <!--            android:label="退款通知监听"-->
 <!--            android:exported="true"-->
