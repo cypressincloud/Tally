@@ -57,12 +57,17 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
 
     private Uri pendingCsvUri;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private com.example.budgetapp.miuix.MiuixVectorLearningBridge miuixBridge;
 
     private final ActivityResultLauncher<String[]> csvPicker =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
                 if (uri == null) return;
                 pendingCsvUri = uri;
-                tvSourceHint.setText("已选择文件，点击「开始学习」导入");
+                if (miuixBridge != null) {
+                    miuixBridge.getCsvPicked().setValue(true);
+                } else if (tvSourceHint != null) {
+                    tvSourceHint.setText("已选择文件，点击「开始学习」导入");
+                }
             });
 
     @Override
@@ -72,6 +77,41 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            miuixBridge = new com.example.budgetapp.miuix.MiuixVectorLearningBridge();
+            com.example.budgetapp.miuix.MiuixVectorLearningEntry.attach(this, miuixBridge,
+                    new com.example.budgetapp.miuix.MiuixVectorLearningCallbacks() {
+                        @Override
+                        public void onStartLearning(boolean useCsv) {
+                            if (VectorLearningPipeline.isRunning()) {
+                                Toast.makeText(VectorLearningActivity.this, "已有学习任务在进行中", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            if (useCsv && pendingCsvUri == null) {
+                                csvPicker.launch(new String[]{"text/*", "application/csv", "application/vnd.ms-excel", "*/*"});
+                                return;
+                            }
+                            miuixBridge.getResultTitle().setValue(null);
+                            miuixBridge.isRunning().setValue(true);
+                            miuixBridge.getProgressPercent().setIntValue(0);
+                            miuixBridge.getStageLabel().setValue("准备中");
+                            miuixBridge.getProgressDetail().setValue("");
+                            if (useCsv) {
+                                VectorLearningPipeline.startCsv(VectorLearningActivity.this, pendingCsvUri, VectorLearningActivity.this);
+                            } else {
+                                VectorLearningPipeline.startLocal(VectorLearningActivity.this, VectorLearningActivity.this);
+                            }
+                        }
+
+                        @Override
+                        public void onCancelLearning() {
+                            VectorLearningPipeline.cancel();
+                            Toast.makeText(VectorLearningActivity.this, "已取消，已学部分保留", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+            return;
+        }
 
         setContentView(R.layout.activity_vector_learning);
 
@@ -129,6 +169,11 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
     @Override
     protected void onResume() {
         super.onResume();
+        if (miuixBridge != null) {
+            miuixBridge.getStoreRefreshTick().setIntValue(miuixBridge.getStoreRefreshTick().getIntValue() + 1);
+            miuixBridge.isRunning().setValue(VectorLearningPipeline.isRunning());
+            return;
+        }
         refreshStoreInfo();
         if (VectorLearningPipeline.isRunning()) {
             cardProgress.setVisibility(View.VISIBLE);
@@ -266,6 +311,10 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
 
     @Override
     public void onStage(int stage, String label) {
+        if (miuixBridge != null) {
+            miuixBridge.getStageLabel().setValue(label);
+            return;
+        }
         tvStage.setText(label);
     }
 
@@ -277,6 +326,11 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
         } else {
             pct = (int) (done * 100L / total);
         }
+        if (miuixBridge != null) {
+            miuixBridge.getProgressPercent().setIntValue(pct);
+            miuixBridge.getProgressDetail().setValue(done + " / " + total);
+            return;
+        }
         progressBar.setProgress(pct);
         tvPercent.setText(pct + "%");
         tvProgressDetail.setText(done + " / " + total);
@@ -284,14 +338,6 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
 
     @Override
     public void onFinished(VectorLearningPipeline.LearnResult r) {
-        btnStart.setEnabled(true);
-        btnStart.setText("开始学习");
-        cardProgress.setVisibility(View.GONE);
-        cardResult.setVisibility(View.VISIBLE);
-
-        tvResultTitle.setText("学习完成");
-        tvResultSummary.setText(r.summary());
-
         StringBuilder sb = new StringBuilder();
         sb.append("解析 ").append(r.parsed).append(" 条 → 可学习 ")
                 .append(r.kept + r.deduped).append(" 条\n");
@@ -302,13 +348,38 @@ public class VectorLearningActivity extends AppCompatActivity implements VectorL
         if (r.kept == 0 && r.deduped == 0) {
             sb.append("\n没有可学习的数据。若账单备注多为「日期 + auto/manual」这类占位内容，属于正常现象。");
         }
-        tvResultDetail.setText(sb.toString().trim());
+        String detailText = sb.toString().trim();
+
+        if (miuixBridge != null) {
+            miuixBridge.isRunning().setValue(false);
+            miuixBridge.getResultTitle().setValue("学习完成");
+            miuixBridge.getResultSummary().setValue(r.summary());
+            miuixBridge.getResultDetail().setValue(detailText);
+            miuixBridge.getStoreRefreshTick().setIntValue(miuixBridge.getStoreRefreshTick().getIntValue() + 1);
+            return;
+        }
+
+        btnStart.setEnabled(true);
+        btnStart.setText("开始学习");
+        cardProgress.setVisibility(View.GONE);
+        cardResult.setVisibility(View.VISIBLE);
+
+        tvResultTitle.setText("学习完成");
+        tvResultSummary.setText(r.summary());
+        tvResultDetail.setText(detailText);
 
         refreshStoreInfo();
     }
 
     @Override
     public void onError(String msg) {
+        if (miuixBridge != null) {
+            miuixBridge.isRunning().setValue(false);
+            miuixBridge.getResultTitle().setValue("学习失败");
+            miuixBridge.getResultSummary().setValue(msg == null ? "未知错误" : msg);
+            miuixBridge.getResultDetail().setValue("");
+            return;
+        }
         btnStart.setEnabled(true);
         btnStart.setText("开始学习");
         cardProgress.setVisibility(View.GONE);

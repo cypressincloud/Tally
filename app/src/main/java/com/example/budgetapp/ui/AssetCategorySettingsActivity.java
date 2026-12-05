@@ -40,6 +40,10 @@ public class AssetCategorySettingsActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAssetCategorySettingsEntry.attach(this);
+            return;
+        }
         setContentView(R.layout.activity_asset_category_settings);
 
         View rootView = findViewById(R.id.root_view);

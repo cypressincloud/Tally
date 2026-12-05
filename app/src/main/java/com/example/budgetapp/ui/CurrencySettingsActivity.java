@@ -79,6 +79,11 @@ public class CurrencySettingsActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixCurrencySettingsEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_currency_settings);
 
         View rootView = findViewById(R.id.currency_settings_root);

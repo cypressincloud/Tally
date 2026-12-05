@@ -195,6 +195,7 @@ public class InstallmentDetailActivity extends AppCompatActivity {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_add_asset, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(this, view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) {

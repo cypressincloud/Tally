@@ -107,7 +107,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="以美团 LongCat 大模型为例，演示如何获取配置参数："
+                    android:text="以通义千问大模型为例，演示如何获取配置参数："
                     android:textSize="15sp"
                     android:lineSpacingExtra="6dp"
                     android:layout_marginTop="10dp"
@@ -133,7 +133,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="1. 访问 LongCat 平台：https://longcat.chat/platform/usage\n2. 点击左侧菜单「接口文档」\n3. 找到「接口端点」部分\n4. 复制 OpenAI 格式的接入端点"
+                        android:text="1. 访问千问开放平台：https://platform.qianwenai.com/home/api-keys\n2. 登录控制台并查看 OpenAI 兼容模式文档\n3. 复制下方 OpenAI 格式的接入端点"
                         android:textSize="14sp"
                         android:lineSpacingExtra="6dp"
                         android:layout_marginTop="8dp"
@@ -151,7 +151,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="访问：https://longcat.chat/platform/usage"
+                            android:text="访问：https://platform.qianwenai.com/home/api-keys"
                             android:textSize="13sp"
                             android:padding="8dp"
                             android:background="@color/ai_guide_example_bg"
@@ -179,7 +179,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="示例：https://api.longcat.chat/openai"
+                            android:text="示例：https://dashscope.aliyuncs.com/compatible-mode/v1"
                             android:textSize="13sp"
                             android:padding="8dp"
                             android:background="@color/ai_guide_example_bg"
@@ -224,7 +224,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="1. 再次点击左侧菜单，选择「API Keys」\n2. 或直接访问：https://longcat.chat/platform/api_keys\n3. 点击「创建API Key」按钮\n4. 输入密钥名称（任意命名，如：Tally记账）\n5. 点击创建，复制生成的 Key"
+                        android:text="1. 进入千问开放平台「API Keys」页面\n2. 或直接访问：https://platform.qianwenai.com/home/api-keys\n3. 点击「创建 API Key」按钮\n4. 输入密钥名称（任意命名，如：Tally记账）\n5. 点击创建，复制生成的 Key"
                         android:textSize="14sp"
                         android:lineSpacingExtra="6dp"
                         android:layout_marginTop="8dp"
@@ -242,7 +242,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="访问：https://longcat.chat/platform/api_keys"
+                            android:text="访问：https://platform.qianwenai.com/home/api-keys"
                             android:textSize="13sp"
                             android:padding="8dp"
                             android:background="@color/ai_guide_example_bg"
@@ -308,7 +308,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="LongCat 推荐配置："
+                        android:text="千问推荐配置："
                         android:textSize="14sp"
                         android:textStyle="bold"
                         android:layout_marginTop="12dp"
@@ -326,7 +326,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="• 文本模型：LongCat-Flash-Chat-2602-Exps\n• 视觉模型：LongCat-Flash-Chat-2602-Exps"
+                            android:text="• 文本模型：qwen-plus\n• 视觉模型：qwen-vl-plus"
                             android:textSize="13sp"
                             android:padding="8dp"
                             android:background="@color/ai_guide_example_bg"
@@ -345,7 +345,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="💡 该模型同时支持文本和视觉输入，可用于文本记账和截图记账"
+                        android:text="💡 qwen-plus 适合日常文本记账，qwen-vl-plus 支持账单截图识别"
                         android:textSize="13sp"
                         android:layout_marginTop="8dp"
                         android:textColor="@color/income_red"/>
@@ -378,7 +378,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="1. 打开应用，进入「设置」→「AI 记账配置」\n2. 填写「接口地址」：https://api.longcat.chat/openai\n3. 填写「API Key」：您创建的密钥\n4. 填写「文本模型」：LongCat-Flash-Chat-2602-Exps\n5. 填写「视觉模型」：LongCat-Flash-Chat-2602-Exps（可选）\n6. 点击「测试连接」验证配置\n7. 测试成功后，点击「保存配置」\n8. 开启「启用 AI 记账」开关"
+                    android:text="1. 打开应用，进入「设置」→「AI 记账配置」\n2. 填写「接口地址」：https://dashscope.aliyuncs.com/compatible-mode/v1\n3. 填写「API Key」：您创建的千问密钥\n4. 填写「文本模型」：qwen-plus\n5. 填写「视觉模型」：qwen-vl-plus（可选）\n6. 点击「测试连接」验证配置\n7. 测试成功后，点击「保存配置」\n8. 开启「启用 AI 记账」开关"
                     android:textSize="14sp"
                     android:lineSpacingExtra="8dp"
                     android:layout_marginTop="12dp"
@@ -402,7 +402,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="除了 LongCat，您还可以使用其他兼容 OpenAI 格式的 AI 服务平台（如 DeepSeek、通义千问、Kimi、豆包等）。\n\n配置方法与上述步骤相同：\n1. 访问对应平台的控制台\n2. 找到接口文档，获取接口地址\n3. 创建 API Key\n4. 查看支持的模型列表\n5. 在应用内填写配置信息\n\n💡 提示：大部分平台都提供免费额度或试用，建议优先选择国内服务商以获得更快的响应速度。"
+                    android:text="除了通义千问，您还可以使用其他兼容 OpenAI 格式的 AI 服务平台（如 DeepSeek、Kimi、豆包、智谱等）。\n\n配置方法与上述步骤相同：\n1. 访问对应平台的控制台\n2. 找到接口文档，获取接口地址\n3. 创建 API Key\n4. 查看支持的模型列表\n5. 在应用内填写配置信息\n\n💡 提示：大部分平台都提供免费额度或试用，建议优先选择国内服务商以获得更快的响应速度。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="8dp"
                     android:layout_marginTop="10dp"

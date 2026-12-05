@@ -15,7 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.example.budgetapp.MainActivity;
 import com.example.budgetapp.R;
+import com.example.budgetapp.miuix.MiuixThemeSettingsEntry;
+import com.example.budgetapp.util.ThemeConfig;
 
 public class ThemeSettingsActivity extends AppCompatActivity {
 
@@ -58,6 +61,12 @@ public class ThemeSettingsActivity extends AppCompatActivity {
         // 🌟 【新增 1】：允许内容延伸到系统状态栏和导航栏（小白条）区域
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
+        // 如果当前处于 Miuix 主题模式，直接挂载 Miuix Compose 界面
+        if (ThemeConfig.isMiuixMode(this)) {
+            MiuixThemeSettingsEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_theme_settings);
 
         // 🌟 【新增 2】：处理沉浸式带来的遮挡，动态增加 Padding
@@ -88,16 +97,17 @@ public class ThemeSettingsActivity extends AppCompatActivity {
         btnClearNightBg = findViewById(R.id.btn_clear_night_bg);
 
         Spinner spThemeMode = findViewById(R.id.sp_theme_mode);
-        String[] themeOptions = {"跟随系统", "日间模式", "夜间模式", "自定义主题"};
+        String[] themeOptions = {"跟随系统", "日间模式", "夜间模式", "自定义主题", "Miuix"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.item_spinner_dropdown, themeOptions);
         spThemeMode.setAdapter(adapter);
 
         // 初始化当前选中的模式
-        int currentMode = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int currentMode = ThemeConfig.getThemeMode(this);
         int selectionIndex = 0;
         if (currentMode == AppCompatDelegate.MODE_NIGHT_NO) selectionIndex = 1;
         else if (currentMode == AppCompatDelegate.MODE_NIGHT_YES) selectionIndex = 2;
-        else if (currentMode == 3) selectionIndex = 3;
+        else if (currentMode == ThemeConfig.THEME_MODE_CUSTOM_BG) selectionIndex = 3;
+        else if (currentMode == ThemeConfig.THEME_MODE_MIUIX) selectionIndex = 4;
 
         spThemeMode.setSelection(selectionIndex, false);
 
@@ -107,12 +117,19 @@ public class ThemeSettingsActivity extends AppCompatActivity {
                 int selectedMode;
                 if (position == 1) selectedMode = AppCompatDelegate.MODE_NIGHT_NO;
                 else if (position == 2) selectedMode = AppCompatDelegate.MODE_NIGHT_YES;
-                else if (position == 3) selectedMode = 3;
+                else if (position == 3) selectedMode = ThemeConfig.THEME_MODE_CUSTOM_BG;
+                else if (position == 4) selectedMode = ThemeConfig.THEME_MODE_MIUIX;
                 else selectedMode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
 
-                prefs.edit().putInt("theme_mode", selectedMode).apply();
+                int prevMode = ThemeConfig.getThemeMode(ThemeSettingsActivity.this);
+                ThemeConfig.setThemeMode(ThemeSettingsActivity.this, selectedMode);
                 updateCustomBgVisibility(selectedMode);
                 applyThemeInstantly();
+
+                if (selectedMode == ThemeConfig.THEME_MODE_MIUIX && prevMode != ThemeConfig.THEME_MODE_MIUIX) {
+                    Toast.makeText(ThemeSettingsActivity.this, "已切换为 Miuix 主题", Toast.LENGTH_SHORT).show();
+                    recreate();
+                }
             }
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
@@ -154,21 +171,6 @@ public class ThemeSettingsActivity extends AppCompatActivity {
     }
 
     private void applyThemeInstantly() {
-        int themeMode = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        int delegateMode = themeMode;
-
-        if (themeMode == 3) {
-            String dayUri = prefs.getString("custom_bg_day_uri", null);
-            String nightUri = prefs.getString("custom_bg_night_uri", null);
-            
-            if (dayUri != null && nightUri == null) {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_NO; // 只有日间，强行锁死日间模式
-            } else if (nightUri != null && dayUri == null) {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_YES; // 只有夜间，强行锁死夜间模式
-            } else {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM; // 都设置了或都没设置，跟随系统
-            }
-        }
-        AppCompatDelegate.setDefaultNightMode(delegateMode);
+        ThemeConfig.applyNightMode(this);
     }
 }

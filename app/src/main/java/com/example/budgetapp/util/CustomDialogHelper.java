@@ -162,6 +162,8 @@ public final class CustomDialogHelper {
                 if (onConfirm != null) onConfirm.run();
             });
 
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(ctx, view);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(ctx, dialog.getWindow());
             dialog.show();
             return dialog;
         }

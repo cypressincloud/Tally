@@ -124,15 +124,33 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         shape.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
         float radius = dpToPx(context, 16);
 
-        if (isTop && isBottom) shape.setCornerRadii(new float[]{radius, radius, radius, radius, radius, radius, radius, radius});
-        else if (isTop) shape.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        else if (isBottom) shape.setCornerRadii(new float[]{0, 0, 0, 0, radius, radius, radius, radius});
-        else shape.setCornerRadii(new float[]{0, 0, 0, 0, 0, 0, 0, 0});
+        float[] radii;
+        if (isTop && isBottom) radii = new float[]{radius, radius, radius, radius, radius, radius, radius, radius};
+        else if (isTop) radii = new float[]{radius, radius, radius, radius, 0, 0, 0, 0};
+        else if (isBottom) radii = new float[]{0, 0, 0, 0, radius, radius, radius, radius};
+        else radii = new float[]{0, 0, 0, 0, 0, 0, 0, 0};
 
-        int surfaceColor = ContextCompat.getColor(context, R.color.white);
-        if (isCustomBg) surfaceColor = androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230);
-        shape.setColor(surfaceColor);
-        holder.cardView.setBackground(shape);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+            if (palette.isCustomBgActive()) {
+                holder.cardView.setBackground(
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.createGlassDrawable(
+                                holder.cardView, palette, radii, isTop && isBottom, null
+                        )
+                );
+            } else {
+                shape.setCornerRadii(radii);
+                shape.setColor(palette.getCardSurface());
+                holder.cardView.setBackground(shape);
+            }
+        } else {
+            shape.setCornerRadii(radii);
+            int surfaceColor = ContextCompat.getColor(context, R.color.white);
+            if (isCustomBg) surfaceColor = androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230);
+            shape.setColor(surfaceColor);
+            holder.cardView.setBackground(shape);
+        }
 
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.cardView.getLayoutParams();
         params.setMargins(dpToPx(context, 16), isTop ? dpToPx(context, 4) : 0, dpToPx(context, 16), isBottom ? dpToPx(context, 12) : 0);

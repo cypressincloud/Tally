@@ -938,6 +938,8 @@ public class SelectToSpeakService extends AccessibilityService {
             });
 
             btnCancel.setOnClickListener(v -> closeWindow(windowManager, floatView));
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(this, floatView);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(this, params);
             windowManager.addView(floatView, params);
 
         } catch (Exception e) {
@@ -1111,6 +1113,8 @@ public class SelectToSpeakService extends AccessibilityService {
             subCatDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_PHONE);
         }
         subCatDialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(context, subCatDialog.getWindow());
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, subCatView);
         TextView tvTitle = subCatView.findViewById(R.id.tv_title);
         tvTitle.setText(parentCategory + " - 选择细分");
         ChipGroup cgSubCategories = subCatView.findViewById(R.id.cg_sub_categories);

@@ -74,7 +74,12 @@ public class MyApplication extends Application {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}
             @Override
-            public void onActivityStarted(Activity activity) {}
+            public void onActivityStarted(Activity activity) {
+                try {
+                    com.example.budgetapp.miuix.MiuixViewStyler.applyToActivity(activity);
+                } catch (Throwable ignored) {
+                }
+            }
 
             @Override
             public void onActivityResumed(Activity activity) {

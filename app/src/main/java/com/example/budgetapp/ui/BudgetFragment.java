@@ -248,6 +248,10 @@ public class BudgetFragment extends Fragment {
      * 显示 FAB 按钮（带动画）
      */
     private void showFab() {
+        if (getContext() != null && com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            if (fabContainer != null) fabContainer.setVisibility(View.GONE);
+            return;
+        }
         if (isFabVisible || isFabAnimating || fabContainer == null) return;
         
         isFabAnimating = true;
@@ -332,6 +336,7 @@ public class BudgetFragment extends Fragment {
     private void showEditCategoryBudgetDialog(CategoryBudgetModel item) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_set_month_budget, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -408,9 +413,13 @@ public class BudgetFragment extends Fragment {
             boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
             if (holder.itemView instanceof androidx.cardview.widget.CardView) {
                 androidx.cardview.widget.CardView card = (androidx.cardview.widget.CardView) holder.itemView;
-                int surfaceColor = ContextCompat.getColor(holder.itemView.getContext(), R.color.white);
-                card.setCardBackgroundColor(isCustomBg ?
-                        androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(card.getContext())) {
+                    com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(card.getContext(), card);
+                } else {
+                    int surfaceColor = ContextCompat.getColor(holder.itemView.getContext(), R.color.white);
+                    card.setCardBackgroundColor(isCustomBg ?
+                            androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                }
             }
 
             // 添加点击监听
@@ -508,6 +517,7 @@ public class BudgetFragment extends Fragment {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_set_month_budget, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -547,6 +557,7 @@ public class BudgetFragment extends Fragment {
     private void showAddGoalDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_goal, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -573,6 +584,7 @@ public class BudgetFragment extends Fragment {
     private void showEditGoalDialog(Goal goal) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_edit_goal, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -769,9 +781,13 @@ public class BudgetFragment extends Fragment {
             boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
             if (holder.itemView instanceof androidx.cardview.widget.CardView) {
                 androidx.cardview.widget.CardView card = (androidx.cardview.widget.CardView) holder.itemView;
-                int surfaceColor = ContextCompat.getColor(holder.itemView.getContext(), R.color.white);
-                card.setCardBackgroundColor(isCustomBg ?
-                        androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(card.getContext())) {
+                    com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(card.getContext(), card);
+                } else {
+                    int surfaceColor = ContextCompat.getColor(holder.itemView.getContext(), R.color.white);
+                    card.setCardBackgroundColor(isCustomBg ?
+                            androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                }
             }
 
             holder.itemView.setOnClickListener(v -> showEditGoalDialog(goal));
@@ -802,11 +818,15 @@ public class BudgetFragment extends Fragment {
         
         // 重置 FAB 按钮状态
         if (fabContainer != null) {
-            fabContainer.setVisibility(View.VISIBLE);
-            fabContainer.setAlpha(1f);
-            fabContainer.setTranslationY(0f);
-            isFabVisible = true;
-            isFabAnimating = false;
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+                fabContainer.setVisibility(View.GONE);
+            } else {
+                fabContainer.setVisibility(View.VISIBLE);
+                fabContainer.setAlpha(1f);
+                fabContainer.setTranslationY(0f);
+                isFabVisible = true;
+                isFabAnimating = false;
+            }
         }
         
         // 重新附加滚动监听器
@@ -866,6 +886,14 @@ public class BudgetFragment extends Fragment {
                 btnHistory.setBackgroundTintList(ColorStateList.valueOf(translucentFab));
             }
 
+        } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int bg = palette.isCustomBgActive() ? Color.TRANSPARENT : palette.getBackground();
+            view.setBackgroundColor(bg);
+            if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
+            if (tabLayout != null) tabLayout.setBackgroundColor(bg);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardMonthSummary);
         } else {
             // ================= 恢复系统默认模式 =================
             view.setBackgroundResource(R.color.bar_background);
@@ -901,6 +929,13 @@ public class BudgetFragment extends Fragment {
             view.setBackgroundColor(Color.TRANSPARENT);
             if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
             if (tabLayout != null) tabLayout.setBackgroundColor(Color.TRANSPARENT);
+        } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int bg = palette.isCustomBgActive() ? Color.TRANSPARENT : palette.getBackground();
+            view.setBackgroundColor(bg);
+            if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
+            if (tabLayout != null) tabLayout.setBackgroundColor(bg);
         } else {
             // 日间/夜间模式，恢复原背景
             view.setBackgroundResource(R.color.bar_background);

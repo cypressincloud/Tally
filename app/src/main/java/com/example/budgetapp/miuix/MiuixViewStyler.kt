@@ -1,0 +1,1981 @@
+package com.example.budgetapp.miuix
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
+import androidx.cardview.widget.CardView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.CompoundButtonCompat
+import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import com.example.budgetapp.MainActivity
+import com.example.budgetapp.R
+import com.example.budgetapp.util.ThemeConfig
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.tabs.TabLayout
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Filter
+import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+
+object MiuixViewStyler {
+
+    data class Palette(
+        val isDark: Boolean,
+        val isCustomBgActive: Boolean,
+        val background: Int,
+        val cardSurface: Int,
+        val glassCardSurface: Int,
+        val glassBorderColor: Int,
+        val surfaceContainerHigh: Int,
+        val primary: Int,
+        val onPrimary: Int,
+        val primaryContainer: Int,
+        val secondaryContainer: Int,
+        val onSecondaryContainer: Int,
+        val error: Int,
+        val errorContainer: Int,
+        val onErrorContainer: Int,
+        val onSurface: Int,
+        val onSurfaceSecondary: Int,
+        val onSurfaceVariantSummary: Int,
+        val outline: Int,
+        val dividerLine: Int,
+        val incomeRed: Int,
+        val expenseGreen: Int
+    )
+
+    @JvmStatic
+    fun resolvePalette(context: Context): Palette {
+        val colorMode = ThemeConfig.getMiuixColorMode(context)
+        val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+        val isCustomBgActive = ThemeConfig.isMiuixCustomBgActive(context)
+        val isMonet = colorMode == ThemeConfig.MIUIX_COLOR_MONET_SYSTEM ||
+            colorMode == ThemeConfig.MIUIX_COLOR_MONET_LIGHT ||
+            colorMode == ThemeConfig.MIUIX_COLOR_MONET_DARK
+
+        // Base directly on Miuix official lightColorScheme() / darkColorScheme()
+        val scheme = if (isDark) darkColorScheme() else lightColorScheme()
+
+        var background = if (isDark) Color.BLACK else Color.parseColor("#F7F7F7")
+        var cardSurface = scheme.surfaceContainer.toArgb()
+        var surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb()
+        var primary = scheme.primary.toArgb()
+        var onPrimary = scheme.onPrimary.toArgb()
+        var primaryContainer = scheme.primaryContainer.toArgb()
+        var secondaryContainer = scheme.secondaryContainer.toArgb()
+        var onSecondaryContainer = scheme.onSecondaryContainer.toArgb()
+        val error = scheme.error.toArgb()
+        val errorContainer = scheme.errorContainer.toArgb()
+        val onErrorContainer = scheme.onErrorContainer.toArgb()
+        val onSurface = scheme.onSurface.toArgb()
+        val onSurfaceSecondary = scheme.onSurfaceSecondary.toArgb()
+        val onSurfaceVariantSummary = scheme.onSurfaceVariantSummary.toArgb()
+        val outline = scheme.outline.toArgb()
+        val dividerLine = scheme.dividerLine.toArgb()
+
+        if (isMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                primary = context.getColor(
+                    if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600
+                )
+                onPrimary = context.getColor(
+                    if (isDark) android.R.color.system_accent1_800 else android.R.color.system_accent1_0
+                )
+                primaryContainer = context.getColor(
+                    if (isDark) android.R.color.system_accent1_700 else android.R.color.system_accent1_100
+                )
+                background = if (isDark) Color.BLACK else context.getColor(android.R.color.system_neutral1_50)
+                cardSurface = context.getColor(
+                    if (isDark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_0
+                )
+                surfaceContainerHigh = context.getColor(
+                    if (isDark) android.R.color.system_neutral1_800 else android.R.color.system_neutral1_100
+                )
+                secondaryContainer = context.getColor(
+                    if (isDark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_100
+                )
+                onSecondaryContainer = context.getColor(
+                    if (isDark) android.R.color.system_neutral2_100 else android.R.color.system_neutral2_900
+                )
+            } catch (_: Exception) {
+            }
+        }
+
+        if (isDark) {
+            background = Color.BLACK
+        }
+
+        val incomeRed = if (isDark) FinanceColors.RedDark.toArgb() else FinanceColors.RedLight.toArgb()
+        val expenseGreen = if (isDark) FinanceColors.GreenDark.toArgb() else FinanceColors.GreenLight.toArgb()
+        val glassCardSurface = ColorUtils.setAlphaComponent(cardSurface, if (isDark) 184 else 198)
+        val glassBorderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (isDark) 48 else 192)
+
+        return Palette(
+            isDark = isDark,
+            isCustomBgActive = isCustomBgActive,
+            background = background,
+            cardSurface = cardSurface,
+            glassCardSurface = glassCardSurface,
+            glassBorderColor = glassBorderColor,
+            surfaceContainerHigh = surfaceContainerHigh,
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            error = error,
+            errorContainer = errorContainer,
+            onErrorContainer = onErrorContainer,
+            onSurface = onSurface,
+            onSurfaceSecondary = onSurfaceSecondary,
+            onSurfaceVariantSummary = onSurfaceVariantSummary,
+            outline = outline,
+            dividerLine = dividerLine,
+            incomeRed = incomeRed,
+            expenseGreen = expenseGreen
+        )
+    }
+
+    @JvmStatic
+    fun applySystemBars(activity: Activity) {
+        val palette = resolvePalette(activity)
+        val window = activity.window ?: return
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !palette.isDark
+            isAppearanceLightNavigationBars = !palette.isDark
+        }
+    }
+
+    private const val MIUIX_CARD_RADIUS_DP = 16f
+
+    @JvmStatic
+    fun applyToActivity(activity: Activity) {
+        if (!ThemeConfig.isMiuixMode(activity)) return
+        if (activity is MainActivity) return
+        val contentParent = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val root = contentParent.getChildAt(0) ?: return
+        // Skip activities already rendered via Miuix ComposeView
+        if (root is ComposeView || hasComposeRoot(root)) return
+
+        applySystemBars(activity)
+        val palette = resolvePalette(activity)
+        val radiusPx = dpToPx(activity, MIUIX_CARD_RADIUS_DP)
+        root.setBackgroundColor(palette.background)
+        styleViewTree(root, palette, radiusPx)
+        applyTopBarBlurIfEligible(activity, root, palette)
+    }
+
+    private fun applyTopBarBlurIfEligible(context: Context, root: View, palette: Palette) {
+        val linear = root as? LinearLayout ?: return
+        if (linear.orientation != LinearLayout.VERTICAL || linear.childCount < 2) return
+        val first = linear.getChildAt(0)
+        val second = linear.getChildAt(1)
+        if (second is ScrollView || second is NestedScrollView) {
+            applyTopBarStyle(context, first, second as ViewGroup, palette)
+        }
+    }
+
+    private fun hasComposeRoot(view: View): Boolean {
+        if (view is ComposeView) return true
+        if (view is ViewGroup && view.childCount == 1 && view.getChildAt(0) is ComposeView) {
+            return true
+        }
+        return false
+    }
+
+    @JvmStatic
+    fun applyHyperOsGlassWindow(context: Context, window: Window?) {
+        if (window == null || !ThemeConfig.isMiuixMode(context)) return
+        window.setBackgroundDrawableResource(android.R.color.transparent)
+        if (ThemeConfig.isMiuixCustomBgActive(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply {
+                blurBehindRadius = dpToPx(context, 18f).toInt()
+            }
+        }
+    }
+
+    @JvmStatic
+    fun applyHyperOsGlassLayoutParams(context: Context, params: WindowManager.LayoutParams) {
+        if (ThemeConfig.isMiuixCustomBgActive(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = dpToPx(context, 18f).toInt()
+        }
+    }
+
+    @JvmStatic
+    fun applyToViewTree(context: Context, root: View) {
+        if (!ThemeConfig.isMiuixMode(context)) return
+        val palette = resolvePalette(context)
+        val dialogRadiusPx = dpToPx(context, 28f)
+        styleViewTree(root, palette, dialogRadiusPx)
+
+        val dialogCard: CardView? = when {
+            root is CardView -> root
+            else -> root.findViewById(R.id.window_card_content)
+        }
+        if (dialogCard != null) {
+            dialogCard.radius = dialogRadiusPx
+            if (palette.isCustomBgActive) {
+                // Miuix custom-bg mode: HyperOS real-time frosted glass card
+                MiuixWallpaperGlass.applyGlassToCardView(
+                    card = dialogCard,
+                    palette = palette,
+                    radiusPx = dialogRadiusPx,
+                    customTintAlpha = if (palette.isDark) 152 else 172,
+                    blurRadiusDp = 28f
+                )
+                if (dialogCard.childCount > 0) {
+                    dialogCard.getChildAt(0).foreground = null
+                }
+            } else {
+                // Standard Miuix mode: solid WindowDialog card
+                dialogCard.cardElevation = dpToPx(context, if (palette.isDark) 12f else 8f)
+                dialogCard.setCardBackgroundColor(palette.cardSurface)
+                if (dialogCard.childCount > 0) {
+                    val inner = dialogCard.getChildAt(0)
+                    if (palette.isDark) {
+                        inner.foreground = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dialogRadiusPx
+                            setColor(Color.TRANSPARENT)
+                            setStroke(
+                                dpToPx(context, 0.8f).toInt().coerceAtLeast(1),
+                                ColorUtils.setAlphaComponent(palette.outline, 90)
+                            )
+                        }
+                    } else {
+                        inner.foreground = null
+                    }
+                }
+            }
+            dialogCard.alpha = 0f
+            dialogCard.scaleX = 0.94f
+            dialogCard.scaleY = 0.94f
+            dialogCard.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(200L)
+                .setInterpolator(DecelerateInterpolator(2f))
+                .start()
+        } else if (palette.isCustomBgActive) {
+            // Non-CardView dialogs (e.g. AlertDialog / LinearLayout / ScrollView root)
+            val existingBg = root.background
+            if (existingBg !is MiuixWallpaperGlass.MiuixFrostedGlassDrawable) {
+                root.background = MiuixWallpaperGlass.createGlassDrawable(
+                    hostView = root,
+                    palette = palette,
+                    radii = FloatArray(8) { dialogRadiusPx },
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 152 else 172
+                )
+            }
+        }
+    }
+
+    @JvmStatic
+    fun applyHyperOsGlassToCard(context: Context, card: CardView?) {
+        if (card == null || !ThemeConfig.isMiuixMode(context)) return
+        val palette = resolvePalette(context)
+        val radiusPx = dpToPx(context, MIUIX_CARD_RADIUS_DP)
+        styleCardView(card, palette, radiusPx)
+    }
+
+    private fun styleCardView(card: CardView, palette: Palette, radiusPx: Float) {
+        card.radius = radiusPx
+        card.cardElevation = 0f
+        val bgColor = card.cardBackgroundColor.defaultColor
+        val innerBg = if (card.childCount > 0) card.getChildAt(0).background else null
+        val alreadyGlass = innerBg is MiuixWallpaperGlass.MiuixFrostedGlassDrawable
+        if (alreadyGlass || (bgColor != Color.TRANSPARENT && isNeutralColor(bgColor))) {
+            if (palette.isCustomBgActive) {
+                MiuixWallpaperGlass.applyGlassToCardView(card, palette, radiusPx)
+            } else {
+                if (alreadyGlass && card.childCount > 0) {
+                    card.getChildAt(0).background = null
+                }
+                card.setCardBackgroundColor(palette.cardSurface)
+                card.foreground = null
+            }
+        }
+    }
+
+    @JvmStatic
+    fun applyToFragmentRoot(context: Context, root: View) {
+        if (!ThemeConfig.isMiuixMode(context)) return
+        val palette = resolvePalette(context)
+        val radiusPx = dpToPx(context, MIUIX_CARD_RADIUS_DP)
+
+        root.setBackgroundColor(if (palette.isCustomBgActive) Color.TRANSPARENT else palette.background)
+        styleViewTree(root, palette, radiusPx)
+
+        // Apply layout-specific top (status bar) and bottom (nav bar) clearances once insets are known
+        val applyInsets: (Int, Int) -> Unit = { statusBarTopPx, navBarBottomPx ->
+            applyFragmentClearances(context, root, palette, statusBarTopPx, navBarBottomPx)
+        }
+
+        val rootInsets = ViewCompat.getRootWindowInsets(root)
+        val initialTop = rootInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        val initialBottom = rootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        applyInsets(initialTop, initialBottom)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            applyInsets(top, bottom)
+            insets
+        }
+    }
+
+    private fun applyFragmentClearances(
+        context: Context,
+        root: View,
+        palette: Palette,
+        statusBarTopPx: Int,
+        navBarBottomPx: Int
+    ) {
+        val dp12 = dpToPx(context, 12f).toInt()
+        val dp16 = dpToPx(context, 16f).toInt()
+        val dp20 = dpToPx(context, 20f).toInt()
+        // Floating pill height (62dp) + vertical margins (20dp) + breathing gap (8dp) = 90dp
+        val floatingPillClearance = dpToPx(context, 90f).toInt() + navBarBottomPx
+
+        val headerBg = if (palette.isCustomBgActive) Color.TRANSPARENT else palette.background
+        // 1. RecordFragment: unify header backgrounds, offset below status bar, replace top-left menu icon with Miuix More, lift card_stats above floating bar, align FAB
+        root.findViewById<View>(R.id.layout_top_bar)?.let { topBar ->
+            topBar.setBackgroundColor(headerBg)
+            val lp = topBar.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null && lp.topMargin != statusBarTopPx) {
+                lp.topMargin = statusBarTopPx
+                topBar.layoutParams = lp
+            }
+        }
+        root.findViewById<ImageButton>(R.id.btn_settings_menu)?.let { btnMenu ->
+            attachMiuixRecordMenuButton(context, btnMenu)
+        }
+        root.findViewById<View>(R.id.tv_month_label)?.setBackgroundColor(headerBg)
+        root.findViewById<View>(R.id.layout_week_header)?.setBackgroundColor(headerBg)
+
+        root.findViewById<View>(R.id.card_stats)?.let { cardStats ->
+            val lp = cardStats.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.bottomMargin = floatingPillClearance
+                lp.marginStart = dp16
+                lp.marginEnd = dp16
+                cardStats.layoutParams = lp
+            }
+        }
+
+        root.findViewById<View>(R.id.btn_quick_record)?.let { fab ->
+            val lp = fab.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.marginEnd = dp16
+                lp.bottomMargin = dp12
+                fab.layoutParams = lp
+            }
+        }
+
+        root.findViewById<RecyclerView>(R.id.calendar_recycler)?.let { cal ->
+            val calBottom = dpToPx(context, 72f).toInt()
+            if (cal.paddingBottom < calBottom) {
+                cal.setPadding(cal.paddingLeft, cal.paddingTop, cal.paddingRight, calBottom)
+                cal.clipToPadding = false
+            }
+        }
+
+        // 2. AssetsFragment: move transfer & add FABs to top bar right with Miuix icons
+        root.findViewById<View>(R.id.fab_container)?.let { fabContainer ->
+            fabContainer.visibility = View.GONE
+            val transferFab = root.findViewById<View>(R.id.fab_transfer_asset)
+            val addFab = root.findViewById<View>(R.id.fab_add_asset)
+            val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
+                if (transferFab != null) {
+                    add(Triple(miuixTransferIcon(), "转移资产") { transferFab.performClick() })
+                }
+                if (addFab != null) {
+                    add(Triple(MiuixIcons.Regular.Add, "添加资产") { addFab.performClick() })
+                }
+            }
+            attachMiuixTopBarActions(context, root.findViewById(R.id.tv_top_title), palette, actions, statusBarTopPx)
+        }
+        root.findViewById<RecyclerView>(R.id.rv_assets_list)?.let { rv ->
+            val targetBottom = floatingPillClearance + dp16
+            rv.setPadding(rv.paddingLeft, rv.paddingTop, rv.paddingRight, targetBottom)
+            rv.clipToPadding = false
+            attachMiuixListTopBlur(context, rv, palette)
+        }
+
+        // 3. BudgetFragment: move history & add-goal FABs to top bar right with Miuix icons
+        root.findViewById<View>(R.id.fab_container_budget)?.let { fabContainer ->
+            fabContainer.visibility = View.GONE
+            val historyFab = root.findViewById<View>(R.id.btn_budget_history)
+            val addGoalFab = root.findViewById<View>(R.id.btn_add_goal)
+            val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
+                if (historyFab != null) {
+                    add(Triple(miuixHistoryIcon(), "预算历史") { historyFab.performClick() })
+                }
+                if (addGoalFab != null) {
+                    add(Triple(MiuixIcons.Regular.Add, "添加目标") { addGoalFab.performClick() })
+                }
+            }
+            attachMiuixTopBarActions(context, root.findViewById(R.id.tv_top_title), palette, actions, statusBarTopPx)
+        }
+        root.findViewById<ViewPager2>(R.id.vp_budget)?.let { vp ->
+            attachMiuixListTopBlur(context, vp, palette)
+        }
+
+        // 4. DetailsFragment & StatsFragment: lift FAB, replace 年/月/周 RadioGroup with Miuix TabRow, and scroll cleanly behind floating glass pill
+        val scrollClearance = floatingPillClearance + dp16
+        root.findViewById<View>(R.id.root_layout_details)?.setBackgroundColor(headerBg)
+        root.findViewById<View>(R.id.recycler_details)?.setBackgroundColor(headerBg)
+        root.findViewById<ImageButton>(R.id.btn_filter)?.let { btnFilter ->
+            attachMiuixDetailsFilterButton(context, btnFilter)
+        }
+        root.findViewById<RadioGroup>(R.id.rg_time_mode)?.let { rg ->
+            attachMiuixTimeTabRow(context, rg)
+        }
+        root.findViewById<RadioGroup>(R.id.rg_time_scope)?.let { rg ->
+            attachMiuixTimeTabRow(context, rg)
+        }
+        val detailsFab = root.findViewById<View>(R.id.btn_quick_record_details)
+        if (detailsFab != null) {
+            detailsFab.visibility = View.GONE
+        }
+        root.findViewById<ViewGroup>(R.id.scroll_view_details)?.let { sv ->
+            sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
+            sv.clipToPadding = false
+            applyTopBarStyle(context, root.findViewById(R.id.tv_top_title), sv, palette, detailsFab, statusBarTopPx)
+        }
+        root.findViewById<ViewGroup>(R.id.scroll_view_stats)?.let { sv ->
+            sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
+            sv.clipToPadding = false
+            applyTopBarStyle(context, root.findViewById(R.id.tv_top_title), sv, palette, statusBarTopPx = statusBarTopPx)
+        }
+    }
+
+    private val cachedTransferIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiuixTransfer",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(androidx.compose.ui.graphics.Color.Black)
+            // Top right-pointing arrow
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.5f, 8.2f)
+                lineTo(19.5f, 8.2f)
+                moveTo(15.6f, 4.5f)
+                lineTo(19.5f, 8.2f)
+                lineTo(15.6f, 11.9f)
+            }
+            // Bottom left-pointing arrow
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(19.5f, 15.8f)
+                lineTo(4.5f, 15.8f)
+                moveTo(8.4f, 12.1f)
+                lineTo(4.5f, 15.8f)
+                lineTo(8.4f, 19.5f)
+            }
+        }.build()
+    }
+
+    private val cachedHistoryIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiuixHistory",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(androidx.compose.ui.graphics.Color.Black)
+            // Counter-clockwise history arc
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.6f, 12.0f)
+                arcTo(
+                    horizontalEllipseRadius = 7.7f,
+                    verticalEllipseRadius = 7.7f,
+                    theta = 0f,
+                    isMoreThanHalf = true,
+                    isPositiveArc = false,
+                    x1 = 6.7f,
+                    y1 = 6.7f
+                )
+                lineTo(4.5f, 8.8f)
+            }
+            // Arrow head at top-left
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(4.5f, 5.2f)
+                lineTo(4.5f, 8.8f)
+                lineTo(8.1f, 8.8f)
+            }
+            // Clock hands
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12.3f, 8.2f)
+                lineTo(12.3f, 12.3f)
+                lineTo(15.4f, 14.1f)
+            }
+        }.build()
+    }
+
+    private fun miuixTransferIcon(): ImageVector = cachedTransferIcon
+    private fun miuixHistoryIcon(): ImageVector = cachedHistoryIcon
+
+    private fun attachMiuixRecordMenuButton(context: Context, btnMenu: ImageButton) {
+        val parent = btnMenu.parent as? android.widget.RelativeLayout ?: return
+        val existing = parent.findViewWithTag<View>("miuix_settings_menu_compose")
+        val isMinimalist = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("minimalist_mode", false)
+        if (existing != null) {
+            existing.visibility = if (isMinimalist) View.GONE else View.VISIBLE
+            return
+        }
+
+        // Hide original hamburger drawable while preserving its click listener
+        btnMenu.setImageDrawable(null)
+        btnMenu.background = null
+
+        val composeBtn = ComposeView(context).apply {
+            tag = "miuix_settings_menu_compose"
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = android.widget.RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                addRule(android.widget.RelativeLayout.CENTER_VERTICAL)
+                marginStart = dpToPx(context, 10f).toInt()
+            }
+            visibility = if (isMinimalist) View.GONE else View.VISIBLE
+            setContent {
+                BudgetMiuixTheme {
+                    IconButton(
+                        onClick = { btnMenu.performClick() },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Regular.More,
+                            contentDescription = "菜单",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+        parent.addView(composeBtn)
+    }
+
+    private fun attachMiuixTopBarActions(
+        context: Context,
+        titleView: View?,
+        palette: Palette,
+        actions: List<Triple<ImageVector, String, () -> Unit>>,
+        statusBarTopPx: Int = 0
+    ) {
+        if (titleView == null || actions.isEmpty()) return
+        val titleHeightPx = dpToPx(context, 56f).toInt()
+        if (titleView.tag == "miuix_header_actions_applied") {
+            val headerHost = titleView.parent as? FrameLayout
+            if (headerHost != null) {
+                val targetH = statusBarTopPx + titleHeightPx
+                if (headerHost.layoutParams.height != targetH || headerHost.paddingTop != statusBarTopPx) {
+                    headerHost.layoutParams = headerHost.layoutParams.apply { height = targetH }
+                    headerHost.setPadding(0, statusBarTopPx, 0, 0)
+                }
+            }
+            return
+        }
+        val parent = titleView.parent as? LinearLayout ?: return
+        val idx = parent.indexOfChild(titleView)
+        if (idx < 0) return
+        titleView.tag = "miuix_header_actions_applied"
+
+        parent.removeView(titleView)
+
+        val headerHost = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                statusBarTopPx + titleHeightPx
+            )
+            setPadding(0, statusBarTopPx, 0, 0)
+            setBackgroundColor(if (palette.isCustomBgActive) Color.TRANSPARENT else palette.background)
+        }
+        titleView.setBackgroundColor(Color.TRANSPARENT)
+        titleView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            titleHeightPx
+        )
+        headerHost.addView(titleView)
+
+        val actionsCompose = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.END
+            ).apply {
+                marginEnd = dpToPx(context, 10f).toInt()
+            }
+            setContent {
+                BudgetMiuixTheme {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        actions.forEach { (icon, desc, onClick) ->
+                            IconButton(
+                                onClick = onClick,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = desc,
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        headerHost.addView(actionsCompose)
+        parent.addView(headerHost, idx)
+    }
+
+    private data class TopBarBlurHolder(
+        val blurBackdrop: View,
+        val titleView: View,
+        val actionBtn: View?,
+        val baseScrollPadTop: Int
+    )
+
+    private fun applyTopBarStyle(
+        context: Context,
+        titleView: View?,
+        scrollView: ViewGroup,
+        palette: Palette,
+        rightActionFab: View? = null,
+        statusBarTopPx: Int = 0
+    ) {
+        if (titleView == null) return
+        val style = ThemeConfig.getMiuixTopBarStyle(context)
+        val showRightAction = rightActionFab != null &&
+            context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                .getBoolean("details_quick_button", true)
+        val titleHeightPx = dpToPx(context, 56f).toInt()
+
+        if (style != ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR) {
+            val plainHeaderBg = if (palette.isCustomBgActive) Color.TRANSPARENT else palette.background
+            if (titleView.tag == "miuix_topbar_plain_action_applied") {
+                val headerHost = titleView.parent as? FrameLayout
+                if (headerHost != null) {
+                    headerHost.layoutParams = headerHost.layoutParams.apply { height = statusBarTopPx + titleHeightPx }
+                    headerHost.setPadding(0, statusBarTopPx, 0, 0)
+                }
+                return
+            }
+            titleView.setBackgroundColor(plainHeaderBg)
+            if (showRightAction) {
+                val parent = titleView.parent as? LinearLayout ?: return
+                val idx = parent.indexOfChild(titleView)
+                if (idx >= 0) {
+                    titleView.tag = "miuix_topbar_plain_action_applied"
+                    parent.removeView(titleView)
+                    val headerHost = FrameLayout(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            statusBarTopPx + titleHeightPx
+                        )
+                        setPadding(0, statusBarTopPx, 0, 0)
+                        setBackgroundColor(plainHeaderBg)
+                    }
+                    titleView.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        titleHeightPx
+                    )
+                    headerHost.addView(titleView)
+                    val actionBtn = createTopBarQuickRecordButton(context, palette, rightActionFab!!, blurDriven = false)
+                    headerHost.addView(actionBtn)
+                    parent.addView(headerHost, idx)
+                }
+            } else {
+                titleView.layoutParams = titleView.layoutParams.apply { height = statusBarTopPx + titleHeightPx }
+                titleView.setPadding(titleView.paddingLeft, statusBarTopPx, titleView.paddingRight, titleView.paddingBottom)
+            }
+            return
+        }
+        val blurExtraPx = dpToPx(context, 88f).toInt()
+        val actionTopOffsetPx = dpToPx(context, 9f).toInt()
+        // If already reparented, just update status-bar top offsets cleanly on inset changes
+        val existingHolder = titleView.tag as? TopBarBlurHolder
+        if (existingHolder != null) {
+            titleView.background = null
+            val targetPadTop = existingHolder.baseScrollPadTop + statusBarTopPx + titleHeightPx
+            if (scrollView.paddingTop != targetPadTop) {
+                scrollView.setPadding(scrollView.paddingLeft, targetPadTop, scrollView.paddingRight, scrollView.paddingBottom)
+            }
+            val blurH = statusBarTopPx + blurExtraPx
+            if (existingHolder.blurBackdrop.layoutParams.height != blurH) {
+                existingHolder.blurBackdrop.layoutParams = existingHolder.blurBackdrop.layoutParams.apply { height = blurH }
+            }
+            val titleLp = existingHolder.titleView.layoutParams as? FrameLayout.LayoutParams
+            if (titleLp != null && titleLp.topMargin != statusBarTopPx) {
+                titleLp.topMargin = statusBarTopPx
+                existingHolder.titleView.layoutParams = titleLp
+            }
+            val btnLp = existingHolder.actionBtn?.layoutParams as? FrameLayout.LayoutParams
+            val targetBtnTop = statusBarTopPx + actionTopOffsetPx
+            if (btnLp != null && btnLp.topMargin != targetBtnTop) {
+                btnLp.topMargin = targetBtnTop
+                existingHolder.actionBtn.layoutParams = btnLp
+            }
+            return
+        }
+        val parent = titleView.parent as? LinearLayout ?: return
+        if (scrollView.parent !== parent) return
+
+        val titleIndex = parent.indexOfChild(titleView)
+        if (titleIndex < 0) return
+
+        val baseScrollPadTop = scrollView.paddingTop
+        parent.removeView(titleView)
+        parent.removeView(scrollView)
+
+        val overlayHost = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // Scroll content extends all the way underneath the top bar AND status bar so content glides behind both
+        scrollView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        scrollView.setPadding(
+            scrollView.paddingLeft,
+            baseScrollPadTop + statusBarTopPx + titleHeightPx,
+            scrollView.paddingRight,
+            scrollView.paddingBottom
+        )
+        scrollView.clipToPadding = false
+        overlayHost.addView(scrollView)
+
+        // Blurred gradient backdrop layer covering status bar + top bar (wallpaper-aware in custom-bg mode)
+        val blurBackdrop = MiuixTopBarBlurView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                statusBarTopPx + blurExtraPx,
+                Gravity.TOP
+            )
+            bind(
+                source = scrollView,
+                surfaceColor = palette.background,
+                blurRadiusDp = 25f,
+                customBgMode = palette.isCustomBgActive
+            )
+        }
+        overlayHost.addView(blurBackdrop)
+
+        // Title sits cleanly below status bar over the blurred gradient backdrop
+        titleView.background = null
+        titleView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            titleHeightPx,
+            Gravity.TOP
+        ).apply {
+            topMargin = statusBarTopPx
+        }
+        overlayHost.addView(titleView)
+
+        // Right-side Quick Record button that morphs into a HyperOS circular solid pill on scroll
+        var createdActionBtn: View? = null
+        if (showRightAction && rightActionFab != null) {
+            val actionBtn = createTopBarQuickRecordButton(context, palette, rightActionFab, blurDriven = true)
+            (actionBtn.layoutParams as? FrameLayout.LayoutParams)?.topMargin = statusBarTopPx + actionTopOffsetPx
+            createdActionBtn = actionBtn
+            overlayHost.addView(actionBtn)
+            val fadeRangePx = dpToPx(context, 28f).coerceAtLeast(1f)
+            val pillBg = actionBtn.background as? GradientDrawable
+            val strokePx = dpToPx(context, 0.6f).toInt().coerceAtLeast(1)
+            val maxElevationPx = dpToPx(context, 4f)
+            val updatePill: () -> Unit = {
+                val progress = (scrollView.scrollY / fadeRangePx).coerceIn(0f, 1f)
+                val bgAlpha = ((if (palette.isDark) 0.94f else 0.96f) * 255f * progress).toInt().coerceIn(0, 255)
+                val borderAlpha = ((if (palette.isDark) 0.35f else 0.28f) * 255f * progress).toInt().coerceIn(0, 255)
+                pillBg?.setColor(ColorUtils.setAlphaComponent(palette.cardSurface, bgAlpha))
+                pillBg?.setStroke(strokePx, ColorUtils.setAlphaComponent(palette.outline, borderAlpha))
+                actionBtn.elevation = maxElevationPx * progress
+            }
+            updatePill()
+            scrollView.viewTreeObserver.addOnScrollChangedListener(updatePill)
+        }
+
+        titleView.tag = TopBarBlurHolder(blurBackdrop, titleView, createdActionBtn, baseScrollPadTop)
+        parent.addView(overlayHost, titleIndex)
+    }
+
+    private fun attachMiuixListTopBlur(
+        context: Context,
+        listView: View,
+        palette: Palette
+    ) {
+        if (ThemeConfig.getMiuixTopBarStyle(context) != ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR) return
+        if (listView.tag == "miuix_list_top_blur_applied") return
+        val parent = listView.parent as? LinearLayout ?: return
+        val idx = parent.indexOfChild(listView)
+        if (idx < 0) return
+        listView.tag = "miuix_list_top_blur_applied"
+
+        val originalLp = listView.layoutParams
+        parent.removeView(listView)
+
+        val host = FrameLayout(context).apply {
+            layoutParams = originalLp
+        }
+        listView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        host.addView(listView)
+
+        val fadeRangePx = dpToPx(context, 28f).coerceAtLeast(1f)
+        val blurHeightPx = dpToPx(context, 52f).toInt()
+        val blurView = MiuixTopBarBlurView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                blurHeightPx,
+                Gravity.TOP
+            )
+            isClickable = false
+            isFocusable = false
+        }
+
+        val progressProvider: () -> Float = when (listView) {
+            is RecyclerView -> {
+                { (listView.computeVerticalScrollOffset() / fadeRangePx).coerceIn(0f, 1f) }
+            }
+            is ViewPager2 -> {
+                {
+                    val activeRv = findActiveBudgetRecyclerView(listView)
+                    val offset = activeRv?.computeVerticalScrollOffset() ?: 0
+                    (offset / fadeRangePx).coerceIn(0f, 1f)
+                }
+            }
+            else -> {
+                { (listView.scrollY / fadeRangePx).coerceIn(0f, 1f) }
+            }
+        }
+
+        blurView.bind(
+            source = listView,
+            surfaceColor = palette.background,
+            blurRadiusDp = 22f,
+            customBgMode = palette.isCustomBgActive,
+            scrollProgressProvider = progressProvider
+        )
+        if (listView is RecyclerView) {
+            listView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                    blurView.invalidate()
+                }
+            })
+        }
+        host.addView(blurView)
+        parent.addView(host, idx)
+    }
+
+    private fun findActiveBudgetRecyclerView(vp: ViewPager2): RecyclerView? {
+        val pagerRv = vp.getChildAt(0) as? RecyclerView ?: return null
+        val holder = pagerRv.findViewHolderForAdapterPosition(vp.currentItem) ?: return null
+        return findFirstNestedRecyclerView(holder.itemView)
+    }
+
+    private fun findFirstNestedRecyclerView(view: View): RecyclerView? {
+        if (view is RecyclerView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findFirstNestedRecyclerView(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun attachMiuixDetailsFilterButton(context: Context, btnFilter: ImageButton) {
+        val parent = btnFilter.parent as? ViewGroup ?: return
+        if (btnFilter.tag == "miuix_filter_icon_applied") return
+        btnFilter.tag = "miuix_filter_icon_applied"
+
+        val idx = parent.indexOfChild(btnFilter)
+        if (idx < 0) return
+
+        val composeBtn = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = LinearLayout.LayoutParams(
+                dpToPx(context, 42f).toInt(),
+                dpToPx(context, 42f).toInt()
+            ).apply {
+                marginEnd = dpToPx(context, 6f).toInt()
+            }
+            setContent {
+                BudgetMiuixTheme {
+                    IconButton(
+                        onClick = { btnFilter.performClick() },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Regular.Filter,
+                            contentDescription = "筛选",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+            }
+        }
+        btnFilter.visibility = View.GONE
+        parent.addView(composeBtn, idx)
+    }
+
+    private fun createTopBarQuickRecordButton(
+        context: Context,
+        palette: Palette,
+        delegateFab: View,
+        blurDriven: Boolean
+    ): View {
+        val sizePx = dpToPx(context, 38f).toInt()
+        val marginEndPx = dpToPx(context, 14f).toInt()
+        val topMarginPx = dpToPx(context, 9f).toInt()
+        val circleBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+        }
+        val container = FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                sizePx,
+                sizePx,
+                if (blurDriven) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.END
+            ).apply {
+                marginEnd = marginEndPx
+                if (blurDriven) topMargin = topMarginPx
+            }
+            background = circleBg
+            contentDescription = "记一笔"
+            isClickable = true
+            isFocusable = true
+            isLongClickable = true
+            setOnClickListener { delegateFab.performClick() }
+            setOnLongClickListener { delegateFab.performLongClick() }
+        }
+        val iconCompose = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+            isClickable = false
+            isFocusable = false
+            setContent {
+                BudgetMiuixTheme {
+                    Icon(
+                        imageVector = MiuixIcons.Regular.Edit,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        }
+        container.addView(iconCompose)
+        return container
+    }
+
+    private fun attachMiuixTimeTabRow(context: Context, radioGroup: RadioGroup) {
+        val parent = radioGroup.parent as? ViewGroup ?: return
+        // Avoid adding twice when insets re-dispatch
+        if (radioGroup.tag == "miuix_tab_replaced") return
+        radioGroup.tag = "miuix_tab_replaced"
+
+        val rgIndex = parent.indexOfChild(radioGroup)
+        if (rgIndex < 0) return
+
+        val initialIndex = when (radioGroup.checkedRadioButtonId) {
+            R.id.rb_year -> 0
+            R.id.rb_month -> 1
+            R.id.rb_week -> 2
+            else -> 1
+        }
+
+        val dp16 = dpToPx(context, 16f).toInt()
+        val palette = resolvePalette(context)
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp16
+                marginEnd = dp16
+                topMargin = dp16
+            }
+            if (palette.isCustomBgActive) {
+                background = MiuixWallpaperGlass.createUniformGlassDrawable(
+                    hostView = this,
+                    palette = palette,
+                    radiusDp = 16f,
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 130 else 150
+                )
+            }
+            setContent {
+                var selectedIdx by remember { mutableIntStateOf(initialIndex) }
+                BudgetMiuixTheme {
+                    MiuixSlidingTabRow(
+                        tabs = listOf("年", "月", "周"),
+                        selectedTabIndex = selectedIdx,
+                        onTabSelected = { idx ->
+                            selectedIdx = idx
+                            val targetId = when (idx) {
+                                0 -> R.id.rb_year
+                                2 -> R.id.rb_week
+                                else -> R.id.rb_month
+                            }
+                            if (radioGroup.checkedRadioButtonId != targetId) {
+                                radioGroup.check(targetId)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        useHostGlassBackground = palette.isCustomBgActive
+                    )
+                }
+            }
+        }
+
+        radioGroup.visibility = View.GONE
+        parent.addView(composeView, rgIndex)
+    }
+
+    private fun styleViewTree(
+        view: View,
+        palette: Palette,
+        cardRadiusPx: Float
+    ) {
+        when (view) {
+            is CardView -> {
+                styleCardView(view, palette, cardRadiusPx)
+            }
+            is RecyclerView -> {
+                if (view.getTag(R.id.tag_miuix_rv_styled) != true) {
+                    view.setTag(R.id.tag_miuix_rv_styled, true)
+                    val itemRadiusPx = dpToPx(view.context, MIUIX_CARD_RADIUS_DP)
+                    view.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                        override fun onChildViewAttachedToWindow(child: View) {
+                            styleCardCornersOnly(child, palette, itemRadiusPx)
+                        }
+                        override fun onChildViewDetachedFromWindow(child: View) {}
+                    })
+                    if (palette.isCustomBgActive) {
+                        view.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                                if (dx != 0 || dy != 0) {
+                                    MiuixWallpaperGlass.invalidateGlassChildren(rv)
+                                }
+                            }
+                        })
+                    }
+                    for (i in 0 until view.childCount) {
+                        styleCardCornersOnly(view.getChildAt(i), palette, itemRadiusPx)
+                    }
+                }
+            }
+            is ScrollView, is NestedScrollView -> {
+                if (palette.isCustomBgActive && view.getTag(R.id.tag_miuix_rv_styled) != true) {
+                    view.setTag(R.id.tag_miuix_rv_styled, true)
+                    view.viewTreeObserver.addOnScrollChangedListener {
+                        if (view.isAttachedToWindow) {
+                            MiuixWallpaperGlass.invalidateGlassChildren(view)
+                        }
+                    }
+                }
+            }
+            is FloatingActionButton -> {
+                val isSecondaryMini = view.id == R.id.fab_transfer_asset || view.id == R.id.btn_budget_history
+                if (isSecondaryMini) {
+                    view.backgroundTintList = ColorStateList.valueOf(palette.cardSurface)
+                    view.imageTintList = ColorStateList.valueOf(palette.primary)
+                } else {
+                    view.backgroundTintList = ColorStateList.valueOf(palette.primary)
+                    view.imageTintList = ColorStateList.valueOf(palette.onPrimary)
+                }
+            }
+            is TabLayout -> {
+                view.setSelectedTabIndicatorColor(palette.primary)
+                view.setTabTextColors(palette.onSurfaceVariantSummary, palette.primary)
+            }
+            is SwitchCompat -> {
+                val checkedStates = arrayOf(
+                    intArrayOf(android.R.attr.state_checked),
+                    intArrayOf(-android.R.attr.state_checked)
+                )
+                view.trackTintList = ColorStateList(checkedStates, intArrayOf(palette.primary, palette.secondaryContainer))
+                view.thumbTintList = ColorStateList.valueOf(palette.onPrimary)
+            }
+            is EditText -> {
+                styleMiuixEditText(view, palette)
+            }
+            is Spinner -> {
+                styleMiuixSpinner(view, palette)
+            }
+            is RadioGroup -> {
+                styleMiuixSegmentRadioGroupIfEligible(view, palette)
+            }
+            is RadioButton -> {
+                if (view.buttonDrawable == null) {
+                    val parentIsTrack = (view.parent as? RadioGroup)?.tag == "miuix_segment_track"
+                    styleMiuixSegmentRadio(view, palette, insideTrack = parentIsTrack)
+                } else {
+                    val checkedStates = arrayOf(
+                        intArrayOf(android.R.attr.state_checked),
+                        intArrayOf(-android.R.attr.state_checked)
+                    )
+                    CompoundButtonCompat.setButtonTintList(
+                        view,
+                        ColorStateList(checkedStates, intArrayOf(palette.primary, palette.onSurfaceVariantSummary))
+                    )
+                }
+            }
+            is CheckBox -> {
+                val checkedStates = arrayOf(
+                    intArrayOf(android.R.attr.state_checked),
+                    intArrayOf(-android.R.attr.state_checked)
+                )
+                CompoundButtonCompat.setButtonTintList(
+                    view,
+                    ColorStateList(checkedStates, intArrayOf(palette.primary, palette.onSurfaceVariantSummary))
+                )
+            }
+            is Button -> {
+                if (view !is CompoundButton) {
+                    styleMiuixButton(view, palette)
+                }
+            }
+            is TextView -> {
+                when (view.id) {
+                    R.id.tv_dialog_title -> {
+                        view.setTextColor(palette.onSurface)
+                        view.typeface = miuixTypeface(500)
+                    }
+                    R.id.tv_category_hint, R.id.tv_window_category_hint, R.id.tv_dialog_date -> {
+                        view.setTextColor(palette.onSurfaceVariantSummary)
+                    }
+                    R.id.tv_revoke -> {
+                        view.setTextColor(palette.error)
+                        view.typeface = miuixTypeface(500)
+                    }
+                }
+                styleMiuixTypography(view)
+            }
+        }
+
+        // Normalize rounded GradientDrawable card containers (preserving per-corner radii on grouped list items)
+        if (view is ViewGroup && view !is CardView && view !is RadioGroup && view !is Spinner) {
+            normalizeGradientCardBackground(view, palette, cardRadiusPx)
+        }
+
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                styleViewTree(view.getChildAt(i), palette, cardRadiusPx)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun applyToAiChatActivity(activity: Activity) {
+        if (!ThemeConfig.isMiuixMode(activity)) return
+        applySystemBars(activity)
+        val palette = resolvePalette(activity)
+
+        val root = activity.findViewById<View>(R.id.ai_chat_root) ?: return
+        val activeWallpaper = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.loadActiveWallpaperDrawable(activity)
+        } else null
+        if (activeWallpaper != null) {
+            root.background = activeWallpaper
+        } else {
+            root.setBackgroundColor(palette.background)
+        }
+
+        // Chat RecyclerView: transparent over custom wallpaper + live glass invalidation on scroll
+        activity.findViewById<RecyclerView>(R.id.rv_chat)?.let { rv ->
+            if (activeWallpaper != null) {
+                rv.setBackgroundColor(Color.TRANSPARENT)
+                if (rv.getTag(R.id.tag_miuix_rv_styled) != true) {
+                    rv.setTag(R.id.tag_miuix_rv_styled, true)
+                    rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                            if (dx != 0 || dy != 0) {
+                                MiuixWallpaperGlass.invalidateGlassChildren(recyclerView)
+                            }
+                        }
+                    })
+                }
+            }
+        }
+
+        // Top nav bar: immersed with status bar + left back button + Miuix typography
+        val topNav = activity.findViewById<LinearLayout>(R.id.layout_top_nav)
+        if (topNav != null) {
+            topNav.setBackgroundColor(if (activeWallpaper != null) Color.TRANSPARENT else palette.background)
+            if (topNav.tag != "miuix_ai_chat_top_applied") {
+                topNav.tag = "miuix_ai_chat_top_applied"
+                val backBtn = ImageButton(activity).apply {
+                    val size = dpToPx(activity, 38f).toInt()
+                    val pad = dpToPx(activity, 8f).toInt()
+                    layoutParams = LinearLayout.LayoutParams(size, size)
+                    background = null
+                    setImageResource(R.drawable.ic_arrow_left)
+                    imageTintList = ColorStateList.valueOf(palette.onSurface)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setPadding(pad, pad, pad, pad)
+                    contentDescription = "返回"
+                    setOnClickListener { activity.finish() }
+                }
+                topNav.addView(backBtn, 0)
+            }
+            topNav.findViewById<TextView>(R.id.tv_title)?.let { tv ->
+                tv.setTextColor(palette.onSurface)
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                tv.typeface = miuixTypeface(500)
+            }
+            topNav.findViewById<ImageButton>(R.id.btn_ai_settings)?.let { btn ->
+                btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+            }
+        }
+
+        // Bottom input bar: Miuix surface (or real-time frosted glass in custom-bg mode) + rounded TextField + circular primary send button
+        val bottomBar = activity.findViewById<LinearLayout>(R.id.layout_bottom_input)
+        if (bottomBar != null) {
+            val topR = dpToPx(activity, 20f)
+            val barRadii = floatArrayOf(topR, topR, topR, topR, 0f, 0f, 0f, 0f)
+            bottomBar.background = if (activeWallpaper != null) {
+                MiuixWallpaperGlass.createGlassDrawable(
+                    hostView = bottomBar,
+                    palette = palette,
+                    radii = barRadii,
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 148 else 168
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadii = barRadii
+                    setColor(palette.cardSurface)
+                }
+            }
+            bottomBar.findViewById<ImageButton>(R.id.btn_voice_input)?.imageTintList =
+                ColorStateList.valueOf(palette.onSurface)
+            bottomBar.findViewById<ImageButton>(R.id.btn_image_input)?.imageTintList =
+                ColorStateList.valueOf(palette.onSurface)
+            bottomBar.findViewById<EditText>(R.id.et_chat_input)?.let { et ->
+                if (et.hint.isNullOrEmpty()) {
+                    et.hint = "输入账单描述、语音或发截图..."
+                }
+                styleMiuixEditText(et, palette)
+            }
+            bottomBar.findViewById<ImageButton>(R.id.btn_send)?.let { send ->
+                send.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palette.primary)
+                }
+                send.imageTintList = ColorStateList.valueOf(palette.onPrimary)
+            }
+        }
+
+        // Voice recording overlay card
+        val voiceOverlay = activity.findViewById<FrameLayout>(R.id.voice_recording_overlay)
+        if (voiceOverlay != null && voiceOverlay.childCount > 0) {
+            val card = voiceOverlay.getChildAt(0)
+            val r28 = dpToPx(activity, 28f)
+            card.backgroundTintList = null
+            card.background = if (activeWallpaper != null) {
+                MiuixWallpaperGlass.createGlassDrawable(
+                    hostView = card,
+                    palette = palette,
+                    radii = FloatArray(8) { r28 },
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 152 else 172
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = r28
+                    setColor(palette.cardSurface)
+                }
+            }
+            voiceOverlay.findViewById<ImageView>(R.id.iv_recording_icon)?.imageTintList =
+                ColorStateList.valueOf(palette.primary)
+            voiceOverlay.findViewById<TextView>(R.id.tv_recording_hint)?.let { tv ->
+                tv.setTextColor(palette.onSurface)
+                tv.typeface = miuixTypeface(500)
+            }
+            voiceOverlay.findViewById<TextView>(R.id.tv_cancel_hint)?.let { tv ->
+                tv.setTextColor(palette.primary)
+                tv.typeface = miuixTypeface(500)
+            }
+        }
+    }
+
+    @JvmStatic
+    fun styleAiChatBubble(itemView: View, isMine: Boolean) {
+        val ctx = itemView.context ?: return
+        if (!ThemeConfig.isMiuixMode(ctx)) return
+        val palette = resolvePalette(ctx)
+        val r = dpToPx(ctx, 18f)
+        val smallR = dpToPx(ctx, 5f)
+
+        itemView.findViewById<TextView>(R.id.tv_chat_text)?.let { tv ->
+            val radii = if (isMine) {
+                floatArrayOf(r, r, smallR, smallR, r, r, r, r)
+            } else {
+                floatArrayOf(smallR, smallR, r, r, r, r, r, r)
+            }
+            tv.background = if (palette.isCustomBgActive) {
+                if (isMine) {
+                    MiuixWallpaperGlass.createTintedGlassDrawable(
+                        hostView = tv,
+                        baseColor = palette.primary,
+                        tintAlpha = 188,
+                        borderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 180),
+                        radiusDp = 18f,
+                        drawBorder = true
+                    )
+                } else {
+                    MiuixWallpaperGlass.createGlassDrawable(
+                        hostView = tv,
+                        palette = palette,
+                        radii = radii,
+                        drawBorder = true,
+                        customTintAlpha = if (palette.isDark) 136 else 160
+                    )
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadii = radii
+                    setColor(if (isMine) palette.primary else palette.cardSurface)
+                }
+            }
+            tv.setTextColor(if (isMine) palette.onPrimary else palette.onSurface)
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            tv.typeface = miuixTypeface(400)
+        }
+        itemView.findViewById<ImageButton>(R.id.btn_refresh)?.imageTintList =
+            ColorStateList.valueOf(palette.onSurfaceVariantSummary)
+    }
+
+    @JvmStatic
+    fun styleEditTextIfMiuix(editText: EditText) {
+        val ctx = editText.context ?: return
+        if (!ThemeConfig.isMiuixMode(ctx)) return
+        styleMiuixEditText(editText, resolvePalette(ctx))
+    }
+
+    private fun styleCardCornersOnly(view: View, palette: Palette, cardRadiusPx: Float) {
+        if (view is CardView) {
+            styleCardView(view, palette, cardRadiusPx)
+        } else if (view is EditText) {
+            styleMiuixEditText(view, palette)
+        } else if (view is TextView && view !is Button && view !is CompoundButton) {
+            styleMiuixTypography(view)
+        } else if (view is ViewGroup && view !is RadioGroup && view !is Spinner) {
+            normalizeGradientCardBackground(view, palette, cardRadiusPx)
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                styleCardCornersOnly(view.getChildAt(i), palette, cardRadiusPx)
+            }
+        }
+    }
+
+    private fun miuixTypeface(weight: Int): Typeface {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.SANS_SERIF, weight, false)
+        } else {
+            if (weight >= 500) Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            else Typeface.SANS_SERIF
+        }
+    }
+
+    /**
+     * Normalize TextView font size & weight to Miuix typography standards while preserving
+     * the original project's visual hierarchy (and keeping compact calendar cells <= 11sp untouched).
+     */
+    private fun styleMiuixTypography(tv: TextView) {
+        if (tv.getTag(R.id.tag_miuix_text_styled) == true) return
+        tv.setTag(R.id.tag_miuix_text_styled, true)
+
+        val scaledDensity = tv.resources.displayMetrics.scaledDensity.coerceAtLeast(1f)
+        val currentSp = tv.textSize / scaledDensity
+        val wasBold = tv.typeface?.isBold == true
+
+        // Preserve compact calendar cell text (<= 11sp) so 7-column calendar cells never clip/wrap
+        if (currentSp <= 11.2f) {
+            if (wasBold) tv.typeface = miuixTypeface(500)
+            return
+        }
+
+        if (tv.id == R.id.tv_top_title) {
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            tv.typeface = miuixTypeface(500)
+            return
+        }
+        if (tv.id == R.id.tv_month_title) {
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            tv.typeface = miuixTypeface(500)
+            return
+        }
+
+        val targetSp = when {
+            currentSp >= 28f -> 30f
+            currentSp >= 22f -> 22f
+            currentSp >= 19.5f -> 19f
+            currentSp >= 17.5f -> 17f
+            currentSp >= 15f -> 16f
+            currentSp >= 13.8f -> 14f
+            currentSp >= 12.4f -> 13f
+            else -> 12f
+        }
+        val targetWeight = when {
+            currentSp >= 28f -> 600
+            wasBold -> 500
+            else -> 400
+        }
+
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
+        tv.typeface = miuixTypeface(targetWeight)
+    }
+
+    private fun normalizeGradientCardBackground(view: View, palette: Palette, cardRadiusPx: Float) {
+        val bg = view.background as? GradientDrawable ?: return
+        if (bg.shape != GradientDrawable.RECTANGLE) return
+        val fillColor = bg.color?.defaultColor ?: Color.TRANSPARENT
+        if (fillColor == Color.TRANSPARENT || !isNeutralColor(fillColor)) return
+
+        val mutated = bg.mutate() as GradientDrawable
+        val existingRadii = bg.cornerRadii
+        val radii8: FloatArray
+        val isAllRounded: Boolean
+        if (existingRadii != null && existingRadii.size == 8) {
+            radii8 = FloatArray(8) { idx ->
+                if (existingRadii[idx] > 0f) cardRadiusPx else 0f
+            }
+            mutated.cornerRadii = radii8
+            isAllRounded = existingRadii.all { it > 0f }
+        } else if (bg.cornerRadius > 0f) {
+            radii8 = FloatArray(8) { cardRadiusPx }
+            mutated.cornerRadius = cardRadiusPx
+            isAllRounded = true
+        } else {
+            radii8 = FloatArray(8) { 0f }
+            isAllRounded = false
+        }
+        if (palette.isCustomBgActive) {
+            view.background = MiuixWallpaperGlass.createGlassDrawable(
+                hostView = view,
+                palette = palette,
+                radii = radii8,
+                drawBorder = isAllRounded
+            )
+        } else {
+            mutated.setColor(palette.cardSurface)
+            view.background = mutated
+        }
+    }
+
+    private fun styleMiuixButton(button: Button, palette: Palette) {
+        val text = button.text?.toString()?.trim().orEmpty()
+        val idName = try {
+            if (button.id != View.NO_ID) button.resources.getResourceEntryName(button.id).lowercase() else ""
+        } catch (_: Exception) {
+            ""
+        }
+
+        val isDestructive = text.contains("撤回") || text.contains("清空") ||
+            text.contains("清除") || text.contains("注销") ||
+            idName.contains("clear") || idName.contains("revoke")
+        val isDeleteButton = text.contains("删除") || idName.contains("delete")
+
+        val isPrimary = !isDestructive && !isDeleteButton && (
+            text.contains("确定") || text.contains("确认") || text.contains("保存") ||
+                text.contains("添加") || text.contains("新增") || text.contains("提交") ||
+                text.contains("记一笔") || text.contains("完成") || text.contains("上传") ||
+                text.contains("授权") || text.contains("立即") || text.contains("创建") ||
+                text.contains("开始") || text.contains("去设置") ||
+                idName.contains("confirm") || idName.contains("save") || idName.contains("submit") ||
+                idName.contains("grant") || idName.contains("upload") || idName.contains("add")
+            )
+
+        val bgColor: Int
+        val fgColor: Int
+        val rippleColor: Int
+        when {
+            isDestructive -> {
+                bgColor = palette.errorContainer
+                fgColor = palette.onErrorContainer
+                rippleColor = ColorUtils.setAlphaComponent(palette.error, 51)
+            }
+            isPrimary -> {
+                bgColor = palette.primary
+                fgColor = palette.onPrimary
+                rippleColor = ColorUtils.setAlphaComponent(palette.onPrimary, 51)
+            }
+            else -> {
+                bgColor = palette.secondaryContainer
+                fgColor = palette.onSecondaryContainer
+                rippleColor = ColorUtils.setAlphaComponent(palette.onSurface, if (palette.isDark) 38 else 24)
+            }
+        }
+
+        val radiusPx = dpToPx(button.context, 16f)
+        button.isAllCaps = false
+        button.elevation = 0f
+        button.stateListAnimator = null
+        button.setTextColor(fgColor)
+        button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+        if (button is MaterialButton) {
+            button.cornerRadius = radiusPx.toInt()
+            button.strokeWidth = 0
+            button.backgroundTintList = ColorStateList.valueOf(bgColor)
+            button.rippleColor = ColorStateList.valueOf(rippleColor)
+            if (button.icon != null) {
+                button.iconTint = ColorStateList.valueOf(fgColor)
+            }
+        } else {
+            val bgDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(bgColor)
+            }
+            val maskDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(Color.WHITE)
+            }
+            button.backgroundTintList = null
+            button.background = RippleDrawable(ColorStateList.valueOf(rippleColor), bgDrawable, maskDrawable)
+        }
+    }
+
+    private fun styleMiuixEditText(editText: EditText, palette: Palette) {
+        if (editText.getTag(R.id.tag_miuix_text_styled) == true) return
+        editText.setTag(R.id.tag_miuix_text_styled, true)
+
+        val ctx = editText.context
+        val radiusPx = dpToPx(ctx, 16f)
+        val strokePx = dpToPx(ctx, 1.8f).toInt().coerceAtLeast(1)
+
+        val defaultPadH = dpToPx(ctx, 16f).toInt()
+        val defaultPadV = dpToPx(ctx, 12f).toInt()
+        val padL = if (editText.paddingLeft > 0) editText.paddingLeft else defaultPadH
+        val padT = if (editText.paddingTop > 0) editText.paddingTop else defaultPadV
+        val padR = if (editText.paddingRight > 0) editText.paddingRight else defaultPadH
+        val padB = if (editText.paddingBottom > 0) editText.paddingBottom else defaultPadV
+
+        val focusedBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(palette.secondaryContainer)
+            setStroke(strokePx, palette.primary)
+        }
+        val normalBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(palette.secondaryContainer)
+        }
+        val selector = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focusedBg)
+            addState(intArrayOf(), normalBg)
+        }
+
+        editText.backgroundTintList = null
+        editText.background = selector
+        editText.setPadding(padL, padT, padR, padB)
+        editText.setTextColor(palette.onSurface)
+        editText.setHintTextColor(palette.onSurfaceVariantSummary)
+        editText.typeface = miuixTypeface(400)
+    }
+
+    private fun styleMiuixSpinner(spinner: Spinner, palette: Palette) {
+        val ctx = spinner.context
+        val radiusPx = dpToPx(ctx, 16f)
+        val padL = spinner.paddingLeft
+        val padT = spinner.paddingTop
+        val padR = spinner.paddingRight
+        val padB = spinner.paddingBottom
+
+        spinner.backgroundTintList = null
+        spinner.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(palette.secondaryContainer)
+        }
+        spinner.setPadding(padL, padT, padR, padB)
+        spinner.setPopupBackgroundDrawable(
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(palette.cardSurface)
+                setStroke(dpToPx(ctx, 0.8f).toInt().coerceAtLeast(1), palette.outline)
+            }
+        )
+    }
+
+    private class MiuixSlidingSegmentTrackDrawable(
+        private val group: RadioGroup,
+        trackColor: Int,
+        pillColor: Int,
+        private val trackRadiusPx: Float,
+        private val pillRadiusPx: Float
+    ) : Drawable() {
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = trackColor
+        }
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = pillColor
+        }
+        private val trackRect = RectF()
+        private val pillRect = RectF()
+        private var initialized = false
+        private var lastCheckedId = View.NO_ID
+        private var animator: ValueAnimator? = null
+
+        fun snapToChecked() {
+            val target = findCheckedChild() ?: return
+            if (target.width <= 0 || target.height <= 0) return
+            animator?.cancel()
+            animator = null
+            pillRect.set(
+                target.left.toFloat(),
+                target.top.toFloat(),
+                target.right.toFloat(),
+                target.bottom.toFloat()
+            )
+            initialized = true
+            lastCheckedId = target.id
+            invalidateSelf()
+        }
+
+        fun animateToChild(target: RadioButton) {
+            if (target.visibility != View.VISIBLE || target.width <= 0 || target.height <= 0) return
+            val targetLeft = target.left.toFloat()
+            val targetTop = target.top.toFloat()
+            val targetRight = target.right.toFloat()
+            val targetBottom = target.bottom.toFloat()
+
+            if (!initialized) {
+                pillRect.set(targetLeft, targetTop, targetRight, targetBottom)
+                initialized = true
+                lastCheckedId = target.id
+                invalidateSelf()
+                return
+            }
+            if (lastCheckedId == target.id && animator == null) {
+                if (pillRect.left != targetLeft || pillRect.right != targetRight) {
+                    pillRect.set(targetLeft, targetTop, targetRight, targetBottom)
+                    invalidateSelf()
+                }
+                return
+            }
+
+            lastCheckedId = target.id
+            animator?.cancel()
+            val startLeft = pillRect.left
+            val startRight = pillRect.right
+            val startTop = pillRect.top
+            val startBottom = pillRect.bottom
+
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { va ->
+                    val f = va.animatedValue as Float
+                    pillRect.set(
+                        startLeft + (targetLeft - startLeft) * f,
+                        startTop + (targetTop - startTop) * f,
+                        startRight + (targetRight - startRight) * f,
+                        startBottom + (targetBottom - startBottom) * f
+                    )
+                    invalidateSelf()
+                }
+                start()
+            }
+        }
+
+        fun isAnimating(): Boolean = animator?.isRunning == true
+
+        private fun findCheckedChild(): RadioButton? {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i) as? RadioButton ?: continue
+                if (child.isChecked && child.visibility == View.VISIBLE) return child
+            }
+            return null
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            trackRect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+            canvas.drawRoundRect(trackRect, trackRadiusPx, trackRadiusPx, trackPaint)
+            if (initialized && pillRect.width() > 0f && pillRect.height() > 0f) {
+                canvas.drawRoundRect(pillRect, pillRadiusPx, pillRadiusPx, pillPaint)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            trackPaint.alpha = alpha
+            pillPaint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            trackPaint.colorFilter = colorFilter
+            pillPaint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class RadioCheckedObserverDrawable(
+        private val onChecked: () -> Unit
+    ) : Drawable() {
+        private var wasChecked = false
+
+        override fun isStateful(): Boolean = true
+
+        override fun onStateChange(state: IntArray): Boolean {
+            val isChecked = state.contains(android.R.attr.state_checked)
+            if (isChecked && !wasChecked) {
+                onChecked()
+            }
+            wasChecked = isChecked
+            return false
+        }
+
+        override fun draw(canvas: Canvas) {}
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun styleMiuixSegmentRadioGroupIfEligible(group: RadioGroup, palette: Palette) {
+        if (group.orientation != LinearLayout.HORIZONTAL || group.childCount < 2) return
+        var allSegmented = true
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child !is RadioButton || child.buttonDrawable != null) {
+                allSegmented = false
+                break
+            }
+        }
+        if (!allSegmented) return
+
+        val ctx = group.context
+        val pad = dpToPx(ctx, 3.5f).toInt()
+        val trackDrawable = MiuixSlidingSegmentTrackDrawable(
+            group = group,
+            trackColor = palette.secondaryContainer,
+            pillColor = palette.primary,
+            trackRadiusPx = dpToPx(ctx, 15f),
+            pillRadiusPx = dpToPx(ctx, 12f)
+        )
+        group.tag = "miuix_segment_track"
+        group.background = trackDrawable
+        group.setPadding(pad, pad, pad, pad)
+        group.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!trackDrawable.isAnimating()) {
+                trackDrawable.snapToChecked()
+            }
+        }
+        for (i in 0 until group.childCount) {
+            val lp = group.getChildAt(i).layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.marginStart = 0
+                lp.marginEnd = 0
+                lp.leftMargin = 0
+                lp.rightMargin = 0
+                group.getChildAt(i).layoutParams = lp
+            }
+        }
+    }
+
+    private fun styleMiuixSegmentRadio(radio: RadioButton, palette: Palette, insideTrack: Boolean = false) {
+        val ctx = radio.context
+        val radiusPx = dpToPx(ctx, if (insideTrack) 12f else 14f)
+
+        val textColors = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(-android.R.attr.state_checked)
+            ),
+            intArrayOf(palette.onPrimary, palette.onSecondaryContainer)
+        )
+
+        radio.backgroundTintList = null
+        val trackDrawable = if (insideTrack) {
+            (radio.parent as? RadioGroup)?.background as? MiuixSlidingSegmentTrackDrawable
+        } else null
+        if (trackDrawable != null) {
+            radio.background = RadioCheckedObserverDrawable {
+                trackDrawable.animateToChild(radio)
+            }
+        } else {
+            val checkedBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(palette.primary)
+            }
+            val uncheckedBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(if (insideTrack) Color.TRANSPARENT else palette.secondaryContainer)
+            }
+            val selector = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), checkedBg)
+                addState(intArrayOf(), uncheckedBg)
+            }
+            radio.background = selector
+        }
+        radio.setTextColor(textColors)
+        radio.textSize = 14f
+        radio.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun isNeutralColor(color: Int): Boolean {
+        val r = Color.red(color)
+        val g = Color.green(color)
+        val b = Color.blue(color)
+        val maxDiff = maxOf(kotlin.math.abs(r - g), kotlin.math.abs(g - b), kotlin.math.abs(r - b))
+        return maxDiff <= 18
+    }
+
+    private fun dpToPx(context: Context, dp: Float): Float {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp,
+            context.resources.displayMetrics
+        )
+    }
+}

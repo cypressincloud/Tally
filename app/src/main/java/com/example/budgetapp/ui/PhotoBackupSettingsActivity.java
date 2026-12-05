@@ -26,6 +26,7 @@ public class PhotoBackupSettingsActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private TextView tvPath;
     private SwitchCompat switchBackup;
+    private com.example.budgetapp.miuix.MiuixPhotoBackupController miuixController;
 
     private final ActivityResultLauncher<Uri> openDocTreeLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocumentTree(),
@@ -51,6 +52,16 @@ public class PhotoBackupSettingsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         // 1. 设置沉浸式绘制
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            String initialPath = com.example.budgetapp.miuix.MiuixPhotoBackupEntry.resolveDisplayPath(
+                    this, prefs.getString("photo_backup_uri", ""));
+            miuixController = com.example.budgetapp.miuix.MiuixPhotoBackupEntry.attach(
+                    this, initialPath, () -> openDocTreeLauncher.launch(null));
+            return;
+        }
+
         setContentView(R.layout.activity_photo_backup_settings);
 
         // 2. 处理 WindowInsets (状态栏和小白条)
@@ -99,10 +110,12 @@ public class PhotoBackupSettingsActivity extends AppCompatActivity {
 
     private void updatePathDisplay(Uri uri) {
         DocumentFile file = DocumentFile.fromTreeUri(this, uri);
-        if (file != null) {
-            tvPath.setText(file.getName() != null ? file.getName() : uri.toString());
-        } else {
-            tvPath.setText(uri.toString());
+        String text = (file != null && file.getName() != null) ? file.getName() : uri.toString();
+        if (miuixController != null) {
+            miuixController.updatePath(text);
+        }
+        if (tvPath != null) {
+            tvPath.setText(text);
         }
     }
 }

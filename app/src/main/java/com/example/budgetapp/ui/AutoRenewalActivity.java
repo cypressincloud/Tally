@@ -35,6 +35,10 @@ public class AutoRenewalActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setupImmersion();
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAutoRenewalEntry.attach(this);
+            return;
+        }
         setContentView(R.layout.activity_auto_renewal);
 
         View rootView = findViewById(R.id.root_layout);

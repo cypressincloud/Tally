@@ -35,13 +35,26 @@ public class CustomHighlightEditText extends AppCompatEditText {
     }
     
     private void init(Context context) {
-        // 默认使用主题色作为背景，白色作为文字
-        highlightBackgroundColor = context.getResources().getColor(com.example.budgetapp.R.color.app_blue, null);
-        highlightTextColor = context.getResources().getColor(android.R.color.white, null);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+            highlightBackgroundColor = palette.getPrimary();
+            highlightTextColor = palette.getOnPrimary();
+        } else {
+            // 默认使用主题色作为背景，白色作为文字
+            highlightBackgroundColor = context.getResources().getColor(com.example.budgetapp.R.color.app_blue, null);
+            highlightTextColor = context.getResources().getColor(android.R.color.white, null);
+        }
         
         // 确保文本可以被选择和复制
         setTextIsSelectable(true);
         setLongClickable(true);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        com.example.budgetapp.miuix.MiuixViewStyler.styleEditTextIfMiuix(this);
     }
     
     public void setHighlightColors(int backgroundColor, int textColor) {

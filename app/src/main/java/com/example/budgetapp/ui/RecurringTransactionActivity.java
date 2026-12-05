@@ -119,6 +119,11 @@ public class RecurringTransactionActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            viewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+            com.example.budgetapp.miuix.MiuixRecurringTransactionEntry.attach(this, viewModel);
+            return;
+        }
         setContentView(R.layout.activity_recurring_transaction);
 
         View rootView = findViewById(R.id.recurring_root);

@@ -65,6 +65,11 @@ public class AutoAssetActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAutoAssetEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_auto_asset);
 
         // 2. 适配内边距

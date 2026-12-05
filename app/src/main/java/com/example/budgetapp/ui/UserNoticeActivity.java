@@ -20,6 +20,10 @@ public class UserNoticeActivity extends AppCompatActivity {
 
         // 开启沉浸式：状态栏和导航栏（小白条）内容下沉
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixUserNoticeEntry.attach(this);
+            return;
+        }
         setContentView(R.layout.activity_user_notice);
 
         // 处理系统栏遮挡，增加内边距（保留原有的 Padding）

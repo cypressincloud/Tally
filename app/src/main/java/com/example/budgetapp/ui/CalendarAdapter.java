@@ -79,8 +79,23 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
     }
 
     public void setSelectedDate(LocalDate date) {
+        LocalDate oldDate = this.selectedDate;
         this.selectedDate = date;
-        notifyDataSetChanged();
+        if (days == null || days.isEmpty()) {
+            notifyDataSetChanged();
+            return;
+        }
+        int oldIdx = oldDate != null ? days.indexOf(oldDate) : -1;
+        int newIdx = date != null ? days.indexOf(date) : -1;
+        if (oldIdx == newIdx && oldIdx >= 0) {
+            notifyItemChanged(newIdx);
+            return;
+        }
+        if (oldIdx >= 0) notifyItemChanged(oldIdx);
+        if (newIdx >= 0) notifyItemChanged(newIdx);
+        if (oldIdx < 0 && newIdx < 0) {
+            notifyDataSetChanged();
+        }
     }
 
     private int getThemeColor(Context context, int attr) {
@@ -108,6 +123,9 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
         if (animatorTag instanceof ValueAnimator) {
             ((ValueAnimator) animatorTag).cancel();
         }
+        holder.itemView.animate().cancel();
+        holder.itemView.setScaleX(1f);
+        holder.itemView.setScaleY(1f);
         
         // 🔧 修复 Bug：强制重置 ViewHolder 的状态，防止复用时状态残留
         holder.itemView.setSelected(false);
@@ -294,7 +312,8 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
 
         // 检查是否是自定义背景模式
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
+        boolean isMiuixGlass = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context);
+        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3 || isMiuixGlass;
 
         if (isSelected) {
             // [选中状态]：应用动画
@@ -304,14 +323,31 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
             applySelectedDateAnimation(holder, themeColor, defaultDayColor, wasToday, wasBudget, dailyExpenseForBudget, dailyBudget, isCurrentMonth);
             holder.tvNet.setTextColor(defaultNetColor);
         } else if (isToday) {
-            // [今天状态]：蓝色圆角背景
-            holder.itemView.setBackgroundResource(R.drawable.bg_calendar_today);
-            Drawable bg = holder.itemView.getBackground();
-            if (bg != null) {
-                bg.setTint(themeColor);
-                // 如果今天不属于当月（如在下个月查看时），背景透明度应与上月日期一致
-                int bgAlpha = isCustomBg ? (isCurrentMonth ? 230 : 153) : 255;
-                bg.setAlpha(bgAlpha);
+            // [今天状态]：蓝色圆角背景（Miuix 自定义背景下使用实时模糊主题色玻璃）
+            if (isMiuixGlass) {
+                com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                        com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                android.graphics.drawable.Drawable glass =
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
+                                holder.itemView,
+                                palette.getPrimary(),
+                                isCurrentMonth ? 185 : 115,
+                                palette.getGlassBorderColor(),
+                                12f,
+                                true
+                        );
+                int inset = (int) android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_DIP, 4, context.getResources().getDisplayMetrics());
+                holder.itemView.setBackground(new android.graphics.drawable.InsetDrawable(glass, inset, inset, inset, inset));
+            } else {
+                holder.itemView.setBackgroundResource(R.drawable.bg_calendar_today);
+                Drawable bg = holder.itemView.getBackground();
+                if (bg != null) {
+                    bg.setTint(themeColor);
+                    // 如果今天不属于当月（如在下个月查看时），背景透明度应与上月日期一致
+                    int bgAlpha = isCustomBg ? (isCurrentMonth ? 230 : 153) : 255;
+                    bg.setAlpha(bgAlpha);
+                }
             }
 
             holder.tvDay.setTextColor(Color.WHITE);
@@ -320,10 +356,34 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
             holder.itemView.setSelected(false);
 
         } else if (isRenewalDay) {
-            // [自动续费状态]：显示红色边框
-            holder.itemView.setBackgroundResource(R.drawable.bg_selected_date);
-            Drawable bg = holder.itemView.getBackground();
-            if (bg != null) bg.setTint(incomeRed);
+            // [自动续费状态]：显示红色边框（Miuix 自定义背景下叠加实时模糊玻璃底）
+            if (isMiuixGlass) {
+                com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                        com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                Drawable glass = com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                        holder.itemView, palette, 12f, false, palette.isDark() ? 115 : 136
+                );
+                GradientDrawable border = new GradientDrawable();
+                border.setShape(GradientDrawable.RECTANGLE);
+                border.setCornerRadius(TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 12f, context.getResources().getDisplayMetrics()));
+                border.setColor(Color.TRANSPARENT);
+                border.setStroke(
+                        Math.max(1, Math.round(TypedValue.applyDimension(
+                                TypedValue.COMPLEX_UNIT_DIP, 1.5f, context.getResources().getDisplayMetrics()))),
+                        incomeRed
+                );
+                int inset = (int) TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP, 4, context.getResources().getDisplayMetrics());
+                holder.itemView.setBackground(new InsetDrawable(
+                        new android.graphics.drawable.LayerDrawable(new Drawable[]{glass, border}),
+                        inset, inset, inset, inset
+                ));
+            } else {
+                holder.itemView.setBackgroundResource(R.drawable.bg_selected_date);
+                Drawable bg = holder.itemView.getBackground();
+                if (bg != null) bg.setTint(incomeRed);
+            }
 
             holder.tvDay.setTextColor(defaultDayColor);
             holder.itemView.setSelected(false);
@@ -332,16 +392,36 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
             // [预算状态]
             int daysInMonth = date.lengthOfMonth();
             double dailyBudget = monthlyBudget / daysInMonth;
-            if (dailyExpenseForBudget > dailyBudget) {
-                holder.itemView.setBackgroundResource(R.drawable.bg_budget_exceed);
+            boolean isExceed = dailyExpenseForBudget > dailyBudget;
+            if (isMiuixGlass) {
+                com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                        com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                int tintColor = androidx.core.content.ContextCompat.getColor(
+                        context, isExceed ? R.color.budget_exceed_bg : R.color.budget_safe_bg);
+                android.graphics.drawable.Drawable glass =
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
+                                holder.itemView,
+                                tintColor,
+                                palette.isDark() ? 150 : 165,
+                                palette.getGlassBorderColor(),
+                                12f,
+                                true
+                        );
+                int inset = (int) android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_DIP, 4, context.getResources().getDisplayMetrics());
+                holder.itemView.setBackground(new android.graphics.drawable.InsetDrawable(glass, inset, inset, inset, inset));
             } else {
-                holder.itemView.setBackgroundResource(R.drawable.bg_budget_safe);
-            }
+                if (isExceed) {
+                    holder.itemView.setBackgroundResource(R.drawable.bg_budget_exceed);
+                } else {
+                    holder.itemView.setBackgroundResource(R.drawable.bg_budget_safe);
+                }
 
-            Drawable bg = holder.itemView.getBackground();
-            if (bg != null) {
-                // 如果是自定义背景，设置为 217 (85% 不透明度)，否则恢复 255 (不透明)
-                bg.mutate().setAlpha(isCustomBg ? 230 : 255);
+                Drawable bg = holder.itemView.getBackground();
+                if (bg != null) {
+                    // 如果是自定义背景，设置为 217 (85% 不透明度)，否则恢复 255 (不透明)
+                    bg.mutate().setAlpha(isCustomBg ? 230 : 255);
+                }
             }
 
             holder.tvDay.setTextColor(defaultDayColor);
@@ -349,7 +429,20 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
 
         } else {
             // ====== 修改：[普通状态] ======
-            if (isCustomBg) {
+            if (isMiuixGlass) {
+                com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                        com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                int fillAlpha = isCurrentMonth
+                        ? (palette.isDark() ? 115 : 136)
+                        : (palette.isDark() ? 82 : 100);
+                android.graphics.drawable.Drawable glass =
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                                holder.itemView, palette, 12f, true, fillAlpha
+                        );
+                int inset = (int) android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_DIP, 4, context.getResources().getDisplayMetrics());
+                holder.itemView.setBackground(new android.graphics.drawable.InsetDrawable(glass, inset, inset, inset, inset));
+            } else if (isCustomBg) {
                 // 1. 创建圆角矩形 Shape
                 android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
                 shape.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
@@ -515,97 +608,109 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
         
         // 检查是否是自定义背景模式
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
-        
+        boolean isMiuixGlass = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context);
+        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3 || isMiuixGlass;
+
         if (wasToday) {
             // 今天的蓝色背景
             startBgColor = targetColor;
-            // 自定义背景模式下透明度为 230，普通模式为 255
-            startBgAlpha = isCustomBg ? 230 : 255;
+            startBgAlpha = isCustomBg ? 185 : 255;
         } else if (wasBudget) {
             // 预算色块背景（使用预算专用的浅色）
             int budgetSafeBg = context.getColor(R.color.budget_safe_bg);
             int budgetExceedBg = context.getColor(R.color.budget_exceed_bg);
             startBgColor = dailyExpense > dailyBudget ? budgetExceedBg : budgetSafeBg;
-            // 预算色块的透明度：自定义背景 230，普通模式 255
-            startBgAlpha = isCustomBg ? 230 : 255;
+            startBgAlpha = isCustomBg ? 165 : 255;
         } else {
             // 正常日期（非今天、非预算色块）
-            // 在自定义背景模式下，正常日期也有半透明白色背景，需要淡出动画
-            if (isCustomBg) {
+            if (isCustomBg && !isMiuixGlass) {
                 int surfaceColor = context.getColor(R.color.white);
                 startBgColor = surfaceColor;
-                // 根据是否是当月日期设置透明度
                 startBgAlpha = isCurrentMonth ? 230 : 153;
             } else {
                 startBgColor = Color.TRANSPARENT;
                 startBgAlpha = 0;
             }
         }
-        
-        // 边框颜色动画：从浅色（15%透明度）到深色（100%不透明）
-        final int startStrokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(targetColor, 38); // 15% 透明度
-        final int endStrokeColor = targetColor; // 100% 不透明
-        
-        // 创建组合动画：背景淡出 + 边框颜色渐变 + 边框缩放
+
+        // 边框颜色动画：从柔和半透明过渡到完整主题色
+        final int startStrokeColor = androidx.core.graphics.ColorUtils.setAlphaComponent(targetColor, 48);
+        final int endStrokeColor = targetColor;
+        final int strokePx = Math.max(1, Math.round(strokeWidth));
+
+        // 一次性设置背景（避免每帧创建 InsetDrawable 与调用 setBackground 触发重排）
+        shape.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(startBgColor, startBgAlpha));
+        shape.setStroke(strokePx, startStrokeColor);
+        Drawable innerDrawable;
+        if (isMiuixGlass) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+            Drawable glass = com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                    holder.itemView, palette, 12f, false, palette.isDark() ? 105 : 128
+            );
+            innerDrawable = new android.graphics.drawable.LayerDrawable(new Drawable[]{glass, shape});
+        } else {
+            innerDrawable = shape;
+        }
+        holder.itemView.setBackground(new InsetDrawable(innerDrawable, baseInset, baseInset, baseInset, baseInset));
+        holder.itemView.setPadding(savedPadLeft, savedPadTop, savedPadRight, savedPadBottom);
+
+        // Miuix / HyperOS 规范化动画曲线：
+        // 1) 缩放回弹：0.90 -> 1.0，240ms，带轻微物理阻尼过冲 PathInterpolator(0.22, 1.08, 0.36, 1.0)
+        // 2) 颜色/描边/文字过渡：240ms，HyperOS 标准缓出曲线 PathInterpolator(0.22, 1.0, 0.36, 1.0)
+        final long durationMs = 240L;
+        final android.view.animation.PathInterpolator miuixEaseOut =
+                new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+        final android.view.animation.PathInterpolator miuixSpringSettle =
+                new android.view.animation.PathInterpolator(0.22f, 1.08f, 0.36f, 1f);
+        final ArgbEvaluator argbEvaluator = new ArgbEvaluator();
+
+        holder.itemView.setScaleX(0.90f);
+        holder.itemView.setScaleY(0.90f);
+        holder.itemView.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(durationMs)
+                .setInterpolator(miuixSpringSettle)
+                .start();
+
+        if (!wasToday) {
+            holder.tvDay.setTextColor(textColor);
+        }
+
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(100); // 100ms 动画时长
+        animator.setDuration(durationMs);
+        animator.setInterpolator(miuixEaseOut);
         animator.addUpdateListener(animation -> {
             float progress = (float) animation.getAnimatedValue();
-            
-            // 1. 背景色淡出：保持原来的颜色，透明度从原始值逐渐降到 0（由深入浅）
-            // 透明度从原始值（230 或 255）逐渐降到 0
-            int currentAlpha = (int) (startBgAlpha * (1f - progress)); // progress: 0->1, alpha: startBgAlpha->0
-            int animatedBgColor = androidx.core.graphics.ColorUtils.setAlphaComponent(startBgColor, currentAlpha);
-            shape.setColor(animatedBgColor);
-            
-            // 2. 边框颜色插值：从浅色到深色
-            int animatedStrokeColor = (int) new ArgbEvaluator().evaluate(progress, startStrokeColor, endStrokeColor);
-            shape.setStroke((int) strokeWidth, animatedStrokeColor);
-            
-            // 3. 边框缩放效果：从 0.80 到 1.0（通过调整 inset 实现）
-            float scale = 0.80f + (0.20f * progress);
-            int extraInset = (int) (baseInset * (1f - scale) * 2.5f);
-            int currentInset = baseInset + extraInset;
-            
-            InsetDrawable insetDrawable = new InsetDrawable(shape, currentInset, currentInset, currentInset, currentInset);
-            holder.itemView.setBackground(insetDrawable);
-            // === 每一帧都恢复 padding，防止背景改变时 padding 丢失 ===
-            holder.itemView.setPadding(savedPadLeft, savedPadTop, savedPadRight, savedPadBottom);
-            // 移除 invalidate()，setBackground 已经会触发重绘，避免和 RecyclerView 的布局动画冲突
-        });
-        
-        // 文字颜色过渡动画（如果是今天，文字从白色过渡到默认颜色）
-        if (wasToday) {
-            ValueAnimator textAnimator = ValueAnimator.ofFloat(0f, 1f);
-            textAnimator.setDuration(100); // 与边框动画同步
-            textAnimator.addUpdateListener(animation -> {
-                float progress = (float) animation.getAnimatedValue();
-                int animatedTextColor = (int) new ArgbEvaluator().evaluate(progress, Color.WHITE, textColor);
+
+            // 1. 背景色淡出
+            int currentAlpha = Math.round(startBgAlpha * (1f - progress));
+            shape.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(startBgColor, currentAlpha));
+
+            // 2. 边框颜色渐变
+            int animatedStrokeColor = (int) argbEvaluator.evaluate(progress, startStrokeColor, endStrokeColor);
+            shape.setStroke(strokePx, animatedStrokeColor);
+
+            // 3. 今天日期文字颜色同步过渡
+            if (wasToday) {
+                int animatedTextColor = (int) argbEvaluator.evaluate(progress, Color.WHITE, textColor);
                 holder.tvDay.setTextColor(animatedTextColor);
-                
-                // 同时处理下方文字（tvNet）的颜色过渡
                 if (!holder.tvNet.getText().toString().isEmpty()) {
                     holder.tvNet.setTextColor(animatedTextColor);
                 }
-            });
-            textAnimator.start();
-        } else {
-            holder.tvDay.setTextColor(textColor);
-        }
-        
-        // 下方文字（tvNet）透明度过渡动画（如果是非当月日期被选中，透明度从 0.3 恢复到 1.0）
-        if (!isCurrentMonth) {
-            ValueAnimator alphaAnimator = ValueAnimator.ofFloat(0.3f, 1.0f);
-            alphaAnimator.setDuration(100); // 与边框动画同步
-            alphaAnimator.addUpdateListener(animation -> {
-                float alpha = (float) animation.getAnimatedValue();
-                holder.tvDay.setAlpha(alpha); // 同时设置日期数字的透明度
+            }
+
+            // 4. 非当月日期透明度同步过渡
+            if (!isCurrentMonth) {
+                float alpha = 0.3f + 0.7f * progress;
+                holder.tvDay.setAlpha(alpha);
                 holder.tvNet.setAlpha(alpha);
-            });
-            alphaAnimator.start();
-        }
-        
+            }
+
+            holder.itemView.invalidate();
+        });
+
         // 启动动画并存储到 tag 中，以便在 ViewHolder 复用时取消
         holder.itemView.setTag(R.id.tv_day, animator);
         animator.start();

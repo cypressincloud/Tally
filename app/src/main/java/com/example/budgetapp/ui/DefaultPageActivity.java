@@ -42,6 +42,11 @@ public class DefaultPageActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixDefaultPageEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_default_page);
 
         // 适配内边距

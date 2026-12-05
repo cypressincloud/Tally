@@ -46,10 +46,19 @@ public class CategoryAdapter extends RecyclerView.Adapter<CategoryAdapter.ViewHo
         this.selectedCategory = currentCategory;
         this.listener = listener;
         
-        this.selectedColor = ContextCompat.getColor(context, R.color.app_blue);
-        this.selectedTextColor = ContextCompat.getColor(context, R.color.cat_selected_text);
-        this.unselectedColor = ContextCompat.getColor(context, R.color.cat_unselected_bg);
-        this.unselectedTextColor = ContextCompat.getColor(context, R.color.cat_unselected_text);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+            this.selectedColor = palette.getPrimary();
+            this.selectedTextColor = palette.getOnPrimary();
+            this.unselectedColor = palette.getSecondaryContainer();
+            this.unselectedTextColor = palette.getOnSecondaryContainer();
+        } else {
+            this.selectedColor = ContextCompat.getColor(context, R.color.app_blue);
+            this.selectedTextColor = ContextCompat.getColor(context, R.color.cat_selected_text);
+            this.unselectedColor = ContextCompat.getColor(context, R.color.cat_unselected_bg);
+            this.unselectedTextColor = ContextCompat.getColor(context, R.color.cat_unselected_text);
+        }
 
         // 【新增】初始化时读取开关状态
         this.isDetailed = com.example.budgetapp.util.CategoryManager.isDetailedCategoryEnabled(context);
@@ -133,8 +142,12 @@ public class CategoryAdapter extends RecyclerView.Adapter<CategoryAdapter.ViewHo
             holder.tvIcon.setPadding(0, 0, 0, 0);
 
             // 恢复较大的字号和加粗效果
-            holder.tvIcon.setTextSize(18);
-            holder.tvIcon.setTypeface(null, android.graphics.Typeface.BOLD);
+            holder.tvIcon.setTextSize(17);
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
+                holder.tvIcon.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            } else {
+                holder.tvIcon.setTypeface(null, android.graphics.Typeface.BOLD);
+            }
 
             // 默认 16dp 圆角
             background.setCornerRadius(16 * context.getResources().getDisplayMetrics().density);

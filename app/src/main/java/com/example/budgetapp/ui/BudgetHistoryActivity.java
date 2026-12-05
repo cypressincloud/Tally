@@ -47,6 +47,11 @@ public class BudgetHistoryActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            viewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+            com.example.budgetapp.miuix.MiuixBudgetHistoryEntry.attach(this, viewModel);
+            return;
+        }
         setContentView(R.layout.activity_budget_history);
 
         View rootLayout = findViewById(R.id.root_layout);

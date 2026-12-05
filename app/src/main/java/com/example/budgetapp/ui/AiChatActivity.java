@@ -131,6 +131,7 @@ public class AiChatActivity extends AppCompatActivity {
         setupWindowInsets();
         setupInputElevationEffect();
         setupLaunchers();
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToAiChatActivity(this);
 
         financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
         chatAdapter = new ChatAdapter();
@@ -950,12 +951,18 @@ public class AiChatActivity extends AppCompatActivity {
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(parent.getContext());
             if (viewType == TYPE_MINE) {
-                return new TextMessageViewHolder(inflater.inflate(R.layout.item_chat_message_mine, parent, false));
+                View v = inflater.inflate(R.layout.item_chat_message_mine, parent, false);
+                com.example.budgetapp.miuix.MiuixViewStyler.styleAiChatBubble(v, true);
+                return new TextMessageViewHolder(v);
             }
             if (viewType == TYPE_AI_DRAFTS) {
-                return new DraftMessageViewHolder(inflater.inflate(R.layout.item_chat_message_ai_drafts, parent, false));
+                View v = inflater.inflate(R.layout.item_chat_message_ai_drafts, parent, false);
+                com.example.budgetapp.miuix.MiuixViewStyler.styleAiChatBubble(v, false);
+                return new DraftMessageViewHolder(v);
             }
-            return new TextMessageViewHolder(inflater.inflate(R.layout.item_chat_message_ai, parent, false));
+            View v = inflater.inflate(R.layout.item_chat_message_ai, parent, false);
+            com.example.budgetapp.miuix.MiuixViewStyler.styleAiChatBubble(v, false);
+            return new TextMessageViewHolder(v);
         }
 
         @Override
@@ -1051,6 +1058,7 @@ public class AiChatActivity extends AppCompatActivity {
             for (int i = 0; i < message.draftCards.size(); i++) {
                 View cardView = LayoutInflater.from(AiChatActivity.this)
                         .inflate(R.layout.item_ai_draft_card, layoutDraftCards, false);
+                com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(AiChatActivity.this, cardView);
                 new DraftCardController(cardView, message.draftCards.get(i), message.assets, i + 1).bind();
                 layoutDraftCards.addView(cardView);
             }
@@ -1272,6 +1280,7 @@ public class AiChatActivity extends AppCompatActivity {
             // 1. 居中悬浮窗
             android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(AiChatActivity.this);
             View view = LayoutInflater.from(AiChatActivity.this).inflate(R.layout.dialog_select_sub_category, null);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(AiChatActivity.this, view);
             builder.setView(view);
             android.app.AlertDialog dialog = builder.create();
 

@@ -47,6 +47,11 @@ public class BudgetManagementActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixBudgetManagementEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_budget_management);
 
         View rootLayout = findViewById(R.id.root_layout);

@@ -85,6 +85,7 @@ public class AssistantManagerActivity extends AppCompatActivity {
     // ===== 澎湃 OS 4 小爱 AI 记账劫持 =====
     private SwitchCompat switchXiaoAiHijack;
     private TextView tvXiaoAiHijackStatus;
+    private boolean attachedMiuixMode = false;
 
     // 监听 Shizuku 权限申请结果
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
@@ -155,6 +156,27 @@ public class AssistantManagerActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        config = new AssistantConfig(this);
+        KeywordManager.initDefaults(this);
+        sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+        registerShizukuListeners();
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            attachedMiuixMode = true;
+            com.example.budgetapp.miuix.MiuixAssistantManagerEntry.attach(this, isChecked -> {
+                if (isChecked) {
+                    if (ShizukuManager.hasShizukuPermission()) {
+                        enableKeepAliveAndAccessibility();
+                    } else if (ShizukuManager.isShizukuAvailable()) {
+                        Shizuku.requestPermission(REQUEST_CODE_SHIZUKU);
+                    } else {
+                        Toast.makeText(this, "请先启动 Shizuku 服务", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            return;
+        }
+
         setContentView(R.layout.activity_assistant_manager);
 
         // 2. 适配内边距
@@ -175,21 +197,13 @@ public class AssistantManagerActivity extends AppCompatActivity {
             });
         }
 
-        config = new AssistantConfig(this);
-        // 确保默认关键字已初始化
-        KeywordManager.initDefaults(this);
-
-        sp = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
-
-        // 关键：在 super.onCreate 之后立即注册 Sticky 监听器
-        registerShizukuListeners();
-
         initViews();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (attachedMiuixMode) return;
         loadData();
         refreshVectorStatus();
         refreshXiaoAiHijackStatus();

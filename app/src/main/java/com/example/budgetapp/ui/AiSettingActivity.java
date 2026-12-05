@@ -58,6 +58,7 @@ public class AiSettingActivity extends AppCompatActivity {
     
     // 静默记账开关
     private SwitchCompat switchAiSilentRecording;
+    private boolean attachedMiuixMode = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +68,12 @@ public class AiSettingActivity extends AppCompatActivity {
         // 【新增】：状态栏与导航栏背景透明化，实现真正的沉浸式
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
         getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            attachedMiuixMode = true;
+            com.example.budgetapp.miuix.MiuixAiSettingEntry.attach(this);
+            return;
+        }
 
         setContentView(R.layout.activity_ai_setting);
         aiClient = new AiAccountingClient();
@@ -85,6 +92,7 @@ public class AiSettingActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (attachedMiuixMode) return;
         updateScreenshotAutoSaveHint(); // 动态更新状态提示
     }
 

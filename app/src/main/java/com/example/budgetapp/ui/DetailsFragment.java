@@ -303,6 +303,8 @@ public class DetailsFragment extends Fragment {
                             .alpha(1f)
                             .setDuration(300)
                             .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v))
+                            .withEndAction(() -> v.post(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v)))
                             .start();
                 }
             }
@@ -415,7 +417,9 @@ public class DetailsFragment extends Fragment {
         boolean showQuickButton = appPrefs.getBoolean("details_quick_button", true);
 
         if (showQuickButton && btnQuickRecord != null) {
-            btnQuickRecord.setVisibility(View.VISIBLE);
+            btnQuickRecord.setVisibility(
+                    com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext()) ? View.GONE : View.VISIBLE
+            );
 
             // 点击事件（完全照搬RecordFragment）
             btnQuickRecord.setOnClickListener(v -> {
@@ -528,6 +532,21 @@ public class DetailsFragment extends Fragment {
     private void showCustomDatePicker() {
         if (getContext() == null) return;
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    selectedDate.getYear(),
+                    selectedDate.getMonthValue(),
+                    selectedDate.getDayOfMonth(),
+                    (year, month, day) -> {
+                        selectedDate = LocalDate.of(year, month, day);
+                        updateDateRangeDisplay();
+                        processAndDisplayData(0);
+                    }
+            );
+            return;
+        }
+
         final BottomSheetDialog dialog = new BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
 
@@ -618,6 +637,22 @@ public class DetailsFragment extends Fragment {
     private void showTransactionDatePicker(java.util.Calendar calendar, Runnable updateDisplay) {
         if (getContext() == null) return;
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    calendar.get(java.util.Calendar.YEAR),
+                    calendar.get(java.util.Calendar.MONTH) + 1,
+                    calendar.get(java.util.Calendar.DAY_OF_MONTH),
+                    (year, month, day) -> {
+                        calendar.set(java.util.Calendar.YEAR, year);
+                        calendar.set(java.util.Calendar.MONTH, month - 1);
+                        calendar.set(java.util.Calendar.DAY_OF_MONTH, day);
+                        showTransactionTimePicker(calendar, updateDisplay);
+                    }
+            );
+            return;
+        }
+
         final BottomSheetDialog dialog = new BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
 
@@ -688,6 +723,21 @@ public class DetailsFragment extends Fragment {
      */
     private void showTransactionTimePicker(java.util.Calendar calendar, Runnable updateDisplay) {
         if (getContext() == null) return;
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showTimePicker(
+                    getContext(),
+                    calendar.get(java.util.Calendar.HOUR_OF_DAY),
+                    calendar.get(java.util.Calendar.MINUTE),
+                    (hour, minute) -> {
+                        calendar.set(java.util.Calendar.HOUR_OF_DAY, hour);
+                        calendar.set(java.util.Calendar.MINUTE, minute);
+                        calendar.set(java.util.Calendar.SECOND, 0);
+                        updateDisplay.run();
+                    }
+            );
+            return;
+        }
 
         final BottomSheetDialog dialog = new BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_time_picker);
@@ -895,9 +945,11 @@ public class DetailsFragment extends Fragment {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_transaction, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         TextView tvDate = dialogView.findViewById(R.id.tv_dialog_date);
         final TextView tvCategoryHint = dialogView.findViewById(R.id.tv_category_hint);
@@ -1491,6 +1543,7 @@ public class DetailsFragment extends Fragment {
 
     private void showFilterDialog() {
         View v = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_details_filter, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), v);
         AlertDialog dialog = new AlertDialog.Builder(getContext()).setView(v).create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
 
@@ -1597,6 +1650,22 @@ public class DetailsFragment extends Fragment {
         java.util.Calendar calendar = java.util.Calendar.getInstance();
         if (currentMillis != null) {
             calendar.setTimeInMillis(currentMillis);
+        }
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    requireContext(),
+                    calendar.get(java.util.Calendar.YEAR),
+                    calendar.get(java.util.Calendar.MONTH) + 1,
+                    calendar.get(java.util.Calendar.DAY_OF_MONTH),
+                    (year, month, day) -> {
+                        java.util.Calendar selected = java.util.Calendar.getInstance();
+                        selected.set(year, month - 1, day, 0, 0, 0);
+                        selected.set(java.util.Calendar.MILLISECOND, 0);
+                        onDateSelected.accept(selected.getTimeInMillis());
+                    }
+            );
+            return;
         }
 
         com.google.android.material.bottomsheet.BottomSheetDialog dialog = new com.google.android.material.bottomsheet.BottomSheetDialog(requireContext());
@@ -1785,11 +1854,28 @@ public class DetailsFragment extends Fragment {
 
         } else {
             // ================= 恢复普通系统/日间/夜间模式 =================
-            if (frameLayout != null) frameLayout.setBackgroundResource(R.color.bar_background);
-            if (rootLayout != null) rootLayout.setBackgroundResource(R.color.bar_background);
-            if (tvTopTitle != null) tvTopTitle.setBackgroundResource(R.color.bar_background);
+            boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
+            boolean isMiuixCustomBg = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(requireContext());
+            boolean miuixBlurTopBar = isMiuix && !isMiuixCustomBg
+                    && com.example.budgetapp.util.ThemeConfig.getMiuixTopBarStyle(requireContext())
+                    == com.example.budgetapp.util.ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR;
+            if (isMiuixCustomBg) {
+                if (frameLayout != null) frameLayout.setBackgroundColor(Color.TRANSPARENT);
+                if (rootLayout != null) rootLayout.setBackgroundColor(Color.TRANSPARENT);
+                if (recyclerDetails != null) recyclerDetails.setBackgroundColor(Color.TRANSPARENT);
+            } else if (!isMiuix) {
+                if (frameLayout != null) frameLayout.setBackgroundResource(R.color.bar_background);
+                if (rootLayout != null) rootLayout.setBackgroundResource(R.color.bar_background);
+                if (recyclerDetails != null) recyclerDetails.setBackgroundResource(R.color.bar_background);
+            }
+            if (tvTopTitle != null) {
+                if (miuixBlurTopBar || isMiuixCustomBg) {
+                    tvTopTitle.setBackground(null);
+                } else if (!isMiuix) {
+                    tvTopTitle.setBackgroundResource(R.color.bar_background);
+                }
+            }
             if (scrollView != null) scrollView.setBackgroundColor(Color.TRANSPARENT);
-            if (recyclerDetails != null) recyclerDetails.setBackgroundResource(R.color.bar_background);
             if (llTimeControls != null) llTimeControls.setBackgroundColor(Color.TRANSPARENT);
 
             if (rgTimeMode != null) {
@@ -1804,24 +1890,37 @@ public class DetailsFragment extends Fragment {
                 }
             }
 
-            // 恢复统计信息文本：移除背景，恢复原有边距
+            // 恢复统计信息文本（Miuix 自定义背景模式下使用澎湃玻璃卡片）
             if (tvStatisticsSummary != null) {
-                tvStatisticsSummary.setBackground(null);
-                // 恢复原有的 margin，而不是 padding
-                int margin16dp = (int) android.util.TypedValue.applyDimension(
-                        android.util.TypedValue.COMPLEX_UNIT_DIP, 16, getResources().getDisplayMetrics());
-                int margin4dp = (int) android.util.TypedValue.applyDimension(
-                        android.util.TypedValue.COMPLEX_UNIT_DIP, 4, getResources().getDisplayMetrics());
-                int margin8dp = (int) android.util.TypedValue.applyDimension(
-                        android.util.TypedValue.COMPLEX_UNIT_DIP, 8, getResources().getDisplayMetrics());
-                
-                ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tvStatisticsSummary.getLayoutParams();
-                params.leftMargin = margin16dp;
-                params.rightMargin = margin16dp;
-                params.topMargin = margin4dp;
-                params.bottomMargin = margin8dp;
-                tvStatisticsSummary.setLayoutParams(params);
-                tvStatisticsSummary.setPadding(0, 0, 0, 0);
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(requireContext())) {
+                    com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                            com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+                    int padH = (int) android.util.TypedValue.applyDimension(
+                            android.util.TypedValue.COMPLEX_UNIT_DIP, 14, getResources().getDisplayMetrics());
+                    int padV = (int) android.util.TypedValue.applyDimension(
+                            android.util.TypedValue.COMPLEX_UNIT_DIP, 10, getResources().getDisplayMetrics());
+                    tvStatisticsSummary.setBackground(
+                            com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                                    tvStatisticsSummary, palette, 16f, true, null
+                            )
+                    );
+                    tvStatisticsSummary.setPadding(padH, padV, padH, padV);
+                } else {
+                    tvStatisticsSummary.setBackground(null);
+                    int margin16dp = (int) android.util.TypedValue.applyDimension(
+                            android.util.TypedValue.COMPLEX_UNIT_DIP, 16, getResources().getDisplayMetrics());
+                    int margin4dp = (int) android.util.TypedValue.applyDimension(
+                            android.util.TypedValue.COMPLEX_UNIT_DIP, 4, getResources().getDisplayMetrics());
+                    int margin8dp = (int) android.util.TypedValue.applyDimension(
+                            android.util.TypedValue.COMPLEX_UNIT_DIP, 8, getResources().getDisplayMetrics());
+                    ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) tvStatisticsSummary.getLayoutParams();
+                    params.leftMargin = margin16dp;
+                    params.rightMargin = margin16dp;
+                    params.topMargin = margin4dp;
+                    params.bottomMargin = margin8dp;
+                    tvStatisticsSummary.setLayoutParams(params);
+                    tvStatisticsSummary.setPadding(0, 0, 0, 0);
+                }
             }
 
             // 恢复快捷记账按钮：100% 不透明 + 去除阴影（统一去阴影风格）
@@ -1859,6 +1958,9 @@ public class DetailsFragment extends Fragment {
      * 显示 FAB 按钮
      */
     private void showFab() {
+        if (getContext() != null && com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            return;
+        }
         if (btnQuickRecord != null && !btnQuickRecord.isShown()) {
             btnQuickRecord.show();
         }
@@ -1937,9 +2039,11 @@ public class DetailsFragment extends Fragment {
     private void showDateDetailDialog(LocalDate date) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_transaction_list, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         currentDetailDialog = dialog;
 
@@ -1993,9 +2097,11 @@ public class DetailsFragment extends Fragment {
         if (getContext() == null) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_confirm_delete, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         TextView tvMsg = view.findViewById(R.id.tv_dialog_message);
         if (tvMsg != null) {
@@ -2115,9 +2221,11 @@ public class DetailsFragment extends Fragment {
     private void showOvertimeDialog(LocalDate date) {
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
         View view = getLayoutInflater().inflate(R.layout.dialog_add_overtime, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         EditText etRate = view.findViewById(R.id.et_hourly_rate);
         EditText etDuration = view.findViewById(R.id.et_duration);

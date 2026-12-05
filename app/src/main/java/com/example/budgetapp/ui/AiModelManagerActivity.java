@@ -38,12 +38,17 @@ public class AiModelManagerActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        
-        setContentView(R.layout.activity_ai_model_manager);
-        
+
         // 获取模型类型
         modelType = getIntent().getStringExtra("model_type");
         if (modelType == null) modelType = "text";
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAiModelManagerEntry.attach(this, modelType);
+            return;
+        }
+        
+        setContentView(R.layout.activity_ai_model_manager);
         
         View rootView = findViewById(R.id.ai_model_manager_root);
         ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, windowInsets) -> {
@@ -212,6 +217,8 @@ public class AiModelManagerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        loadProfiles();
+        if (layoutProfiles != null) {
+            loadProfiles();
+        }
     }
 }

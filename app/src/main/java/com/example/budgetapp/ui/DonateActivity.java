@@ -30,6 +30,10 @@ public class DonateActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixDonateEntry.attach(this);
+            return;
+        }
         setContentView(R.layout.activity_donate);
 
         View rootView = findViewById(R.id.donate_root);
