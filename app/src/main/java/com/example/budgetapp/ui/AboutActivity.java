@@ -30,6 +30,12 @@ public class AboutActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+            com.example.budgetapp.miuix.MiuixAboutEntry.attach(this, financeViewModel);
+            return;
+        }
+
         setContentView(R.layout.activity_about);
 
         tvStatsInfo = findViewById(R.id.tv_stats_info);

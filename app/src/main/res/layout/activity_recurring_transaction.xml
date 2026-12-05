@@ -73,7 +73,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="暂无周期记账任务\n点击右下角按钮添加一个吧"
+                android:text="暂无周期记账任务\n点击 + 按钮添加一个吧"
                 android:textAlignment="center"
                 android:textColor="#888888"
                 android:textSize="14sp" />

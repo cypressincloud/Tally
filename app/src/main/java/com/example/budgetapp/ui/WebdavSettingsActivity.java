@@ -44,6 +44,11 @@ public class WebdavSettingsActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixWebdavEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_webdav_settings);
 
         // 根据屏幕实际的系统栏宽高来动态赋予边距

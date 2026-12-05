@@ -39,6 +39,11 @@ public class AutoTrackLogActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
         getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAutoTrackLogEntry.attach(this);
+            return;
+        }
+
         setContentView(R.layout.activity_auto_track_log);
 
         // 动态处理沉浸式边距 (保证16dp间距的基础上，不被刘海和小白条遮挡)

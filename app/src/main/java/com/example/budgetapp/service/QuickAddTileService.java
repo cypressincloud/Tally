@@ -125,6 +125,7 @@ public class QuickAddTileService extends TileService {
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             params.dimAmount = 0.5f;
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(this, params);
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
             params.gravity = Gravity.CENTER;
             params.y = -350;
@@ -413,6 +414,7 @@ public class QuickAddTileService extends TileService {
             });
 
             btnCancel.setOnClickListener(v -> closeWindow(windowManager, floatView));
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(this, floatView);
             windowManager.addView(floatView, params);
 
         } catch (Exception e) {
@@ -427,6 +429,7 @@ public class QuickAddTileService extends TileService {
 
     private void showLocalPhotoDialog(Context context, android.widget.FrameLayout root, PhotoActionResult listener) {
         View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_photo_action, root, false);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, dialogView);
         
         // 背景遮罩
         View mask = new View(context);
@@ -521,6 +524,7 @@ public class QuickAddTileService extends TileService {
         }
 
         subCatDialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, subCatView);
 
         TextView tvTitle = subCatView.findViewById(R.id.tv_title);
         tvTitle.setText(parentCategory + " - 选择细分");

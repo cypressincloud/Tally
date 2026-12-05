@@ -46,6 +46,10 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixOpenSourceLicenseEntry.attach(this);
+            return;
+        }
 
         setContentView(R.layout.activity_open_source_license);
 
@@ -72,6 +76,24 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
 
     private List<LicenseItem> buildLicenseList() {
         return Arrays.asList(
+                new LicenseItem(
+                        "Miuix (compose-miuix-ui)",
+                        "Apache 2.0",
+                        "澎湃风格 Compose UI 组件与图标库",
+                        "https://github.com/compose-miuix-ui/miuix"
+                ),
+                new LicenseItem(
+                        "Jetpack Compose",
+                        "Apache 2.0",
+                        "Android 声明式 UI 框架与动画引擎",
+                        "https://developer.android.com/compose"
+                ),
+                new LicenseItem(
+                        "Kotlin",
+                        "Apache 2.0",
+                        "Kotlin 编程语言与标准库支持",
+                        "https://kotlinlang.org/"
+                ),
                 new LicenseItem(
                         "AndroidX & Jetpack",
                         "Apache 2.0",

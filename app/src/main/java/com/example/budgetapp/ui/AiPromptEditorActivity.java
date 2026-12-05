@@ -53,6 +53,8 @@ public class AiPromptEditorActivity extends AppCompatActivity {
     private Button btnSave;
     
     private boolean isCustomPrompt = false;
+    private com.example.budgetapp.miuix.MiuixPromptEditorBridge miuixBridge;
+    private String pendingExportPrompt;
     
     // 文件选择器
     private ActivityResultLauncher<Intent> importLauncher;
@@ -69,6 +71,33 @@ public class AiPromptEditorActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            miuixBridge = new com.example.budgetapp.miuix.MiuixPromptEditorBridge();
+            com.example.budgetapp.miuix.MiuixAiPromptEditorEntry.attach(this, miuixBridge,
+                    new com.example.budgetapp.miuix.MiuixPromptEditorCallbacks() {
+                        @Override
+                        public void onImportRequest() {
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("text/plain");
+                            importLauncher.launch(intent);
+                        }
+
+                        @Override
+                        public void onExportRequest(String currentPrompt) {
+                            pendingExportPrompt = currentPrompt;
+                            String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+                                    .format(new Date());
+                            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("text/plain");
+                            intent.putExtra(Intent.EXTRA_TITLE, "ai_prompt_" + timestamp + ".txt");
+                            exportLauncher.launch(intent);
+                        }
+                    });
+            return;
+        }
         
         setContentView(R.layout.activity_ai_prompt_editor);
 
@@ -542,8 +571,12 @@ public class AiPromptEditorActivity extends AppCompatActivity {
                     }
                     
                     // 更新编辑器内容
-                    etPromptContent.setText(importedPrompt);
-                    updateCharCount();
+                    if (miuixBridge != null) {
+                        miuixBridge.getPromptState().setValue(importedPrompt);
+                    } else if (etPromptContent != null) {
+                        etPromptContent.setText(importedPrompt);
+                        updateCharCount();
+                    }
                     Toast.makeText(this, "导入成功，请点击保存按钮使提示词生效", Toast.LENGTH_LONG).show();
                 });
                 
@@ -562,7 +595,9 @@ public class AiPromptEditorActivity extends AppCompatActivity {
     private void exportPromptToFile(Uri uri) {
         new Thread(() -> {
             try {
-                String prompt = etPromptContent.getText().toString();
+                String prompt = miuixBridge != null
+                        ? (pendingExportPrompt != null ? pendingExportPrompt : miuixBridge.getPromptState().getValue())
+                        : etPromptContent.getText().toString();
                 
                 OutputStream outputStream = getContentResolver().openOutputStream(uri);
                 if (outputStream == null) {

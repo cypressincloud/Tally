@@ -169,6 +169,7 @@ public class AssetsFragment extends Fragment {
     private void showTransferDialog() {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_transfer_asset, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) {
@@ -776,6 +777,21 @@ private String formatMultiCurrency(Map<String, Double> map) {
 
     private void showDatePickerDialog(long currentDateMillis, java.util.function.Consumer<Long> onDateSelected) {
         if (getContext() == null) return;
+        java.time.LocalDate baseDate = java.time.Instant.ofEpochMilli(currentDateMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    baseDate.getYear(),
+                    baseDate.getMonthValue(),
+                    baseDate.getDayOfMonth(),
+                    (year, month, day) -> {
+                        java.time.LocalDate selected = java.time.LocalDate.of(year, month, day);
+                        long millis = selected.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+                        onDateSelected.accept(millis);
+                    }
+            );
+            return;
+        }
         com.google.android.material.bottomsheet.BottomSheetDialog dialog = new com.google.android.material.bottomsheet.BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
 
@@ -783,8 +799,6 @@ private String formatMultiCurrency(Map<String, Double> map) {
             View bottomSheet = ((com.google.android.material.bottomsheet.BottomSheetDialog) d).findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) bottomSheet.setBackgroundResource(android.R.color.transparent);
         });
-
-        java.time.LocalDate baseDate = java.time.Instant.ofEpochMilli(currentDateMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
 
         android.widget.NumberPicker npYear = dialog.findViewById(R.id.np_year);
         android.widget.NumberPicker npMonth = dialog.findViewById(R.id.np_month);
@@ -838,6 +852,7 @@ private String formatMultiCurrency(Map<String, Double> map) {
     private void showAddOrEditDialog(AssetAccount existing, int initType) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_asset, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -1415,8 +1430,24 @@ dialog.dismiss();
                 normalHolder.itemView.setSelected(isDefault);
 
                 // ========== 背景颜色和圆角处理 ==========
+                boolean isMiuixGlass = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context);
                 if (isDefault) {
-                    normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
+                    if (isMiuixGlass) {
+                        com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                                com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        normalHolder.itemView.setBackground(
+                                com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
+                                        normalHolder.itemView,
+                                        palette.getPrimary(),
+                                        178,
+                                        palette.getGlassBorderColor(),
+                                        16f,
+                                        true
+                                )
+                        );
+                    } else {
+                        normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
+                    }
                 } else if (isCustomColor) {
                     int bgColor = android.graphics.Color.TRANSPARENT;
                     boolean parseSuccess = true;
@@ -1434,16 +1465,41 @@ dialog.dismiss();
                     }
 
                     if (parseSuccess) {
-                        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-                        gd.setColor(bgColor);
-                        float radius = 12f * context.getResources().getDisplayMetrics().density;
-                        gd.setCornerRadius(radius);
-                        normalHolder.itemView.setBackground(gd);
+                        if (isMiuixGlass) {
+                            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                            normalHolder.itemView.setBackground(
+                                    com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
+                                            normalHolder.itemView,
+                                            bgColor,
+                                            178,
+                                            palette.getGlassBorderColor(),
+                                            16f,
+                                            true
+                                    )
+                            );
+                        } else {
+                            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                            gd.setColor(bgColor);
+                            float radius = 12f * context.getResources().getDisplayMetrics().density;
+                            gd.setCornerRadius(radius);
+                            normalHolder.itemView.setBackground(gd);
+                        }
                     } else {
                         normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
                     }
                 } else {
-                    normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
+                    if (isMiuixGlass) {
+                        com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                                com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        normalHolder.itemView.setBackground(
+                                com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                                        normalHolder.itemView, palette, 16f, true, null
+                                )
+                        );
+                    } else {
+                        normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
+                    }
                 }
 
                 // ========== 字体反色处理 ==========
@@ -1476,10 +1532,12 @@ dialog.dismiss();
                     }
                 }
 
-                // 【应用透明度】
-                android.graphics.drawable.Drawable bg = normalHolder.itemView.getBackground();
-                if (bg != null) {
-                    bg.mutate().setAlpha(isCustomBg ? 230 : 255);
+                // 【应用透明度】Miuix 实时玻璃自行控制叠色透明度，跳过旧版 setAlpha
+                if (!isMiuixGlass) {
+                    android.graphics.drawable.Drawable bg = normalHolder.itemView.getBackground();
+                    if (bg != null) {
+                        bg.mutate().setAlpha(isCustomBg ? 230 : 255);
+                    }
                 }
             }
             else if (holder instanceof InvestmentVH) {
@@ -1530,8 +1588,28 @@ dialog.dismiss();
                         }
                     }
 
-                    card.setCardBackgroundColor(isCustomBg ?
-                            androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                    if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context)) {
+                        com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                                com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        float r16 = android.util.TypedValue.applyDimension(
+                                android.util.TypedValue.COMPLEX_UNIT_DIP, 16f, context.getResources().getDisplayMetrics());
+                        if (item.colorType == 0) {
+                            com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToCardView(card, palette, r16);
+                        } else {
+                            card.setRadius(r16);
+                            card.setCardElevation(0f);
+                            card.setCardBackgroundColor(android.graphics.Color.TRANSPARENT);
+                            View inner = card.getChildCount() > 0 ? card.getChildAt(0) : card;
+                            inner.setBackground(
+                                    com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
+                                            inner, surfaceColor, 178, palette.getGlassBorderColor(), 16f, true
+                                    )
+                            );
+                        }
+                    } else {
+                        card.setCardBackgroundColor(isCustomBg ?
+                                androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230) : surfaceColor);
+                    }
                 }
             }
 
@@ -1593,11 +1671,15 @@ dialog.dismiss();
         
         // 重置 FAB 按钮状态
         if (fabContainer != null) {
-            fabContainer.setVisibility(View.VISIBLE);
-            fabContainer.setAlpha(1f);
-            fabContainer.setTranslationY(0f);
-            isFabVisible = true;
-            isFabAnimating = false;
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+                fabContainer.setVisibility(View.GONE);
+            } else {
+                fabContainer.setVisibility(View.VISIBLE);
+                fabContainer.setAlpha(1f);
+                fabContainer.setTranslationY(0f);
+                isFabVisible = true;
+                isFabAnimating = false;
+            }
         }
     }
 
@@ -1650,6 +1732,13 @@ dialog.dismiss();
                 fabTransferAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(whiteColor, 230)));
             }
 
+        } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int bg = palette.isCustomBgActive() ? Color.TRANSPARENT : palette.getBackground();
+            view.setBackgroundColor(bg);
+            if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardAssetsSummary);
         } else {
             // ================= 恢复系统默认模式 =================
             view.setBackgroundResource(R.color.bar_background);
@@ -1685,6 +1774,12 @@ dialog.dismiss();
         if (prefs.getInt("theme_mode", -1) == 3) {
             view.setBackgroundColor(Color.TRANSPARENT);
             if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
+        } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int bg = palette.isCustomBgActive() ? Color.TRANSPARENT : palette.getBackground();
+            view.setBackgroundColor(bg);
+            if (tvTopTitle != null) tvTopTitle.setBackgroundColor(Color.TRANSPARENT);
         } else {
             view.setBackgroundResource(R.color.bar_background);
             if (tvTopTitle != null) tvTopTitle.setBackgroundResource(R.color.bar_background);
@@ -1702,6 +1797,7 @@ dialog.dismiss();
 
         android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(getContext());
         View view = android.view.LayoutInflater.from(getContext()).inflate(R.layout.dialog_custom_color, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         android.app.AlertDialog dialog = builder.create();
 
@@ -1809,6 +1905,7 @@ dialog.dismiss();
      * 显示 FAB 按钮（带动画）
      */
     private void showFab() {
+        if (getContext() != null && com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) return;
         if (isFabVisible || isFabAnimating || fabContainer == null) return;
         
         isFabAnimating = true;

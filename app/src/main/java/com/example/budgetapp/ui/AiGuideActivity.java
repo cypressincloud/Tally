@@ -33,6 +33,10 @@ public class AiGuideActivity extends AppCompatActivity {
 
         // 开启全局沉浸式
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixAiGuideEntry.attach(this);
+            return;
+        }
         setContentView(R.layout.activity_ai_guide);
 
         // 处理系统栏 Insets
@@ -75,17 +79,17 @@ public class AiGuideActivity extends AppCompatActivity {
     
     private void setupClickableLinks() {
         // 步骤 1 中的链接
-        setupClickableUrl(R.id.tv_step1_url, "https://longcat.chat/platform/usage");
-        setupClickableUrl(R.id.tv_step1_example, "https://api.longcat.chat/openai");
+        setupClickableUrl(R.id.tv_step1_url, "https://platform.qianwenai.com/home/api-keys");
+        setupClickableUrl(R.id.tv_step1_example, "https://dashscope.aliyuncs.com/compatible-mode/v1");
         
         // 步骤 2 中的链接
-        setupClickableUrl(R.id.tv_step2_url, "https://longcat.chat/platform/api_keys");
+        setupClickableUrl(R.id.tv_step2_url, "https://platform.qianwenai.com/home/api-keys");
         
         // 设置示例文本可复制（长按复制）
         // 步骤 1：接口地址示例
-        setupCopyableText(R.id.tv_step1_example, "https://api.longcat.chat/openai");
+        setupCopyableText(R.id.tv_step1_example, "https://dashscope.aliyuncs.com/compatible-mode/v1");
         // 步骤 3：模型名称
-        setupCopyableText(R.id.tv_step3_model, "LongCat-Flash-Chat-2602-Exps");
+        setupCopyableText(R.id.tv_step3_model, "qwen-plus");
     }
     
     private void setupCopyableText(int textViewId, String textToCopy) {

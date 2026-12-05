@@ -34,6 +34,9 @@ import androidx.navigation.ui.NavigationUI;
 
 import com.example.budgetapp.database.AssetAccount;
 import com.example.budgetapp.database.Transaction;
+import com.example.budgetapp.miuix.MiuixFloatingNavController;
+import com.example.budgetapp.miuix.MiuixViewStyler;
+import com.example.budgetapp.util.ThemeConfig;
 import com.example.budgetapp.widget.TodaySummaryWidget;
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService;
 import com.example.budgetapp.ui.SettingsActivity;
@@ -51,6 +54,12 @@ public class MainActivity extends AppCompatActivity {
     private FinanceViewModel financeViewModel;
     private List<Transaction> allTransactions = new ArrayList<>();
     private List<AssetAccount> allAssets = new ArrayList<>();
+    private boolean attachedMiuixMode = false;
+    private int attachedMiuixColorMode = ThemeConfig.MIUIX_COLOR_SYSTEM;
+    private int attachedMiuixTopBarStyle = ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR;
+    private String attachedMiuixCustomBgSig = "";
+    private MiuixFloatingNavController miuixFloatingNavController;
+    private NavController mainNavController;
 
 
     // 导出功能保留在此处作为备份逻辑
@@ -125,23 +134,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // 【修改】适配双背景组合逻辑
+        // 统一通过 ThemeConfig 应用深浅色 / 自定义背景 / Miuix 模式
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
-        // 【修复】使用安全的读取方法，防止老版本导入导致 ClassCastException
-        int themeMode = getSafeInt(prefs, "theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        int delegateMode = themeMode;
-        if (themeMode == 3) {
-            String dayUri = prefs.getString("custom_bg_day_uri", null);
-            String nightUri = prefs.getString("custom_bg_night_uri", null);
-            if (dayUri != null && nightUri == null) {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_NO; // 只有日间图片，全局锁死日间模式
-            } else if (nightUri != null && dayUri == null) {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_YES; // 只有夜间图片，全局锁死夜间模式
-            } else {
-                delegateMode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM; // 都有，跟随系统自动切换
-            }
-        }
-        AppCompatDelegate.setDefaultNightMode(delegateMode);
+        ThemeConfig.applyNightMode(this);
 
         super.onCreate(savedInstanceState);
 
@@ -151,9 +146,18 @@ public class MainActivity extends AppCompatActivity {
         // 【关键新增】：强制状态栏颜色为透明，确保自定义图片能完美沉浸到状态栏区域
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
 
+        financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+
+        attachedMiuixMode = ThemeConfig.isMiuixMode(this);
+        attachedMiuixColorMode = ThemeConfig.getMiuixColorMode(this);
+        attachedMiuixTopBarStyle = ThemeConfig.getMiuixTopBarStyle(this);
+        attachedMiuixCustomBgSig = ThemeConfig.getMiuixCustomBgStateSignature(this);
+
         setContentView(R.layout.activity_main);
 
-        financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+        if (attachedMiuixMode) {
+            MiuixViewStyler.applySystemBars(this);
+        }
         
         financeViewModel.getAllTransactions().observe(this, transactions -> {
             this.allTransactions = transactions;
@@ -171,7 +175,12 @@ public class MainActivity extends AppCompatActivity {
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout, (v, windowInsets) -> {
             Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(0, insets.top, 0, 0);
+            if (attachedMiuixMode) {
+                v.setPadding(0, 0, 0, 0);
+            } else {
+                v.setPadding(0, insets.top, 0, 0);
+            }
+            updateMiuixStatusBarBlur(rootLayout, insets.top);
             return windowInsets;
         });
 
@@ -193,7 +202,24 @@ public class MainActivity extends AppCompatActivity {
 
         if (navHostFragment != null) {
             NavController navController = navHostFragment.getNavController();
+            this.mainNavController = navController;
             NavigationUI.setupWithNavController(bottomNav, navController);
+
+            // 在 Miuix 模式下，自动对原 Fragment 根布局应用 Miuix 视觉风格与底部留白
+            if (attachedMiuixMode) {
+                navHostFragment.getChildFragmentManager().registerFragmentLifecycleCallbacks(
+                        new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                            @Override
+                            public void onFragmentViewCreated(
+                                    @androidx.annotation.NonNull androidx.fragment.app.FragmentManager fm,
+                                    @androidx.annotation.NonNull androidx.fragment.app.Fragment f,
+                                    @androidx.annotation.NonNull View v,
+                                    @androidx.annotation.Nullable Bundle savedInstanceState) {
+                                MiuixViewStyler.applyToFragmentRoot(MainActivity.this, v);
+                            }
+                        }, false
+                );
+            }
 
             // 【新增】读取默认页面设置并跳转
             int defaultPage = prefs.getInt("default_page", 0); // 0 = 记账
@@ -220,6 +246,34 @@ public class MainActivity extends AppCompatActivity {
             // 如果不是默认的记账页面，则跳转到指定页面
             if (targetNavId != R.id.nav_record) {
                 navController.navigate(targetNavId);
+            }
+
+            // Miuix 模式：隐藏传统底栏，启用澎湃悬浮导航栏 (FloatingNavigationBar)
+            androidx.compose.ui.platform.ComposeView miuixNavView = findViewById(R.id.miuix_floating_nav);
+            if (attachedMiuixMode && miuixNavView != null) {
+                bottomNav.setVisibility(View.GONE);
+                miuixNavView.setVisibility(View.VISIBLE);
+                boolean isBudgetEnabled = getSafeBoolean(prefs, "is_budget_enabled", false);
+                miuixFloatingNavController = MiuixFloatingNavController.attach(
+                        miuixNavView,
+                        rootLayout,
+                        targetNavId,
+                        attachedMiuixColorMode,
+                        isBudgetEnabled,
+                        showAssets,
+                        showDetails,
+                        destId -> {
+                            if (navController.getCurrentDestination() == null
+                                    || navController.getCurrentDestination().getId() != destId) {
+                                navController.navigate(destId);
+                            }
+                        }
+                );
+                navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
+                    if (miuixFloatingNavController != null) {
+                        miuixFloatingNavController.setSelectedDestination(destination.getId());
+                    }
+                });
             }
 
             bottomNav.setOnItemSelectedListener(item -> {
@@ -303,6 +357,34 @@ public class MainActivity extends AppCompatActivity {
         com.google.android.material.bottomnavigation.BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
 
         if (rootLayout == null) return;
+
+        if (attachedMiuixMode) {
+            MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(this);
+            String targetUriStr = ThemeConfig.resolveActiveMiuixCustomBgUri(this);
+            if (targetUriStr != null) {
+                try {
+                    android.net.Uri uri = android.net.Uri.parse(targetUriStr);
+                    java.io.InputStream inputStream = getContentResolver().openInputStream(uri);
+                    android.graphics.drawable.Drawable drawable =
+                            android.graphics.drawable.Drawable.createFromStream(inputStream, uri.toString());
+                    if (inputStream != null) inputStream.close();
+                    if (drawable != null) {
+                        rootLayout.setBackground(drawable);
+                        if (navHostFragment != null) {
+                            navHostFragment.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                        }
+                        return;
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+            rootLayout.setBackgroundColor(palette.getBackground());
+            if (navHostFragment != null) {
+                navHostFragment.setBackgroundColor(palette.getBackground());
+            }
+            return;
+        }
 
         if (themeMode == 3) { // 3 代表开启了自定义背景
             // 🌟 【修改部分开始】：智能获取应该加载日间还是夜间的图片
@@ -487,8 +569,18 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
 
-        // 【新增】每次回到主界面时，检查并刷新背景
-        applyCustomBackground();
+        // 若主题模式在 Miuix 与传统 XML 之间切换，或 Miuix 配色/标题栏样式变化，立即重建 MainActivity
+        boolean nowMiuix = ThemeConfig.isMiuixMode(this);
+        int nowColorMode = ThemeConfig.getMiuixColorMode(this);
+        int nowTopBarStyle = ThemeConfig.getMiuixTopBarStyle(this);
+        String nowCustomBgSig = ThemeConfig.getMiuixCustomBgStateSignature(this);
+        if (nowMiuix != attachedMiuixMode
+                || (nowMiuix && (nowColorMode != attachedMiuixColorMode
+                || nowTopBarStyle != attachedMiuixTopBarStyle
+                || !nowCustomBgSig.equals(attachedMiuixCustomBgSig)))) {
+            recreate();
+            return;
+        }
 
         // 【周期记账】检查并激活到期的周期账单
         new Thread(() -> {
@@ -498,6 +590,25 @@ public class MainActivity extends AppCompatActivity {
                 e.printStackTrace();
             }
         }).start();
+
+        if (attachedMiuixMode) {
+            applyCustomBackground();
+            if (miuixFloatingNavController != null) {
+                SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+                AssistantConfig config = new AssistantConfig(this);
+                boolean isBudgetEnabled = getSafeBoolean(prefs, "is_budget_enabled", false);
+                miuixFloatingNavController.updateState(
+                        nowColorMode,
+                        isBudgetEnabled,
+                        config.isAssetsEnabled(),
+                        config.isDetailsEnabled()
+                );
+            }
+            return;
+        }
+
+        // 【新增】每次回到主界面时，检查并刷新背景
+        applyCustomBackground();
 
         // 动态控制"预算"菜单栏是否显示
         BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
@@ -548,10 +659,46 @@ public class MainActivity extends AppCompatActivity {
      * 切换到记账页面（供其他 Fragment 调用）
      */
     public void switchToRecordPage() {
+        if (attachedMiuixMode && mainNavController != null) {
+            if (mainNavController.getCurrentDestination() == null
+                    || mainNavController.getCurrentDestination().getId() != R.id.nav_record) {
+                mainNavController.navigate(R.id.nav_record);
+            }
+            return;
+        }
         BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
         if (bottomNav != null) {
             bottomNav.setSelectedItemId(R.id.nav_record);
         }
+    }
+
+    private void updateMiuixStatusBarBlur(LinearLayout rootLayout, int statusBarTop) {
+        if (rootLayout == null || !(rootLayout.getParent() instanceof android.widget.FrameLayout)) return;
+        android.widget.FrameLayout outer = (android.widget.FrameLayout) rootLayout.getParent();
+        View existing = outer.findViewWithTag("miuix_status_bar_blur");
+        boolean shouldShow = attachedMiuixMode && ThemeConfig.isMiuixCustomBgActive(this);
+        if (!shouldShow) {
+            if (existing != null) outer.removeView(existing);
+            return;
+        }
+        com.example.budgetapp.miuix.MiuixStatusBarBlurView blurView;
+        if (existing instanceof com.example.budgetapp.miuix.MiuixStatusBarBlurView) {
+            blurView = (com.example.budgetapp.miuix.MiuixStatusBarBlurView) existing;
+        } else {
+            blurView = new com.example.budgetapp.miuix.MiuixStatusBarBlurView(this);
+            blurView.setTag("miuix_status_bar_blur");
+            outer.addView(blurView);
+        }
+        int extraPx = Math.round(36f * getResources().getDisplayMetrics().density);
+        int targetHeight = Math.max(statusBarTop, extraPx) + extraPx;
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                targetHeight,
+                android.view.Gravity.TOP
+        );
+        blurView.setLayoutParams(lp);
+        MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(this);
+        blurView.bind(rootLayout, palette.getBackground(), 18f);
     }
 
 }

@@ -18,6 +18,10 @@ public class PrivacyPolicyActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixPrivacyPolicyEntry.attach(this);
+            return;
+        }
         
         setContentView(R.layout.activity_privacy_policy);
 

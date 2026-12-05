@@ -36,6 +36,34 @@ public class AuthActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            boolean biometricEnabled = prefs.getBoolean("biometric_enabled", false);
+            com.example.budgetapp.miuix.MiuixAuthEntry.attach(this, biometricEnabled,
+                    new com.example.budgetapp.miuix.MiuixAuthCallbacks() {
+                        @Override
+                        public boolean onVerifyPassword(String password) {
+                            String correctPwd = prefs.getString("app_password", "");
+                            if (password.equals(correctPwd)) {
+                                unlockSuccess();
+                                return true;
+                            } else {
+                                Toast.makeText(AuthActivity.this, "密码错误", Toast.LENGTH_SHORT).show();
+                                return false;
+                            }
+                        }
+
+                        @Override
+                        public void onBiometricClick() {
+                            showBiometricPrompt();
+                        }
+                    });
+            if (biometricEnabled) {
+                showBiometricPrompt();
+            }
+            return;
+        }
+
         setContentView(R.layout.activity_auth);
 
         // 1. 获取 XML 中的根布局

@@ -70,6 +70,7 @@ public final class AssetIconHelper {
                                            @Nullable String currentSvg,
                                            OnSvgSavedListener listener) {
         View view = LayoutInflater.from(context).inflate(R.layout.dialog_asset_icon_editor, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, view);
         AlertDialog dialog = new AlertDialog.Builder(context).setView(view).create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);

@@ -49,6 +49,7 @@ public class SettingsActivity extends AppCompatActivity {
     private List<Transaction> allTransactions = new ArrayList<>();
     private List<AssetAccount> allAssets = new ArrayList<>();
     private SwitchCompat switchMinimalist;
+    private boolean attachedMiuixMode = false;
 
     // --- 查重辅助方法 开始 ---
     private boolean isDuplicateAsset(AssetAccount a, List<AssetAccount> existingList) {
@@ -449,6 +450,23 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+
+        financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
+        financeViewModel.getAllTransactions().observe(this, list -> allTransactions = list);
+        financeViewModel.getAllAssets().observe(this, list -> allAssets = list);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            attachedMiuixMode = true;
+            com.example.budgetapp.miuix.MiuixSettingsEntry.attach(this, new com.example.budgetapp.miuix.MiuixSettingsCallbacks() {
+                @Override
+                public void onBackupAction(String actionKey) {
+                    handleMiuixBackupAction(actionKey);
+                }
+            });
+            return;
+        }
+        attachedMiuixMode = false;
+
         setContentView(R.layout.activity_settings);
 
         View rootView = findViewById(R.id.settings_root);
@@ -461,10 +479,6 @@ public class SettingsActivity extends AppCompatActivity {
             v.setPadding(originalPaddingLeft + insets.left, originalPaddingTop + insets.top, originalPaddingRight + insets.right, originalPaddingBottom + insets.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
-
-        financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
-        financeViewModel.getAllTransactions().observe(this, list -> allTransactions = list);
-        financeViewModel.getAllAssets().observe(this, list -> allAssets = list);
 
         findViewById(R.id.btn_category_setting).setOnClickListener(v -> startActivity(new Intent(this, CategorySettingsActivity.class)));
 
@@ -533,6 +547,14 @@ public class SettingsActivity extends AppCompatActivity {
         boolean isActivated = prefs.getBoolean("is_premium_activated", false);
         if (!isActivated) {
             showActivationDialog(prefs);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this) != attachedMiuixMode) {
+            recreate();
         }
     }
 
@@ -931,6 +953,78 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    private void handleMiuixBackupAction(String key) {
+        final String[] excelTypes = {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-excel", "text/csv", "text/plain", "*/*"};
+        final String[] csvTypes = {"text/csv", "text/plain", "application/vnd.ms-excel", "*/*"};
+        final String[] jsonTypes = {"application/json", "text/plain", "*/*"};
+        switch (key) {
+            case "export_zip": {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                exportLauncher.launch("Tally " + sdf.format(new Date()).replace(":", "-") + ".zip");
+                break;
+            }
+            case "import_zip":
+                importLauncher.launch(new String[]{"application/zip"});
+                break;
+            case "export_excel": {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+                exportExcelLauncher.launch("Tally_账单_" + sdf.format(new Date()) + ".csv");
+                break;
+            }
+            case "import_excel":
+                importExcelLauncher.launch(excelTypes);
+                break;
+            case "export_category": {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", Locale.getDefault());
+                exportCategoryJsonLauncher.launch("Tally_分类预设_" + sdf.format(new Date()) + ".json");
+                break;
+            }
+            case "import_category":
+                importCategoryJsonLauncher.launch(jsonTypes);
+                break;
+            case "import_external":
+                importExternalJsonLauncher.launch(jsonTypes);
+                break;
+            case "import_beecount":
+                importBeeCountLauncher.launch(excelTypes);
+                break;
+            case "import_yimu":
+                importYimuLauncher.launch(excelTypes);
+                break;
+            case "import_kapi":
+                importKapiLauncher.launch(new String[]{
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-excel", "*/*"});
+                break;
+            case "import_xiaoqing":
+                importXiaoqingLauncher.launch(new String[]{"text/csv", "text/plain", "*/*"});
+                break;
+            case "import_feiya":
+                importFeiyaLauncher.launch(new String[]{"text/csv", "text/plain", "*/*"});
+                break;
+            case "import_verifin":
+                importVerifinLauncher.launch(new String[]{
+                        "application/zip", "application/x-zip-compressed",
+                        "application/json", "text/plain", "*/*"});
+                break;
+            case "import_xiaomi":
+                importXiaomiLauncher.launch(new String[]{
+                        "application/vnd.ms-excel",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "*/*"});
+                break;
+            case "import_wechat":
+                importWeChatLauncher.launch(csvTypes);
+                break;
+            case "import_alipay":
+                importAlipayLauncher.launch(excelTypes);
+                break;
+            default:
+                break;
+        }
+    }
+
     private void showBackupOptions() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_backup_options, null);
@@ -1106,13 +1200,15 @@ public class SettingsActivity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
         int currentMode = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
 
-        // 新增对 mode == 3 (自定义背景) 的判断
+        // 新增对 mode == 3 (自定义背景) 与 mode == 4 (Miuix) 的判断
         if (currentMode == AppCompatDelegate.MODE_NIGHT_NO) {
             rgTheme.check(R.id.rb_day_mode);
         } else if (currentMode == AppCompatDelegate.MODE_NIGHT_YES) {
             rgTheme.check(R.id.rb_night_mode);
-        } else if (currentMode == 3) {
+        } else if (currentMode == com.example.budgetapp.util.ThemeConfig.THEME_MODE_CUSTOM_BG) {
             rgTheme.check(R.id.rb_custom_bg);
+        } else if (currentMode == com.example.budgetapp.util.ThemeConfig.THEME_MODE_MIUIX) {
+            rgTheme.check(R.id.rb_miuix_mode);
         } else {
             rgTheme.check(R.id.rb_follow_system);
         }
@@ -1130,16 +1226,23 @@ public class SettingsActivity extends AppCompatActivity {
                 selectedMode = AppCompatDelegate.MODE_NIGHT_NO;
             } else if (checkedId == R.id.rb_night_mode) {
                 selectedMode = AppCompatDelegate.MODE_NIGHT_YES;
+            } else if (checkedId == R.id.rb_miuix_mode) {
+                selectedMode = com.example.budgetapp.util.ThemeConfig.THEME_MODE_MIUIX;
             }
 
             // 用户如果切回了普通的主题模式，清除自定义背景标识
             prefs.edit()
                     .putInt("theme_mode", selectedMode)
-                    // 可以选择保留之前选中的 URI，也可以不处理，只要 theme_mode 变了就行
                     .apply();
 
-            AppCompatDelegate.setDefaultNightMode(selectedMode);
-            view.postDelayed(dialog::dismiss, 200);
+            final int finalSelectedMode = selectedMode;
+            com.example.budgetapp.util.ThemeConfig.applyNightMode(this);
+            view.postDelayed(() -> {
+                dialog.dismiss();
+                if (finalSelectedMode == com.example.budgetapp.util.ThemeConfig.THEME_MODE_MIUIX) {
+                    recreate();
+                }
+            }, 200);
         });
 
         view.findViewById(R.id.btn_cancel_theme).setOnClickListener(v -> dialog.dismiss());

@@ -144,6 +144,7 @@ public class CurrencyUtils {
         });
         rv.setAdapter(adapter);
 
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, dialogView);
         dialog.show();
 
     }

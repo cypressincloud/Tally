@@ -179,6 +179,7 @@ public class RecordFragment extends Fragment {
                         // 跟手阻尼移动
                         rv.setTranslationX(dx * 0.6f);
                         rv.setAlpha(1f - (Math.abs(dx) / screenWidth) * 0.5f);
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(rv);
                         break;
 
                     case MotionEvent.ACTION_UP:
@@ -190,7 +191,10 @@ public class RecordFragment extends Fragment {
                         } else {
                             // 距离不够，平滑恢复原位（删除了多余的 Overshoot 回弹效果）
                             rv.animate().translationX(0f).alpha(1f).setDuration(250)
-                                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                    .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(rv))
+                                    .withEndAction(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(rv))
+                                    .start();
                         }
                         isHorizontalSwipe = false;
                         break;
@@ -234,12 +238,14 @@ public class RecordFragment extends Fragment {
                     // 3. 触发数据库查询与日历数据重绘（传 0 禁用原有的旧动画）
                     updateCalendar(0);
 
-                    // 4. 减速滑入并恢复全不透明
+                    // 4. 减速滑入并恢复全不透明，同时实时刷新日历单元的 GPU 模糊玻璃坐标
                     rv.animate()
                             .translationX(0f)
                             .alpha(1f)
                             .setDuration(300)
                             .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(rv))
+                            .withEndAction(() -> rv.post(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(rv)))
                             .start();
                 })
                 .start();
@@ -802,6 +808,10 @@ public class RecordFragment extends Fragment {
                 SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
                 boolean isMinimalist = prefs.getBoolean("minimalist_mode", false);
                 btnSettings.setVisibility(isMinimalist ? View.GONE : View.VISIBLE);
+                View miuixMenuBtn = view.findViewWithTag("miuix_settings_menu_compose");
+                if (miuixMenuBtn != null) {
+                    miuixMenuBtn.setVisibility(isMinimalist ? View.GONE : View.VISIBLE);
+                }
             }
         }
         checkAutoRenewalDeduction();
@@ -873,6 +883,32 @@ public class RecordFragment extends Fragment {
                 btnQuickRecord.setCompatElevation(0f);
             }
 
+        } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int bg = palette.isCustomBgActive() ? android.graphics.Color.TRANSPARENT : palette.getBackground();
+            view.setBackgroundColor(bg);
+            if (topBar != null) topBar.setBackgroundColor(bg);
+            if (monthLabel != null) monthLabel.setBackgroundColor(bg);
+            if (weekHeader != null) weekHeader.setBackgroundColor(bg);
+
+            if (palette.isCustomBgActive()) {
+                float r16 = android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_DIP, 16f, getResources().getDisplayMetrics());
+                if (cardBudgetStatus != null) com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToCardView(cardBudgetStatus, palette, r16);
+                if (cardStats != null) com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToCardView(cardStats, palette, r16);
+                if (cardBillSlider != null) com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToCardView(cardBillSlider, palette, r16);
+                if (cardNoBill != null) com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToCardView(cardNoBill, palette, r16);
+            } else {
+                com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardBudgetStatus);
+                com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardStats);
+                com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardBillSlider);
+                com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassToCard(requireContext(), cardNoBill);
+            }
+
+            if (btnQuickRecord != null) {
+                com.example.budgetapp.miuix.MiuixWallpaperGlass.applyGlassToFab(btnQuickRecord, palette);
+            }
         } else {
             // ================= 恢复普通系统/日间/夜间模式 =================
             view.setBackgroundResource(R.color.bar_background);
@@ -972,6 +1008,23 @@ public class RecordFragment extends Fragment {
     private void showCustomDatePicker() {
         if (getContext() == null) return;
 
+        LocalDate baseDate = selectedDate != null ? selectedDate : LocalDate.now();
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    baseDate.getYear(),
+                    baseDate.getMonthValue(),
+                    baseDate.getDayOfMonth(),
+                    (year, month, day) -> {
+                        currentMonth = YearMonth.of(year, month);
+                        selectedDate = LocalDate.of(year, month, day);
+                        updateCalendar(0);
+                        adapter.setSelectedDate(selectedDate);
+                    }
+            );
+            return;
+        }
+
         final BottomSheetDialog dialog = new BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
 
@@ -983,7 +1036,6 @@ public class RecordFragment extends Fragment {
             }
         });
 
-        LocalDate baseDate = selectedDate != null ? selectedDate : LocalDate.now();
         int curYear = baseDate.getYear();
         int curMonth = baseDate.getMonthValue();
         int curDay = baseDate.getDayOfMonth();
@@ -1208,9 +1260,11 @@ public class RecordFragment extends Fragment {
     private void showDateDetailDialog(LocalDate date) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_transaction_list, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         currentDetailDialog = dialog;
 
@@ -1262,9 +1316,11 @@ public class RecordFragment extends Fragment {
         if (getContext() == null) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_confirm_delete, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         TextView tvMsg = view.findViewById(R.id.tv_dialog_message);
         if (tvMsg != null) {
@@ -1376,9 +1432,11 @@ public class RecordFragment extends Fragment {
     private void showOvertimeDialog(LocalDate date) {
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
         View view = getLayoutInflater().inflate(R.layout.dialog_add_overtime, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
         builder.setView(view);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         EditText etRate = view.findViewById(R.id.et_hourly_rate);
         EditText etDuration = view.findViewById(R.id.et_duration);
@@ -1465,9 +1523,11 @@ public class RecordFragment extends Fragment {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_transaction, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         TextView tvDate = dialogView.findViewById(R.id.tv_dialog_date);
         final TextView tvCategoryHint = dialogView.findViewById(R.id.tv_category_hint);
@@ -2213,6 +2273,22 @@ public class RecordFragment extends Fragment {
     private void showTransactionDateTimePicker(java.util.Calendar calendar, Runnable updateDisplay) {
         if (getContext() == null) return;
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    calendar.get(java.util.Calendar.YEAR),
+                    calendar.get(java.util.Calendar.MONTH) + 1,
+                    calendar.get(java.util.Calendar.DAY_OF_MONTH),
+                    (year, month, day) -> {
+                        calendar.set(java.util.Calendar.YEAR, year);
+                        calendar.set(java.util.Calendar.MONTH, month - 1);
+                        calendar.set(java.util.Calendar.DAY_OF_MONTH, day);
+                        showTransactionTimePickerDialog(calendar, updateDisplay);
+                    }
+            );
+            return;
+        }
+
         final com.google.android.material.bottomsheet.BottomSheetDialog dialog = new com.google.android.material.bottomsheet.BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
 
@@ -2294,6 +2370,21 @@ public class RecordFragment extends Fragment {
      */
     private void showTransactionTimePickerDialog(java.util.Calendar calendar, Runnable updateDisplay) {
         if (getContext() == null) return;
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showTimePicker(
+                    getContext(),
+                    calendar.get(java.util.Calendar.HOUR_OF_DAY),
+                    calendar.get(java.util.Calendar.MINUTE),
+                    (hour, minute) -> {
+                        calendar.set(java.util.Calendar.HOUR_OF_DAY, hour);
+                        calendar.set(java.util.Calendar.MINUTE, minute);
+                        calendar.set(java.util.Calendar.SECOND, 0);
+                        updateDisplay.run();
+                    }
+            );
+            return;
+        }
 
         final com.google.android.material.bottomsheet.BottomSheetDialog dialog = new com.google.android.material.bottomsheet.BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_time_picker);

@@ -200,9 +200,11 @@ public class StatsFragment extends Fragment {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
         View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_transaction_list, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         currentCategoryDetailDialog = dialog;
 
@@ -535,9 +537,11 @@ public class StatsFragment extends Fragment {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_transaction, null);
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), dialogView);
         builder.setView(dialogView);
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
 
         TextView tvDate = dialogView.findViewById(R.id.tv_dialog_date);
         final TextView tvCategoryHint = dialogView.findViewById(R.id.tv_category_hint);
@@ -1140,6 +1144,8 @@ public class StatsFragment extends Fragment {
                                 .alpha(1f)
                                 .setDuration(300)
                                 .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v))
+                                .withEndAction(() -> v.post(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v)))
                                 .start();
                     }
                 }
@@ -1198,6 +1204,20 @@ public class StatsFragment extends Fragment {
 
     private void showCustomDatePicker() {
         if (getContext() == null) return;
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(getContext())) {
+            com.example.budgetapp.miuix.MiuixDatePickerHelper.showDatePicker(
+                    getContext(),
+                    selectedDate.getYear(),
+                    selectedDate.getMonthValue(),
+                    selectedDate.getDayOfMonth(),
+                    (year, month, day) -> {
+                        selectedDate = LocalDate.of(year, month, day);
+                        updateDateRangeDisplay();
+                        refreshData();
+                    }
+            );
+            return;
+        }
         final BottomSheetDialog dialog = new BottomSheetDialog(getContext());
         dialog.setContentView(R.layout.dialog_bottom_date_picker);
         dialog.setOnShowListener(dialogInterface -> {
@@ -1434,7 +1454,9 @@ public class StatsFragment extends Fragment {
             }
         }
 
-        List<Integer> generatedColors = generateThemeColors(largeEntries.size());
+        List<Integer> generatedColors = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())
+                ? generateMiuixChartColors(largeEntries.size())
+                : generateThemeColors(largeEntries.size());
 
         for (int i = 0; i < largeEntries.size(); i++) {
             Map.Entry<String, Double> entry = largeEntries.get(i);
@@ -1471,6 +1493,23 @@ public class StatsFragment extends Fragment {
                 return String.format("%.1f%%", value);
             }
         });
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            int miuixText = palette.getOnSurface();
+            int miuixLine = palette.getOutline();
+            pieSet.setValueLineColor(miuixLine);
+            pieSet.setSliceSpace(3f);
+            pieSet.setValueTextColor(miuixText);
+            pieSet.setValueTextSize(11f);
+            chart.setCenterTextColor(miuixText);
+            chart.setEntryLabelColor(miuixText);
+            chart.getLegend().setTextColor(miuixText);
+            chart.getLegend().setForm(Legend.LegendForm.CIRCLE);
+            chart.getLegend().setFormSize(8f);
+            chart.getLegend().setXEntrySpace(12f);
+        }
 
         PieData pieData = new PieData(pieSet);
         pieData.setValueTextSize(11f);
@@ -1823,9 +1862,62 @@ public class StatsFragment extends Fragment {
         return colors;
     }
 
+    private List<Integer> generateMiuixChartColors(int count) {
+        com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+        int[] base = new int[]{
+                palette.getPrimary(),
+                Color.parseColor("#FF6B6B"),
+                Color.parseColor("#26A69A"),
+                Color.parseColor("#FFA726"),
+                Color.parseColor("#AB47BC"),
+                Color.parseColor("#42A5F5"),
+                Color.parseColor("#66BB6A"),
+                Color.parseColor("#EC407A"),
+                Color.parseColor("#5C6BC0"),
+                Color.parseColor("#26C6DA")
+        };
+        List<Integer> list = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            list.add(base[i % base.length]);
+        }
+        return list;
+    }
+
     private LineDataSet createLineDataSet(List<Entry> entries, String label, int colorResId) {
         LineDataSet set = new LineDataSet(entries, label);
+        boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
         int color = ContextCompat.getColor(requireContext(), colorResId);
+        if (isMiuix) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            if (colorResId == R.color.app_blue) {
+                color = palette.getPrimary();
+            } else if (colorResId == R.color.income_red) {
+                color = palette.getIncomeRed();
+            } else if (colorResId == R.color.expense_green) {
+                color = palette.getExpenseGreen();
+            }
+            set.setColor(color);
+            set.setCircleColor(color);
+            set.setCircleRadius(3.2f);
+            set.setDrawCircleHole(true);
+            set.setCircleHoleRadius(1.6f);
+            set.setCircleHoleColor(palette.getCardSurface());
+            set.setLineWidth(2.4f);
+            set.setDrawValues(false);
+            set.setMode(LineDataSet.Mode.HORIZONTAL_BEZIER);
+            set.setCubicIntensity(0.18f);
+            set.setDrawFilled(true);
+            int topAlpha = palette.isDark() ? 0x38 : 0x28;
+            int topColor = (color & 0x00FFFFFF) | (topAlpha << 24);
+            android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{topColor, Color.TRANSPARENT}
+            );
+            set.setFillDrawable(fill);
+            return set;
+        }
         set.setColor(color);
         set.setCircleColor(color);
         set.setLineWidth(2f);
@@ -1835,7 +1927,22 @@ public class StatsFragment extends Fragment {
     }
 
     private void setupLineChart() {
+        boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
         int textColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
+        if (isMiuix) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            textColor = palette.getOnSurfaceVariantSummary();
+            int gridColor = palette.getDividerLine();
+            lineChart.getAxisLeft().setDrawAxisLine(false);
+            lineChart.getAxisLeft().setGridColor(gridColor);
+            lineChart.getAxisLeft().enableGridDashedLine(10f, 8f, 0f);
+            lineChart.getXAxis().setDrawGridLines(false);
+            lineChart.getXAxis().setDrawAxisLine(false);
+            lineChart.getLegend().setForm(Legend.LegendForm.CIRCLE);
+            lineChart.getLegend().setFormSize(8f);
+            lineChart.getLegend().setXEntrySpace(14f);
+        }
         lineChart.getDescription().setEnabled(false);
         lineChart.getAxisRight().setEnabled(false);
         lineChart.getAxisLeft().setTextColor(textColor);
@@ -1862,11 +1969,17 @@ public class StatsFragment extends Fragment {
 
     private void initPieChartStyle(PieChart chart, int type) {
         if (chart == null) return;
+        boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
         int textColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
-        int holeColor = ContextCompat.getColor(requireContext(), R.color.bar_background);
         chart.getDescription().setEnabled(false);
-        chart.setHoleRadius(40f);
-        chart.setTransparentCircleRadius(0);
+        if (isMiuix) {
+            chart.setHoleRadius(58f);
+            chart.setTransparentCircleRadius(62f);
+            chart.setTransparentCircleAlpha(25);
+        } else {
+            chart.setHoleRadius(40f);
+            chart.setTransparentCircleRadius(0);
+        }
         // 【修改这里】：将中心圆洞完全变透明，让底层你新加的半透明卡片色透出来
         chart.setHoleColor(Color.TRANSPARENT);
         chart.setEntryLabelColor(textColor);
@@ -1929,8 +2042,19 @@ public class StatsFragment extends Fragment {
             }
         } else {
             // ================= 恢复系统默认模式 =================
-            view.setBackgroundResource(R.color.bar_background);
-            if (tvTopTitle != null) tvTopTitle.setBackgroundResource(R.color.bar_background);
+            boolean miuixBlurTopBar = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())
+                    && com.example.budgetapp.util.ThemeConfig.getMiuixTopBarStyle(requireContext())
+                    == com.example.budgetapp.util.ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR;
+            if (!com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+                view.setBackgroundResource(R.color.bar_background);
+            }
+            if (tvTopTitle != null) {
+                if (miuixBlurTopBar) {
+                    tvTopTitle.setBackground(null);
+                } else if (!com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+                    tvTopTitle.setBackgroundResource(R.color.bar_background);
+                }
+            }
 
             if (rgTimeMode != null) {
                 if (rgTimeMode.getBackground() != null) rgTimeMode.getBackground().mutate().setAlpha(255);
@@ -1958,6 +2082,20 @@ public class StatsFragment extends Fragment {
         // 将 16dp 转换为像素 (px)
         int padding16 = (int) android.util.TypedValue.applyDimension(
                 android.util.TypedValue.COMPLEX_UNIT_DIP, 16, getResources().getDisplayMetrics());
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(requireContext())) {
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                    com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
+            targetView.setBackground(
+                    com.example.budgetapp.miuix.MiuixWallpaperGlass.createUniformGlassDrawable(
+                            targetView, palette, 16f, true, null
+                    )
+            );
+            if (isChart) {
+                targetView.setPadding(padding16, padding16, padding16, padding16);
+            }
+            return;
+        }
 
         if (isCustomBg) {
             // 生成 16dp 圆角、90%透明度的浅灰背景

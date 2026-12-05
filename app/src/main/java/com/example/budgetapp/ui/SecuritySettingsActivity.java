@@ -30,6 +30,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
     private LinearLayout layoutBiometric;
     private SwitchCompat switchBiometric;
     private SharedPreferences prefs;
+    private com.example.budgetapp.miuix.MiuixSecurityController miuixController;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,6 +39,13 @@ public class SecuritySettingsActivity extends AppCompatActivity {
         // ======== 新增：1. 开启沉浸式布局适配 ========
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         // ==========================================
+        prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            miuixController = com.example.budgetapp.miuix.MiuixSecurityEntry.attach(
+                    this, this::checkAndEnableBiometric);
+            return;
+        }
 
         setContentView(R.layout.activity_security_settings);
 
@@ -165,8 +173,17 @@ public class SecuritySettingsActivity extends AppCompatActivity {
             case BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE:
             case BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED:
                 Toast.makeText(this, "设备不支持或未录入指纹识别", Toast.LENGTH_LONG).show();
-                switchBiometric.setChecked(false);
+                setBiometricChecked(false);
                 break;
+        }
+    }
+
+    private void setBiometricChecked(boolean checked) {
+        if (miuixController != null) {
+            miuixController.setBiometricChecked(checked);
+        }
+        if (switchBiometric != null) {
+            switchBiometric.setChecked(checked);
         }
     }
 
@@ -178,7 +195,7 @@ public class SecuritySettingsActivity extends AppCompatActivity {
             public void onAuthenticationError(int errorCode, CharSequence errString) {
                 super.onAuthenticationError(errorCode, errString);
                 Toast.makeText(getApplicationContext(), "验证错误: " + errString, Toast.LENGTH_SHORT).show();
-                switchBiometric.setChecked(false);
+                setBiometricChecked(false);
             }
 
             @Override
@@ -186,14 +203,14 @@ public class SecuritySettingsActivity extends AppCompatActivity {
                 super.onAuthenticationSucceeded(result);
                 prefs.edit().putBoolean("biometric_enabled", true).apply();
                 Toast.makeText(getApplicationContext(), "指纹验证成功，已开启", Toast.LENGTH_SHORT).show();
-                switchBiometric.setChecked(true);
+                setBiometricChecked(true);
             }
 
             @Override
             public void onAuthenticationFailed() {
                 super.onAuthenticationFailed();
                 Toast.makeText(getApplicationContext(), "验证失败，请重试", Toast.LENGTH_SHORT).show();
-                switchBiometric.setChecked(false);
+                setBiometricChecked(false);
             }
         });
 
