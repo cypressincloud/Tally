@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  */
 public final class MarkdownTextRenderer {
 
-    private static final Pattern HEADING_PATTERN = Pattern.compile("^(#{1,4})\\s+(.+)$");
+    private static final Pattern HEADING_PATTERN = Pattern.compile("^(?:\\*{2}|__)?(#{1,6})\\s*(.+?)(?:\\*{2}|__)?$");
     private static final Pattern UNORDERED_LIST_PATTERN = Pattern.compile("^(\\s*)[-*+]\\s+(.+)$");
     private static final Pattern ORDERED_LIST_PATTERN = Pattern.compile("^(\\s*)(\\d+[.、])\\s+(.+)$");
     private static final Pattern HR_PATTERN = Pattern.compile("^\\s*([-*_]){3,}\\s*$");
@@ -170,13 +170,13 @@ public final class MarkdownTextRenderer {
                 continue;
             }
 
-            // 标题 # / ## / ### / ####
+            // 标题 # ~ ######（同时兼容模型误包 **### 标题** 或省略空格的 ###标题）
             Matcher headingMatcher = HEADING_PATTERN.matcher(trimmed);
             if (headingMatcher.matches()) {
                 appendSectionGap(out);
                 appendNewLineIfNeeded(out);
                 int level = headingMatcher.group(1).length();
-                String titleText = headingMatcher.group(2).trim();
+                String titleText = headingMatcher.group(2).replaceFirst("^#+\\s*", "").trim();
                 int start = out.length();
                 appendInline(out, titleText, accentColor, codeBgColor);
                 int end = out.length();
