@@ -1161,6 +1161,7 @@ public class SelectToSpeakService extends AccessibilityService {
                 });
                 cgSubCategories.addView(chip);
             }
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, cgSubCategories);
         }
         btnCancel.setOnClickListener(v -> subCatDialog.dismiss());
         subCatDialog.show();

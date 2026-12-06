@@ -151,6 +151,7 @@ public class QuickAddTileService extends TileService {
             EditText etAmount = floatView.findViewById(R.id.et_window_amount);
             RadioGroup rgType = floatView.findViewById(R.id.rg_window_type);
             RecyclerView rvCategory = floatView.findViewById(R.id.rv_window_category);
+            TextView tvCategoryHint = floatView.findViewById(R.id.tv_window_category_hint);
             EditText etCategory = floatView.findViewById(R.id.et_window_category);
             EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
@@ -247,6 +248,26 @@ public class QuickAddTileService extends TileService {
 
             final String[] selectedCategory = {expenseCategories.isEmpty() ? "自定义" : expenseCategories.get(0)};
 
+            Runnable updateCategoryHint = () -> {
+                if (tvCategoryHint == null) return;
+                int checked = rgType.getCheckedRadioButtonId();
+                if (checked == R.id.rb_window_liability || checked == R.id.rb_window_loan) {
+                    tvCategoryHint.setVisibility(View.GONE);
+                    return;
+                }
+                String cat = selectedCategory[0];
+                if (cat == null || cat.trim().isEmpty()) {
+                    tvCategoryHint.setVisibility(View.GONE);
+                } else {
+                    String hint = (selectedSubCategory != null && !selectedSubCategory.trim().isEmpty())
+                            ? (cat + " - " + selectedSubCategory)
+                            : cat;
+                    tvCategoryHint.setText(hint);
+                    tvCategoryHint.setVisibility(View.VISIBLE);
+                }
+            };
+            updateCategoryHint.run();
+
             CategoryAdapter categoryAdapter = new CategoryAdapter(themeContext, expenseCategories, selectedCategory[0], cat -> {
                 selectedCategory[0] = cat;
                 selectedSubCategory = null;
@@ -256,6 +277,7 @@ public class QuickAddTileService extends TileService {
                 } else {
                     etCategory.setVisibility(View.GONE);
                 }
+                updateCategoryHint.run();
             });
 
             categoryAdapter.setOnCategoryLongClickListener(cat -> {
@@ -265,8 +287,9 @@ public class QuickAddTileService extends TileService {
                         selectedCategory[0] = cat;
                         selectedSubCategory = null;
                         etCategory.setVisibility(View.GONE);
+                        updateCategoryHint.run();
                     }
-                    showSubCategoryDialog(themeContext, cat, categoryAdapter);
+                    showSubCategoryDialog(themeContext, cat, categoryAdapter, updateCategoryHint);
                     return true;
                 }
                 return false;
@@ -306,6 +329,7 @@ public class QuickAddTileService extends TileService {
                     etTarget.setHint("借出对象");
                     selectedCategory[0] = "借出"; // 借出对应资金流出
                 }
+                updateCategoryHint.run();
             });
 
             SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
@@ -503,7 +527,7 @@ public class QuickAddTileService extends TileService {
     }
     // --- 新增辅助方法 END ---
 
-    private void showSubCategoryDialog(Context context, String parentCategory, CategoryAdapter adapter) {
+    private void showSubCategoryDialog(Context context, String parentCategory, CategoryAdapter adapter, Runnable onSelectionChanged) {
         // ... (保持之前的二级分类 Dialog 逻辑不变) ...
         // ... 为节省篇幅，此处省略，逻辑与之前提交的完全一致，请保留原代码 ...
         // 提示：一定要记得在这里设置 dialog.getWindow().setType(...)
@@ -524,6 +548,7 @@ public class QuickAddTileService extends TileService {
         }
 
         subCatDialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(context, subCatDialog.getWindow());
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, subCatView);
 
         TextView tvTitle = subCatView.findViewById(R.id.tv_title);
@@ -576,10 +601,14 @@ public class QuickAddTileService extends TileService {
                     if (adapter != null) {
                         adapter.setSelectedCategory(parentCategory);
                     }
+                    if (onSelectionChanged != null) {
+                        onSelectionChanged.run();
+                    }
                     subCatDialog.dismiss();
                 });
                 cgSubCategories.addView(chip);
             }
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(context, cgSubCategories);
         }
         btnCancel.setOnClickListener(v -> subCatDialog.dismiss());
         subCatDialog.show();
