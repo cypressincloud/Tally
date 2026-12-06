@@ -14,15 +14,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +35,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -760,7 +765,7 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
 }
 
 // =====================================================================
-// 4. AutoTrackLogActivity (自动记账日志)
+// 4. AutoTrackLogActivity (日志)
 // =====================================================================
 object MiuixAutoTrackLogEntry {
     @JvmStatic
@@ -773,9 +778,28 @@ object MiuixAutoTrackLogEntry {
 
 @Composable
 private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> Unit) {
-    var captureEnabled by remember { mutableStateOf(AutoTrackLogManager.isLogEnabled(activity)) }
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    var appLogEnabled by remember { mutableStateOf(AutoTrackLogManager.isAppLogEnabled(activity)) }
+    var a11yCaptureEnabled by remember { mutableStateOf(AutoTrackLogManager.isLogEnabled(activity)) }
     var refreshTick by remember { mutableIntStateOf(0) }
+
+    val levelLabels = remember { listOf("全部", "仅报错", "警告+", "信息", "调试") }
+    val levelValues = remember {
+        listOf(
+            AutoTrackLogManager.LEVEL_ALL,
+            AutoTrackLogManager.LEVEL_ERROR,
+            AutoTrackLogManager.LEVEL_WARN_PLUS,
+            AutoTrackLogManager.LEVEL_INFO,
+            AutoTrackLogManager.LEVEL_DEBUG
+        )
+    }
+    var selectedLevelIndex by remember { mutableIntStateOf(0) }
+
+    val modules = remember { AutoTrackLogManager.ALL_MODULES }
+    var selectedModuleIndex by remember { mutableIntStateOf(0) }
     var selectedPkgIndex by remember { mutableIntStateOf(0) }
+    var searchKeyword by remember { mutableStateOf("") }
+    var expandedKeys by remember { mutableStateOf(setOf<String>()) }
 
     DisposableEffect(Unit) {
         AutoTrackLogManager.setObserver {
@@ -784,9 +808,13 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
         onDispose { AutoTrackLogManager.setObserver(null) }
     }
 
+    val activeLevel = levelValues.getOrElse(selectedLevelIndex) { AutoTrackLogManager.LEVEL_ALL }
+    val activeModule = modules.getOrElse(selectedModuleIndex) { AutoTrackLogManager.MODULE_ALL }
+
     val packages = remember(refreshTick) { AutoTrackLogManager.getPackages(activity) }
-    val safeIndex = selectedPkgIndex.coerceIn(0, (packages.size - 1).coerceAtLeast(0))
-    val activeFilter = packages.getOrElse(safeIndex) { "全部" }
+    val safePkgIndex = selectedPkgIndex.coerceIn(0, (packages.size - 1).coerceAtLeast(0))
+    val showPkgFilter = (activeModule == AutoTrackLogManager.MODULE_A11Y || activeModule == AutoTrackLogManager.MODULE_ALL) && packages.size > 1
+    val activePkgFilter = if (showPkgFilter) packages.getOrElse(safePkgIndex) { "全部" } else "全部"
     val appLabels = remember(packages) {
         packages.map { pkg ->
             if (pkg == "全部") "全部应用" else {
@@ -799,29 +827,59 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
             }
         }
     }
-    val logs = remember(refreshTick, activeFilter) {
-        AutoTrackLogManager.getLogs(activity, activeFilter).reversed()
+
+    val logs = remember(refreshTick, activeLevel, activeModule, activePkgFilter, searchKeyword) {
+        AutoTrackLogManager.getFilteredLogs(
+            activity,
+            activeLevel,
+            activeModule,
+            activePkgFilter,
+            searchKeyword
+        ).reversed()
     }
+    val errorCount = remember(logs) { AutoTrackLogManager.countErrors(logs) }
+    val isDark = ThemeConfig.isMiuixEffectiveDark(activity)
+    val errorRed = if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
+    val warnAmber = if (isDark) Color(0xFFFFB74D) else Color(0xFFEF6C00)
 
     MiuixAdaptiveScaffold(
-        title = "自动记账日志",
+        title = "日志",
         onBack = onBack,
         actions = {
             MiuixTopBarCircleButton(
                 imageVector = MiuixIcons.Regular.Copy,
                 contentDescription = "复制日志",
                 onClick = {
+                    com.example.budgetapp.util.HapticUtils.tap(hostView)
                     if (logs.isEmpty()) {
                         Toast.makeText(activity, "当前没有可复制的日志", Toast.LENGTH_SHORT).show()
                     } else {
-                        val text = buildString {
-                            append("--- Tally 自动记账适配日志 ---\n")
-                            append("筛选应用: ${appLabels.getOrElse(safeIndex) { activeFilter }}\n\n")
-                            logs.reversed().forEach { append("[${it.time}] ${it.message}\n") }
-                        }
+                        val summary = "级别=${levelLabels[selectedLevelIndex]}, 模块=$activeModule" +
+                            (if (searchKeyword.isNotBlank()) ", 关键词=$searchKeyword" else "")
+                        val text = AutoTrackLogManager.formatExportText(logs.reversed(), summary)
                         val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Tally_AutoTrack_Log", text))
+                        cm?.setPrimaryClip(ClipData.newPlainText("Tally_Log", text))
                         Toast.makeText(activity, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.padding(end = 6.dp)
+            )
+            MiuixTopBarCircleButton(
+                imageVector = MiuixIcons.Regular.Share,
+                contentDescription = "分享日志",
+                onClick = {
+                    com.example.budgetapp.util.HapticUtils.tap(hostView)
+                    if (logs.isEmpty()) {
+                        Toast.makeText(activity, "当前没有可分享的日志", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val summary = "级别=${levelLabels[selectedLevelIndex]}, 模块=$activeModule"
+                        val text = AutoTrackLogManager.formatExportText(logs.reversed(), summary)
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Tally 运行日志")
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        activity.startActivity(Intent.createChooser(shareIntent, "分享日志"))
                     }
                 },
                 modifier = Modifier.padding(end = 6.dp)
@@ -830,8 +888,10 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                 imageVector = MiuixIcons.Regular.Delete,
                 contentDescription = "清空日志",
                 onClick = {
+                    com.example.budgetapp.util.HapticUtils.confirm(hostView)
                     AutoTrackLogManager.clearLogs(activity)
                     selectedPkgIndex = 0
+                    expandedKeys = emptySet()
                     refreshTick++
                     Toast.makeText(activity, "日志已清空", Toast.LENGTH_SHORT).show()
                 },
@@ -846,78 +906,261 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                 start = 12.dp,
                 end = 12.dp,
                 top = paddingValues.calculateTopPadding() + 10.dp,
-                bottom = paddingValues.calculateBottomPadding() + 16.dp
+                bottom = paddingValues.calculateBottomPadding() + 20.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-                item {
-                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        SuperSwitch(
-                            title = "开启日志抓取",
-                            summary = "记录无障碍服务捕获的界面文本以便排查规则",
-                            checked = captureEnabled,
-                            onCheckedChange = {
-                                captureEnabled = it
-                                AutoTrackLogManager.setLogEnabled(activity, it)
+            item {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = "应用运行日志",
+                        summary = "自动记录项目自身运行日志与崩溃堆栈",
+                        checked = appLogEnabled,
+                        onCheckedChange = {
+                            com.example.budgetapp.util.HapticUtils.toggle(hostView, it)
+                            appLogEnabled = it
+                            AutoTrackLogManager.setAppLogEnabled(activity, it)
+                        }
+                    )
+                    SuperSwitch(
+                        title = "无障碍文本抓取",
+                        summary = "记录无障碍服务捕获的外部界面文本以便排查规则",
+                        checked = a11yCaptureEnabled,
+                        onCheckedChange = {
+                            com.example.budgetapp.util.HapticUtils.toggle(hostView, it)
+                            a11yCaptureEnabled = it
+                            AutoTrackLogManager.setLogEnabled(activity, it)
+                        }
+                    )
+                    SuperDropdown(
+                        title = "按模块筛选",
+                        items = modules,
+                        selectedIndex = selectedModuleIndex,
+                        onSelectedIndexChange = {
+                            com.example.budgetapp.util.HapticUtils.tick(hostView)
+                            selectedModuleIndex = it
+                            selectedPkgIndex = 0
+                        }
+                    )
+                    if (showPkgFilter) {
+                        SuperDropdown(
+                            title = "按应用筛选",
+                            items = appLabels,
+                            selectedIndex = safePkgIndex,
+                            onSelectedIndexChange = {
+                                com.example.budgetapp.util.HapticUtils.tick(hostView)
+                                selectedPkgIndex = it
                             }
                         )
-                        if (appLabels.isNotEmpty()) {
-                            SuperDropdown(
-                                title = "按应用筛选",
-                                items = appLabels,
-                                selectedIndex = safeIndex,
-                                onSelectedIndexChange = { selectedPkgIndex = it }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        TextField(
+                            value = searchKeyword,
+                            onValueChange = { searchKeyword = it },
+                            label = "搜索关键词（Tag / 日志内容）",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            item {
+                MiuixSlidingTabRow(
+                    tabs = levelLabels,
+                    selectedTabIndex = selectedLevelIndex,
+                    onTabSelected = { idx ->
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
+                        selectedLevelIndex = idx
+                    }
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    SmallTitle(text = "日志记录 (${logs.size})")
+                    if (errorCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(errorRed.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "报错 $errorCount 条",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = errorRed
                             )
                         }
                     }
                 }
+            }
 
+            if (logs.isEmpty()) {
                 item {
-                    SmallTitle(text = "日志记录 (${logs.size})")
-                }
-
-                if (logs.isEmpty()) {
-                    item {
-                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 36.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "暂无日志记录",
-                                    fontSize = 14.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "暂无符合条件的日志记录",
+                                fontSize = 14.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
                         }
                     }
-                } else {
-                    items(logs) { entry ->
-                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                }
+            } else {
+                itemsIndexed(
+                    items = logs,
+                    key = { idx, e -> "${idx}_${e.time}_${e.tag}_${e.message.hashCode()}" }
+                ) { idx, entry ->
+                    val itemKey = "${idx}_${entry.time}_${entry.tag}"
+                    val isExpanded = expandedKeys.contains(itemKey)
+                    val isErr = entry.isError()
+                    val isWarn = !isErr && entry.isWarn()
+                    val accentColor = when {
+                        isErr -> errorRed
+                        isWarn -> warnAmber
+                        entry.level == AutoTrackLogManager.LEVEL_DEBUG -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        else -> MiuixTheme.colorScheme.primary
+                    }
+                    val displaySource = if (entry.tag.isNotEmpty()) entry.tag else entry.packageName
+
+                    MiuixSubPageCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                expandedKeys = if (isExpanded) expandedKeys - itemKey else expandedKeys + itemKey
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
+                                .then(
+                                    if (isErr) Modifier.background(errorRed.copy(alpha = if (isDark) 0.10f else 0.06f))
+                                    else Modifier
+                                )
+                        ) {
+                            if (isErr || isWarn) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.5.dp)
+                                        .fillMaxHeight()
+                                        .background(accentColor)
+                                )
+                            }
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(
-                                    text = "${entry.time} · ${entry.packageName}",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MiuixTheme.colorScheme.primary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(accentColor.copy(alpha = 0.16f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.level,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = accentColor
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.module,
+                                            fontSize = 10.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    }
+                                    Text(
+                                        text = entry.time,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+
+                                if (displaySource.isNotEmpty()) {
+                                    Text(
+                                        text = displaySource,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = accentColor
+                                    )
+                                }
+
                                 Text(
                                     text = entry.message ?: "",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = MiuixTheme.colorScheme.onSurface
+                                    color = if (isErr) errorRed else MiuixTheme.colorScheme.onSurface,
+                                    maxLines = if (isExpanded) Int.MAX_VALUE else 4
                                 )
+
+                                if (isExpanded) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MiuixTheme.colorScheme.secondaryContainer)
+                                                .clickable {
+                                                    com.example.budgetapp.util.HapticUtils.tap(hostView)
+                                                    val single = "[${entry.time}] [${entry.level}] [${entry.module}] $displaySource: ${entry.message}"
+                                                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("Tally_Log_Item", single))
+                                                    Toast.makeText(activity, "已复制该条日志", Toast.LENGTH_SHORT).show()
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "复制此条",
+                                                fontSize = 11.sp,
+                                                color = MiuixTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
 }

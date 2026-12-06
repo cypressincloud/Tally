@@ -1,0 +1,308 @@
+package com.example.budgetapp.miuix
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
+import com.example.budgetapp.util.CurrencyUtils
+import com.example.budgetapp.util.ExchangeRateManager
+import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.ThemeConfig
+import com.example.budgetapp.viewmodel.FinanceViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.extra.SuperDropdown
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.util.Locale
+
+/**
+ * Full-screen Miuix page for transferring balance between two asset accounts ("资产转移").
+ */
+class MiuixAssetTransferActivity : ComponentActivity() {
+
+    private lateinit var viewModel: FinanceViewModel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeConfig.applyNightMode(this)
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        MiuixViewStyler.applySystemBars(this)
+
+        viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+
+        setContent {
+            MiuixAssetTransferScreen(
+                viewModel = viewModel,
+                onFinish = { finish() }
+            )
+        }
+    }
+
+    companion object {
+        @JvmStatic
+        fun start(context: Context) {
+            context.startActivity(Intent(context, MiuixAssetTransferActivity::class.java))
+        }
+    }
+}
+
+private fun sanitizeTransferDecimal(input: String): String {
+    val sb = StringBuilder()
+    var hasDot = false
+    for (ch in input) {
+        if (ch in '0'..'9') {
+            sb.append(ch)
+        } else if (ch == '.' && !hasDot) {
+            hasDot = true
+            if (sb.isEmpty()) sb.append('0')
+            sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+@Composable
+private fun MiuixAssetTransferScreen(
+    viewModel: FinanceViewModel,
+    onFinish: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val allAssets by viewModel.allAssets.observeAsState(emptyList())
+
+    val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val isCurrencyEnabled = remember { prefs.getBoolean("enable_currency", false) }
+    val singleCurrencyMode = remember { prefs.getBoolean("single_currency_mode", false) }
+
+    val fromItems = remember(allAssets) {
+        buildList {
+            add("请选择转出账户")
+            allAssets.forEach { acc ->
+                val sym = if (!acc.currencySymbol.isNullOrEmpty()) acc.currencySymbol else "¥"
+                add("${acc.name} ($sym${String.format(Locale.US, "%.2f", acc.amount)})")
+            }
+        }
+    }
+    val toItems = remember(allAssets) {
+        buildList {
+            add("请选择转入账户")
+            allAssets.forEach { acc ->
+                val sym = if (!acc.currencySymbol.isNullOrEmpty()) acc.currencySymbol else "¥"
+                add("${acc.name} ($sym${String.format(Locale.US, "%.2f", acc.amount)})")
+            }
+        }
+    }
+
+    var fromIndex by remember { mutableIntStateOf(0) }
+    var toIndex by remember { mutableIntStateOf(0) }
+    var amountText by remember { mutableStateOf("") }
+    var discountText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var conversionHint by remember { mutableStateOf<String?>(null) }
+
+    // 实时货币转换提示
+    LaunchedEffect(fromIndex, toIndex, amountText, allAssets) {
+        if (!isCurrencyEnabled || !singleCurrencyMode || fromIndex <= 0 || toIndex <= 0) {
+            conversionHint = null
+            return@LaunchedEffect
+        }
+        val fromAcc = allAssets.getOrNull(fromIndex - 1)
+        val toAcc = allAssets.getOrNull(toIndex - 1)
+        val amount = amountText.trim().toDoubleOrNull()
+        if (fromAcc == null || toAcc == null || amount == null || amount <= 0.0) {
+            conversionHint = null
+            return@LaunchedEffect
+        }
+        val fromSym = if (!fromAcc.currencySymbol.isNullOrEmpty()) fromAcc.currencySymbol else "¥"
+        val toSym = if (!toAcc.currencySymbol.isNullOrEmpty()) toAcc.currencySymbol else "¥"
+        val fromCode = CurrencyUtils.symbolToCode(fromSym)
+        val toCode = CurrencyUtils.symbolToCode(toSym)
+        if (fromCode == toCode) {
+            conversionHint = null
+            return@LaunchedEffect
+        }
+        val rateManager = ExchangeRateManager(context)
+        rateManager.getExchangeRate(fromCode, toCode, object : ExchangeRateManager.ExchangeRateCallback {
+            override fun onSuccess(rate: Double) {
+                val converted = amount * rate
+                conversionHint = String.format(
+                    Locale.CHINA,
+                    "约等于 %s%.2f（汇率 1 %s = %.4f %s）",
+                    toSym, converted, fromCode, rate, toCode
+                )
+            }
+
+            override fun onError(errorMessage: String) {
+                conversionHint = null
+            }
+        })
+    }
+
+    MiuixAdaptiveScaffold(
+        title = "资产转移",
+        onBack = onFinish
+    ) { innerPadding, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SmallTitle(text = "转移账户")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperDropdown(
+                        title = "转出账户",
+                        items = fromItems,
+                        selectedIndex = fromIndex.coerceIn(0, fromItems.lastIndex),
+                        onSelectedIndexChange = {
+                            HapticUtils.tick(hostView)
+                            fromIndex = it
+                        }
+                    )
+                    SuperDropdown(
+                        title = "转入账户",
+                        items = toItems,
+                        selectedIndex = toIndex.coerceIn(0, toItems.lastIndex),
+                        onSelectedIndexChange = {
+                            HapticUtils.tick(hostView)
+                            toIndex = it
+                        }
+                    )
+                }
+            }
+
+            item {
+                SmallTitle(text = "转账信息")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TextField(
+                            value = amountText,
+                            onValueChange = { amountText = sanitizeTransferDecimal(it) },
+                            label = "转账金额",
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val hint = conversionHint
+                        if (!hint.isNullOrEmpty()) {
+                            Text(
+                                text = hint,
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                        TextField(
+                            value = discountText,
+                            onValueChange = { discountText = sanitizeTransferDecimal(it) },
+                            label = "优惠金额（选填）",
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            label = "备注（选填）",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(
+                    text = "确认转移",
+                    onClick = {
+                        if (fromIndex <= 0 || toIndex <= 0) {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "请选择转出和转入账户", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        if (fromIndex == toIndex) {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "转出和转入账户不能相同", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        val amount = amountText.trim().toDoubleOrNull()
+                        if (amount == null || amount <= 0.0) {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "请输入有效的转账金额", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        var discount = 0.0
+                        if (discountText.trim().isNotEmpty()) {
+                            val parsedDiscount = discountText.trim().toDoubleOrNull()
+                            if (parsedDiscount == null || parsedDiscount < 0.0) {
+                                HapticUtils.reject(hostView)
+                                Toast.makeText(context, "优惠金额格式不正确", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+                            if (parsedDiscount >= amount) {
+                                HapticUtils.reject(hostView)
+                                Toast.makeText(context, "优惠金额不能大于或等于转账金额", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+                            discount = parsedDiscount
+                        }
+                        val fromAccount = allAssets.getOrNull(fromIndex - 1)
+                        val toAccount = allAssets.getOrNull(toIndex - 1)
+                        if (fromAccount == null || toAccount == null) {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "账户信息加载中，请重试", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        viewModel.transferAsset(fromAccount, toAccount, amount, discount, noteText.trim())
+                        HapticUtils.confirm(hostView)
+                        Toast.makeText(context, "资产转移成功", Toast.LENGTH_SHORT).show()
+                        onFinish()
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}

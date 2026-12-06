@@ -14,17 +14,22 @@ public final class XiaoAiHookConfig {
     private static final String PREF_NAME = "xiaoai_hook_prefs";
     private static final String KEY_ENABLED = "xiaoai_hijack_enabled";
     private static final String KEY_FORCE_BOOKKEEPING = "xiaoai_force_bookkeeping";
+    private static final String KEY_FALLBACK_AI_ENABLED = "xiaoai_fallback_ai_enabled";
+    private static final String KEY_FALLBACK_AI_SILENT = "xiaoai_fallback_ai_silent";
 
-    // 跨进程只读配置 Provider（仅暴露开关状态，实现开关即时生效）
+    // 跨进程配置与截图传输 Provider
     public static final String CONFIG_PROVIDER_AUTHORITY = "com.example.budgetapp.xiaoai.config";
     public static final String CONFIG_METHOD_GET = "getConfig";
+    public static final String CONFIG_METHOD_SAVE_SCREENSHOT = "saveScreenshot";
     public static final String CONFIG_KEY_ENABLED = "enabled";
     public static final String CONFIG_KEY_FORCE_BOOKKEEPING = "force_bookkeeping";
+    public static final String CONFIG_KEY_FALLBACK_AI = "fallback_ai_enabled";
 
     // 跨进程广播 Action
     public static final String ACTION_XIAOAI_BILL_BASIC = "com.example.budgetapp.ACTION_XIAOAI_BILL_BASIC";
     public static final String ACTION_XIAOAI_BILL_DETAIL = "com.example.budgetapp.ACTION_XIAOAI_BILL_DETAIL";
     public static final String ACTION_WALLET_FETCH_BILL = "com.example.budgetapp.ACTION_WALLET_FETCH_BILL";
+    public static final String ACTION_XIAOAI_SCREENSHOT_FALLBACK = "com.example.budgetapp.ACTION_XIAOAI_SCREENSHOT_FALLBACK";
 
     // 广播 Extra Key
     public static final String EXTRA_BILL_ID = "bill_id";
@@ -34,6 +39,8 @@ public final class XiaoAiHookConfig {
     public static final String EXTRA_APP_NAME = "app_name";
     public static final String EXTRA_DETAIL_JSON = "detail_json";
     public static final String EXTRA_RAW_PAYLOAD = "raw_payload";
+    public static final String EXTRA_SCREENSHOT_BYTES = "screenshot_bytes";
+    public static final String EXTRA_SCREENSHOT_PATH = "screenshot_path";
 
     public static final String TARGET_BUDGET_PKG = "com.example.budgetapp";
     public static final String TARGET_VOICEASSIST_PKG = "com.miui.voiceassist";
@@ -66,6 +73,36 @@ public final class XiaoAiHookConfig {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_FORCE_BOOKKEEPING, force)
+                .apply();
+    }
+
+    /** 三指上滑未触发小爱记账时，是否将截图重定向给项目内 AI */
+    public static boolean isFallbackAiEnabled(Context context) {
+        if (context == null) return false;
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FALLBACK_AI_ENABLED, false);
+    }
+
+    public static void setFallbackAiEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FALLBACK_AI_ENABLED, enabled)
+                .apply();
+    }
+
+    /** 重定向到项目内 AI 后是否静默入库（默认关闭，弹出确认卡片） */
+    public static boolean isFallbackAiSilent(Context context) {
+        if (context == null) return false;
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_FALLBACK_AI_SILENT, false);
+    }
+
+    public static void setFallbackAiSilent(Context context, boolean silent) {
+        if (context == null) return;
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_FALLBACK_AI_SILENT, silent)
                 .apply();
     }
 

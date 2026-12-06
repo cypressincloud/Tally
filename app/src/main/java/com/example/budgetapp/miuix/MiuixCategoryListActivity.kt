@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -39,10 +40,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.Transaction
+import com.example.budgetapp.util.AssetIconHelper
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import top.yukonga.miuix.kmp.basic.Card
@@ -431,11 +434,48 @@ private fun CategoryBillRow(
             )
             if (asset != null) {
                 Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = asset.name,
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
+                val context = LocalContext.current
+                val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+                val redColor = if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
+                val greenColor = if (isDark) Color(0xFF4CAF50) else Color(0xFF2E7D32)
+                val defaultAssetColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                val assetColor = remember(asset.colorType, asset.customColorHex, redColor, greenColor, defaultAssetColor) {
+                    when (asset.colorType) {
+                        1 -> redColor
+                        2 -> greenColor
+                        3 -> {
+                            val raw = asset.customColorHex?.trim().orEmpty()
+                            if (raw.isNotEmpty()) {
+                                val normalized = if (raw.startsWith("#")) raw else "#$raw"
+                                try {
+                                    Color(android.graphics.Color.parseColor(normalized))
+                                } catch (_: Exception) {
+                                    defaultAssetColor
+                                }
+                            } else {
+                                defaultAssetColor
+                            }
+                        }
+                        else -> defaultAssetColor
+                    }
+                }
+                val hasSvg = AssetIconHelper.hasSvgIcon(asset.svgIcon)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasSvg) {
+                        AndroidView(
+                            modifier = Modifier.size(14.dp),
+                            factory = { ctx -> android.widget.ImageView(ctx) },
+                            update = { iv -> AssetIconHelper.bindSvgIcon(iv, asset.svgIcon) }
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = asset.name,
+                        fontSize = 11.sp,
+                        fontWeight = if (asset.colorType != 0) FontWeight.Medium else FontWeight.Normal,
+                        color = assetColor
+                    )
+                }
             }
         }
     }

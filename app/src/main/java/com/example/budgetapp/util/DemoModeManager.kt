@@ -3,8 +3,15 @@ package com.example.budgetapp.util
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import java.io.File
+import java.io.FileOutputStream
 import com.example.budgetapp.MainActivity
 import com.example.budgetapp.database.AppDatabase
 import com.example.budgetapp.database.AssetAccount
@@ -73,10 +80,11 @@ object DemoModeManager {
 
                 AppDatabase.resetInstance()
                 appContext.deleteDatabase(DEMO_DB_NAME)
+                File(appContext.filesDir, "demo_asset_photos").deleteRecursively()
 
                 // 2. 填充固定演示数据
                 val db = AppDatabase.getDatabase(appContext)
-                val defaultAssetId = seedDemoDatabase(db)
+                val defaultAssetId = seedDemoDatabase(appContext, db)
 
                 // 3. 写入与演示数据匹配的预算、分类、续费、加班薪资及模块开关配置
                 applyDemoPrefs(appContext, defaultAssetId)
@@ -104,6 +112,7 @@ object DemoModeManager {
 
                 AppDatabase.resetInstance()
                 appContext.deleteDatabase(DEMO_DB_NAME)
+                File(appContext.filesDir, "demo_asset_photos").deleteRecursively()
             } finally {
                 if (onComplete != null) {
                     Handler(Looper.getMainLooper()).post(onComplete)
@@ -305,12 +314,53 @@ object DemoModeManager {
     // 演示数据库填充：资产 / 目标 / 周期规则 / 上月+本月+下月账单
     // =========================================================================
 
-    private fun seedDemoDatabase(db: AppDatabase): Int {
+    private fun seedDemoDatabase(context: Context, db: AppDatabase): Int {
         val today = LocalDate.now()
         val lastMonth = YearMonth.from(today).minusMonths(1)
         val currMonth = YearMonth.from(today)
         val nextMonth = YearMonth.from(today).plusMonths(1)
         val nowMs = System.currentTimeMillis()
+
+        // 生成演示用凭证图片（借条 / 转账截图 / 分期发票）
+        val photoDir = File(context.filesDir, "demo_asset_photos").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val lentVoucher1 = generateDemoVoucherImage(
+            File(photoDir, "demo_lent_1.png"),
+            title = "微信转账凭证",
+            amount = "¥1,500.00",
+            lines = listOf("收款方：小林", "付款方式：招商银行储蓄卡", "转账说明：临时周转借款", "状态：对方已收钱"),
+            accentColor = Color.parseColor("#07C160")
+        )
+        val lentVoucher2 = generateDemoVoucherImage(
+            File(photoDir, "demo_lent_2.png"),
+            title = "电子借条确认单",
+            amount = "¥1,500.00",
+            lines = listOf("借款人：小林", "约定还款：下月发薪日", "计息方式：朋友周转免息", "备注：已双方微信确认"),
+            accentColor = Color.parseColor("#3482FF")
+        )
+        val creditVoucher = generateDemoVoucherImage(
+            File(photoDir, "demo_credit_1.png"),
+            title = "招商银行信用卡账单",
+            amount = "¥2,480.00",
+            lines = listOf("账单周期：本月 18 日出账", "最后还款日：次月 5 日", "最低还款额：¥248.00", "状态：待全额还款"),
+            accentColor = Color.parseColor("#E53935")
+        )
+        val instVoucher1 = generateDemoVoucherImage(
+            File(photoDir, "demo_inst_1.png"),
+            title = "Apple 电子发票凭证",
+            amount = "¥14,388.00",
+            lines = listOf("商品：MacBook Pro 14寸", "付款方式：12期免息分期", "每期金额：¥1,199.00", "已还期数：5 / 12 期"),
+            accentColor = Color.parseColor("#546E7A")
+        )
+        val instVoucher2 = generateDemoVoucherImage(
+            File(photoDir, "demo_inst_2.png"),
+            title = "分期还款计划表",
+            amount = "剩余 7 期",
+            lines = listOf("扣款日：每月 10 日", "每期本金：¥1,199.00", "分期手续费：¥0.00（免息）", "剩余待还：¥8,393.00"),
+            accentColor = Color.parseColor("#3482FF")
+        )
 
         // 1. 资产账户（覆盖全部 5 种类型：资产、理财、负债、分期、借出）
         val assetDao = db.assetAccountDao()
@@ -356,9 +406,12 @@ object DemoModeManager {
             },
             // 负债 (type = 1)
             AssetAccount("招商银行信用卡", 2480.00, 1).apply {
+                noteText = "每月 18 日出账单，次月 5 日为最后还款日，已设置到期前提醒全额还款。"
+                setPhotoPathsList(listOfNotNull(creditVoucher))
                 updateTime = nowMs - 8000L
             },
             AssetAccount("支付宝花呗", 690.50, 1).apply {
+                noteText = "每月 9 日自动从余额宝扣款还款。"
                 updateTime = nowMs - 9000L
             },
             // 分期 (type = 4)
@@ -366,10 +419,14 @@ object DemoModeManager {
                 totalInstallments = 12
                 installmentAmount = 1199.00
                 paidInstallments = "[1,2,3,4,5]"
+                noteText = "Apple 官网 12 期免息分期购入，每月 10 日扣款 ¥1,199.00，已留存电子发票与还款计划。"
+                setPhotoPathsList(listOfNotNull(instVoucher1, instVoucher2))
                 updateTime = nowMs - 10000L
             },
             // 借出 (type = 2)
             AssetAccount("借给小林", 1500.00, 2).apply {
+                noteText = "小林临时周转借款，已通过微信转账，约定下月工资发放后一次性归还。"
+                setPhotoPathsList(listOfNotNull(lentVoucher1, lentVoucher2))
                 updateTime = nowMs - 11000L
             }
         )
@@ -557,6 +614,75 @@ object DemoModeManager {
             if (!settled) {
                 this.scheduledExecuteTime = dateMs
             }
+        }
+    }
+
+    private fun generateDemoVoucherImage(
+        outFile: File,
+        title: String,
+        amount: String,
+        lines: List<String>,
+        accentColor: Int
+    ): String? {
+        return try {
+            val w = 900
+            val h = 1120
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.parseColor("#F5F6FA"))
+
+            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            val cardRect = RectF(56f, 80f, (w - 56).toFloat(), (h - 80).toFloat())
+            canvas.drawRoundRect(cardRect, 42f, 42f, cardPaint)
+
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+            val headerRect = RectF(56f, 80f, (w - 56).toFloat(), 260f)
+            canvas.drawRoundRect(headerRect, 42f, 42f, headerPaint)
+            canvas.drawRect(56f, 200f, (w - 56).toFloat(), 260f, headerPaint)
+
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 46f
+                isFakeBoldText = true
+            }
+            canvas.drawText(title, 108f, 185f, titlePaint)
+
+            val amountPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentColor
+                textSize = 84f
+                isFakeBoldText = true
+            }
+            canvas.drawText(amount, 108f, 390f, amountPaint)
+
+            val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E8EAF0")
+                strokeWidth = 2.5f
+            }
+            canvas.drawLine(108f, 448f, (w - 108).toFloat(), 448f, dividerPaint)
+
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#333842")
+                textSize = 36f
+            }
+            var y = 540f
+            for (line in lines) {
+                canvas.drawText(line, 108f, y, bodyPaint)
+                y += 88f
+            }
+
+            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#9AA0AD")
+                textSize = 28f
+            }
+            canvas.drawText("Tally 演示凭证 · 仅用于界面功能展示", 108f, (h - 140).toFloat(), footerPaint)
+
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            }
+            bmp.recycle()
+            outFile.absolutePath
+        } catch (_: Throwable) {
+            null
         }
     }
 }

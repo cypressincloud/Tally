@@ -471,6 +471,8 @@ private fun MiuixAssistantManagerScreen(
     var detailsEnabled by remember { mutableStateOf(config.isDetailsEnabled) }
     var vectorEnabled by remember { mutableStateOf(VectorConfig.isEnabled(context)) }
     var xiaoAiEnabled by remember { mutableStateOf(XiaoAiHookConfig.isEnabled(context)) }
+    var xiaoAiFallbackAi by remember { mutableStateOf(XiaoAiHookConfig.isFallbackAiEnabled(context)) }
+    var xiaoAiFallbackSilent by remember { mutableStateOf(XiaoAiHookConfig.isFallbackAiSilent(context)) }
     var shizukuEnabled by remember { mutableStateOf(assistantSp.getBoolean("shizuku_keep_alive_enabled", false)) }
     val shizukuStatus = remember(shizukuEnabled) {
         when {
@@ -552,6 +554,28 @@ private fun MiuixAssistantManagerScreen(
                                 XiaoAiHookConfig.setEnabled(context, it)
                             }
                         )
+                        if (xiaoAiEnabled) {
+                            SuperSwitch(
+                                title = "未触发小爱记账时转内置 AI",
+                                summary = "三指上滑未命中原生记账时，自动把截图交给项目内 AI 识别",
+                                checked = xiaoAiFallbackAi,
+                                onCheckedChange = {
+                                    xiaoAiFallbackAi = it
+                                    XiaoAiHookConfig.setFallbackAiEnabled(context, it)
+                                }
+                            )
+                            if (xiaoAiFallbackAi) {
+                                SuperSwitch(
+                                    title = "重定向 AI 静默入库",
+                                    summary = "关闭时即时弹出记账确认悬浮窗；开启后直接后台静默入账",
+                                    checked = xiaoAiFallbackSilent,
+                                    onCheckedChange = {
+                                        xiaoAiFallbackSilent = it
+                                        XiaoAiHookConfig.setFallbackAiSilent(context, it)
+                                    }
+                                )
+                            }
+                        }
                         SuperSwitch(
                             title = "Shizuku 无障碍保活",
                             summary = shizukuStatus,

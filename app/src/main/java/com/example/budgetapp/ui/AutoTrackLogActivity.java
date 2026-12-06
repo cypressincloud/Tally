@@ -268,7 +268,14 @@ public class AutoTrackLogActivity extends AppCompatActivity {
                     & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                     == android.content.res.Configuration.UI_MODE_NIGHT_YES;
 
-            if (entry.message.startsWith("►►►") || entry.message.startsWith("==========")) {
+            if (entry.isError()) {
+                holder.tv.setText(String.format("[%s][%s][%s] %s", entry.time, entry.level, entry.module, entry.message));
+                holder.tv.setTextColor(isNightMode ? 0xFFFF6B6B : 0xFFD32F2F);
+                holder.tv.setTextSize(12.5f);
+                holder.tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                holder.tv.setGravity(android.view.Gravity.START);
+                holder.tv.setBackgroundColor(isNightMode ? 0x24FF5252 : 0x14E53935);
+            } else if (entry.message.startsWith("►►►") || entry.message.startsWith("==========")) {
                 // 【页面分割线】
                 holder.tv.setText(String.format("%s\n(点击复制本页节点)", entry.message));
                 // 夜间模式用浅蓝色 (0xFF66B2FF)，白天用系统蓝 (0xFF007FFF)

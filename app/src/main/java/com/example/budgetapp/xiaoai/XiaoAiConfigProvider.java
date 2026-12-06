@@ -25,16 +25,48 @@ public class XiaoAiConfigProvider extends ContentProvider {
     @Nullable
     @Override
     public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
-        if (!XiaoAiHookConfig.CONFIG_METHOD_GET.equals(method)) {
-            return null;
-        }
         Context ctx = getContext();
-        Bundle result = new Bundle();
-        if (ctx != null) {
+        if (ctx == null) return null;
+
+        if (XiaoAiHookConfig.CONFIG_METHOD_GET.equals(method)) {
+            Bundle result = new Bundle();
             result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_ENABLED, XiaoAiHookConfig.isEnabled(ctx));
             result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_FORCE_BOOKKEEPING, XiaoAiHookConfig.isForceBookkeeping(ctx));
+            result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_FALLBACK_AI, XiaoAiHookConfig.isFallbackAiEnabled(ctx));
+            return result;
         }
-        return result;
+
+        if (XiaoAiHookConfig.CONFIG_METHOD_SAVE_SCREENSHOT.equals(method) && extras != null) {
+            byte[] jpegBytes = extras.getByteArray(XiaoAiHookConfig.EXTRA_SCREENSHOT_BYTES);
+            if (jpegBytes == null || jpegBytes.length == 0) return null;
+            try {
+                java.io.File dir = new java.io.File(ctx.getCacheDir(), "xiaoai_fallback");
+                if (!dir.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    dir.mkdirs();
+                }
+                // 清理过旧缓存，最多保留最近 5 张
+                java.io.File[] existing = dir.listFiles();
+                if (existing != null && existing.length > 5) {
+                    java.util.Arrays.sort(existing, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                    for (int i = 0; i < existing.length - 5; i++) {
+                        //noinspection ResultOfMethodCallIgnored
+                        existing[i].delete();
+                    }
+                }
+                java.io.File outFile = new java.io.File(dir, "shot_" + System.currentTimeMillis() + ".jpg");
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                    fos.write(jpegBytes);
+                    fos.flush();
+                }
+                Bundle result = new Bundle();
+                result.putString(XiaoAiHookConfig.EXTRA_SCREENSHOT_PATH, outFile.getAbsolutePath());
+                return result;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     @Nullable

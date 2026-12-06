@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,23 +110,13 @@ fun MiuixSettingsScreen(
     var subPage by remember { mutableIntStateOf(0) } // 0=主设置, 1=加班薪资标准, 2=数据备份与恢复
     androidx.activity.compose.BackHandler(enabled = subPage != 0) { subPage = 0 }
 
-    if (subPage == 1) {
-        MiuixOvertimeSettingsPage(onBack = { subPage = 0 })
-        return
-    }
-    if (subPage == 2) {
-        MiuixBackupRestorePage(
-            onBack = { subPage = 0 },
-            onAction = { key -> callbacks.onBackupAction(key) }
-        )
-        return
-    }
-
-    MiuixAdaptiveScaffold(
-        title = "设置",
-        onBack = onBack,
-        colorMode = colorMode
-    ) { paddingValues, listState ->
+    // 主设置页始终保持在组合树中，退出子页时完整保留滚动位置与标题栏折叠状态
+    Box(modifier = Modifier.fillMaxSize()) {
+        MiuixAdaptiveScaffold(
+            title = "设置",
+            onBack = onBack,
+            colorMode = colorMode
+        ) { paddingValues, listState ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -247,7 +238,7 @@ fun MiuixSettingsScreen(
                             onClick = { context.startActivity(Intent(context, AssistantManagerActivity::class.java)) }
                         )
                         SuperArrow(
-                            title = "自动记账日志",
+                            title = "日志",
                             onClick = { context.startActivity(Intent(context, AutoTrackLogActivity::class.java)) }
                         )
                     }
@@ -311,4 +302,14 @@ fun MiuixSettingsScreen(
                 }
             }
         }
+
+        if (subPage == 1) {
+            MiuixOvertimeSettingsPage(onBack = { subPage = 0 })
+        } else if (subPage == 2) {
+            MiuixBackupRestorePage(
+                onBack = { subPage = 0 },
+                onAction = { key -> callbacks.onBackupAction(key) }
+            )
+        }
+    }
 }

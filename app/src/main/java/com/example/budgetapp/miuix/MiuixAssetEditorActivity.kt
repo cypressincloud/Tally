@@ -1,0 +1,914 @@
+package com.example.budgetapp.miuix
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
+import com.example.budgetapp.database.AssetAccount
+import com.example.budgetapp.service.DailyInterestService
+import com.example.budgetapp.util.AssetCategoryManager
+import com.example.budgetapp.util.AssetIconHelper
+import com.example.budgetapp.util.CurrencyUtils
+import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.ThemeConfig
+import com.example.budgetapp.viewmodel.FinanceViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.ColorPalette
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.extra.SuperDropdown
+import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.extra.WindowDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
+import kotlin.math.pow
+
+/**
+ * Full-screen Miuix page for creating or editing an asset account ("添加资产" / "修改资产").
+ */
+class MiuixAssetEditorActivity : ComponentActivity() {
+
+    private lateinit var viewModel: FinanceViewModel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeConfig.applyNightMode(this)
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        MiuixViewStyler.applySystemBars(this)
+
+        viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val editAssetId = intent.getIntExtra(EXTRA_ASSET_ID, -1)
+        val initType = intent.getIntExtra(EXTRA_INIT_TYPE, 0)
+
+        setContent {
+            MiuixAssetEditorScreen(
+                editAssetId = editAssetId,
+                initType = initType,
+                viewModel = viewModel,
+                onFinish = { finish() }
+            )
+        }
+    }
+
+    companion object {
+        const val EXTRA_ASSET_ID = "extra_asset_id"
+        const val EXTRA_INIT_TYPE = "extra_init_type"
+
+        @JvmStatic
+        fun startForNew(context: Context, initType: Int) {
+            val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
+                putExtra(EXTRA_ASSET_ID, -1)
+                putExtra(EXTRA_INIT_TYPE, initType)
+            }
+            context.startActivity(intent)
+        }
+
+        @JvmStatic
+        fun startForEdit(context: Context, assetId: Int) {
+            val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
+                putExtra(EXTRA_ASSET_ID, assetId)
+            }
+            context.startActivity(intent)
+        }
+    }
+}
+
+private fun assetTypeToTabIndex(type: Int): Int = when (type) {
+    0 -> 0 // 资产
+    3 -> 1 // 理财
+    1 -> 2 // 负债
+    2 -> 3 // 借出
+    4 -> 4 // 分期
+    else -> 0
+}
+
+private fun tabIndexToAssetType(index: Int): Int = when (index) {
+    0 -> 0 // 资产
+    1 -> 3 // 理财
+    2 -> 1 // 负债
+    3 -> 2 // 借出
+    4 -> 4 // 分期
+    else -> 0
+}
+
+private fun sanitizeAssetDecimal(input: String): String {
+    val sb = StringBuilder()
+    var hasDot = false
+    for (ch in input) {
+        if (ch in '0'..'9') {
+            sb.append(ch)
+        } else if (ch == '.' && !hasDot) {
+            hasDot = true
+            if (sb.isEmpty()) sb.append('0')
+            sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+private fun sanitizeSignedDecimal(input: String): String {
+    val sb = StringBuilder()
+    var hasDot = false
+    for ((i, ch) in input.withIndex()) {
+        if (ch == '-' && i == 0) {
+            sb.append(ch)
+        } else if (ch in '0'..'9') {
+            sb.append(ch)
+        } else if (ch == '.' && !hasDot) {
+            hasDot = true
+            if (sb.isEmpty() || sb.toString() == "-") sb.append('0')
+            sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
+@Composable
+private fun MiuixAssetEditorScreen(
+    editAssetId: Int,
+    initType: Int,
+    viewModel: FinanceViewModel,
+    onFinish: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val isEdit = editAssetId > 0
+
+    val allAssets by viewModel.allAssets.observeAsState(emptyList())
+    val existing = remember(allAssets, editAssetId) {
+        if (isEdit) allAssets.firstOrNull { it.id == editAssetId } else null
+    }
+
+    val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val isCurrencyEnabled = remember { prefs.getBoolean("enable_currency", false) }
+    val isAssetCategoryEnabled = remember { AssetCategoryManager.isEnabled(context) }
+    val assetCategories = remember {
+        buildList {
+            add("未分类")
+            addAll(AssetCategoryManager.getCategories(context))
+        }
+    }
+    val typeTabs = remember { listOf("资产", "理财", "负债", "借出", "分期") }
+    val colorOptions = remember { listOf("默认颜色", "红色背景", "绿色背景", "自定义") }
+    val depositTypeOptions = remember { listOf("定期", "活期") }
+    val interestTypeOptions = remember { listOf("单利", "复利") }
+    val currencyDisplays = remember { CurrencyUtils.CURRENCY_DISPLAY.toList() }
+    val currencySymbols = remember { CurrencyUtils.CURRENCY_SYMBOLS.toList() }
+
+    var loadedExisting by remember { mutableStateOf(false) }
+    var selectedTabIndex by remember { mutableIntStateOf(assetTypeToTabIndex(initType)) }
+    var name by remember { mutableStateOf("") }
+    var amountText by remember { mutableStateOf("") }
+    var currencyIndex by remember { mutableIntStateOf(0) }
+    var isIncludedInTotal by remember { mutableStateOf(initType == 0) }
+    var categoryIndex by remember { mutableIntStateOf(0) }
+    var colorIndex by remember { mutableIntStateOf(0) }
+    var customColorHex by remember { mutableStateOf("#3482FF") }
+    var selectedCustomColor by remember { mutableStateOf(Color(0xFF3482FF)) }
+    var svgIcon by remember { mutableStateOf("") }
+
+    // 理财字段
+    var depositTypeIndex by remember { mutableIntStateOf(0) } // 0: 定期, 1: 活期
+    var interestTypeIndex by remember { mutableIntStateOf(0) } // 0: 单利, 1: 复利
+    var durationText by remember { mutableStateOf("") }
+    var rateText by remember { mutableStateOf("") }
+    var depositDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // 分期字段
+    var totalInstallmentsText by remember { mutableStateOf("") }
+    var installmentAmountText by remember { mutableStateOf("") }
+
+    // 负债 / 借出 / 分期 可选文字描述与多张图片备注
+    var noteText by remember { mutableStateOf("") }
+    var photoPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val multiPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val saved = mutableListOf<String>()
+        val photoDir = File(context.filesDir, "asset_photos").apply { mkdirs() }
+        uris.forEachIndexed { idx, uri ->
+            copyUriToAssetPhoto(context, uri, photoDir, idx)?.let { saved.add(it) }
+        }
+        if (saved.isNotEmpty()) {
+            photoPaths = photoPaths + saved
+            HapticUtils.confirm(hostView)
+        } else {
+            Toast.makeText(context, "图片读取失败，请重试", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val showDeleteDialog = remember { mutableStateOf(false) }
+
+    LaunchedEffect(existing) {
+        if (existing != null && !loadedExisting) {
+            loadedExisting = true
+            selectedTabIndex = assetTypeToTabIndex(existing.type)
+            name = existing.name ?: ""
+            amountText = String.format(Locale.US, "%.2f", existing.amount)
+            val sym = if (!existing.currencySymbol.isNullOrEmpty()) existing.currencySymbol else "¥"
+            currencyIndex = currencySymbols.indexOf(sym).coerceAtLeast(0)
+            isIncludedInTotal = existing.isIncludedInTotal
+            if (isAssetCategoryEnabled && !existing.assetCategory.isNullOrEmpty()) {
+                val idx = assetCategories.indexOf(existing.assetCategory)
+                if (idx >= 0) categoryIndex = idx
+            }
+            colorIndex = existing.colorType.coerceIn(0, colorOptions.lastIndex)
+            val loadedHex = existing.customColorHex?.trim().orEmpty()
+            if (loadedHex.isNotEmpty()) {
+                val normalized = if (loadedHex.startsWith("#")) loadedHex else "#$loadedHex"
+                try {
+                    selectedCustomColor = Color(AndroidColor.parseColor(normalized))
+                    customColorHex = normalized
+                } catch (_: Exception) {
+                    selectedCustomColor = Color(0xFF3482FF)
+                    customColorHex = "#3482FF"
+                }
+            }
+            svgIcon = AssetIconHelper.normalizeSvg(existing.svgIcon)
+            if (existing.type == 3) {
+                depositTypeIndex = if (existing.isFixedTerm) 0 else 1
+                interestTypeIndex = if (existing.isCompoundInterest) 1 else 0
+                durationText = if (existing.durationMonths > 0) existing.durationMonths.toString() else ""
+                rateText = if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
+                if (existing.depositDate > 0L) depositDateMillis = existing.depositDate
+            }
+            if (existing.type == 4) {
+                totalInstallmentsText = if (existing.totalInstallments > 0) existing.totalInstallments.toString() else ""
+                installmentAmountText = if (existing.installmentAmount > 0.0) {
+                    String.format(Locale.US, "%.2f", existing.installmentAmount)
+                } else ""
+            }
+            noteText = existing.noteText ?: ""
+            photoPaths = existing.photoPathsList.filter { File(it).exists() }
+        }
+    }
+
+    val currentType = tabIndexToAssetType(selectedTabIndex)
+    val typeLabel = typeTabs[selectedTabIndex]
+    val pageTitle = (if (isEdit) "修改" else "添加") + typeLabel
+    val selectedCurrencySymbol = if (isCurrencyEnabled) currencySymbols.getOrElse(currencyIndex) { "¥" } else "¥"
+
+    val nameLabel = when (currentType) {
+        0 -> "资产名称"
+        3 -> "理财产品或银行名称"
+        1 -> "负债对象"
+        2 -> "借款对象"
+        4 -> "分期对象"
+        else -> "账户名称"
+    }
+    val amountLabel = when (currentType) {
+        0 -> "资产金额"
+        3 -> "理财本金"
+        1 -> "负债金额"
+        2 -> "借出金额"
+        else -> "金额"
+    }
+
+    val expectedReturn = remember(amountText, durationText, rateText, interestTypeIndex) {
+        val principal = amountText.toDoubleOrNull()
+        val months = durationText.toIntOrNull()
+        val annualRate = rateText.toDoubleOrNull()?.div(100.0)
+        if (principal != null && months != null && annualRate != null) {
+            if (interestTypeIndex == 1) {
+                principal * (1.0 + annualRate / 12.0).pow(months.toDouble())
+            } else {
+                principal + principal * annualRate * (months / 12.0)
+            }
+        } else {
+            0.0
+        }
+    }
+
+    val installmentTotal = remember(totalInstallmentsText, installmentAmountText) {
+        val periods = totalInstallmentsText.toIntOrNull() ?: 0
+        val perAmount = installmentAmountText.toDoubleOrNull() ?: 0.0
+        periods * perAmount
+    }
+
+    val sdfDate = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
+
+    MiuixAdaptiveScaffold(
+        title = pageTitle,
+        onBack = onFinish
+    ) { innerPadding, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. 资产类型切换
+            item {
+                MiuixSlidingTabRow(
+                    tabs = typeTabs,
+                    selectedTabIndex = selectedTabIndex,
+                    onTabSelected = { idx ->
+                        HapticUtils.tick(hostView)
+                        selectedTabIndex = idx
+                        if (!isEdit) {
+                            isIncludedInTotal = (idx == 0)
+                        }
+                    }
+                )
+            }
+
+            // 2. 基本信息
+            item {
+                SmallTitle(text = "基本信息")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = nameLabel,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (currentType != 4) {
+                            TextField(
+                                value = amountText,
+                                onValueChange = { amountText = sanitizeSignedDecimal(it) },
+                                label = "$amountLabel ($selectedCurrencySymbol)",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            TextField(
+                                value = totalInstallmentsText,
+                                onValueChange = { s -> totalInstallmentsText = s.filter { it.isDigit() } },
+                                label = "总期数（月）",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextField(
+                                value = installmentAmountText,
+                                onValueChange = { installmentAmountText = sanitizeAssetDecimal(it) },
+                                label = "每期还款金额 ($selectedCurrencySymbol)",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "分期总金额",
+                                    fontSize = 14.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Text(
+                                    text = "$selectedCurrencySymbol${String.format(Locale.US, "%.2f", installmentTotal)}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    if (isCurrencyEnabled) {
+                        SuperDropdown(
+                            title = "货币单位",
+                            items = currencyDisplays,
+                            selectedIndex = currencyIndex,
+                            onSelectedIndexChange = { currencyIndex = it }
+                        )
+                    }
+                }
+            }
+
+            // 3. 理财详情
+            if (currentType == 3) {
+                item {
+                    SmallTitle(text = "理财详情")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        SuperDropdown(
+                            title = "存款类型",
+                            items = depositTypeOptions,
+                            selectedIndex = depositTypeIndex,
+                            onSelectedIndexChange = { depositTypeIndex = it }
+                        )
+                        SuperDropdown(
+                            title = "计息方式",
+                            items = interestTypeOptions,
+                            selectedIndex = interestTypeIndex,
+                            onSelectedIndexChange = { interestTypeIndex = it }
+                        )
+                        SuperArrow(
+                            title = "存入时间",
+                            summary = sdfDate.format(Date(depositDateMillis)),
+                            onClick = {
+                                val ld = Instant.ofEpochMilli(depositDateMillis)
+                                    .atZone(ZoneId.systemDefault())
+                                    .toLocalDate()
+                                MiuixDatePickerHelper.showDatePicker(
+                                    context,
+                                    ld.year,
+                                    ld.monthValue,
+                                    ld.dayOfMonth
+                                ) { y, m, d ->
+                                    depositDateMillis = LocalDate.of(y, m, d)
+                                        .atStartOfDay(ZoneId.systemDefault())
+                                        .toInstant()
+                                        .toEpochMilli()
+                                }
+                            }
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TextField(
+                                value = durationText,
+                                onValueChange = { s -> durationText = s.filter { it.isDigit() } },
+                                label = "存储时长（月）",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            TextField(
+                                value = rateText,
+                                onValueChange = { rateText = sanitizeAssetDecimal(it) },
+                                label = "年利率（%）",
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "预计结算资产",
+                                    fontSize = 14.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Text(
+                                    text = "$selectedCurrencySymbol${String.format(Locale.US, "%.2f", expectedReturn)}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3.5 负债 / 借出 / 分期：可选文字描述与多张图片备注
+            if (currentType == 1 || currentType == 2 || currentType == 4) {
+                item {
+                    SmallTitle(text = "备注与凭证（选填）")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TextField(
+                                value = noteText,
+                                onValueChange = { noteText = it },
+                                label = "文字描述（如约定还款日、借条说明等）",
+                                singleLine = false,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "图片备注 (${photoPaths.size} 张)",
+                                    fontSize = 13.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Text(
+                                    text = "+ 添加图片",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            HapticUtils.tap(hostView)
+                                            multiPhotoLauncher.launch("image/*")
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            if (photoPaths.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(photoPaths) { idx, path ->
+                                        val thumb = remember(path) { loadThumbnailBitmap(path, 240) }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(78.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MiuixTheme.colorScheme.secondaryContainer)
+                                        ) {
+                                            if (thumb != null) {
+                                                Image(
+                                                    bitmap = thumb.asImageBitmap(),
+                                                    contentDescription = "凭证图片 ${idx + 1}",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.62f))
+                                                    .clickable {
+                                                        HapticUtils.tick(hostView)
+                                                        photoPaths = photoPaths.toMutableList().apply { removeAt(idx) }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "×",
+                                                    fontSize = 13.sp,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. 外观与分类
+            item {
+                SmallTitle(text = "外观与统计")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = "计入总资产",
+                        summary = "开启后将纳入顶部资产汇总统计",
+                        checked = isIncludedInTotal,
+                        onCheckedChange = {
+                            HapticUtils.toggle(hostView, it)
+                            isIncludedInTotal = it
+                        }
+                    )
+                    if (isAssetCategoryEnabled) {
+                        SuperDropdown(
+                            title = "资产分类",
+                            items = assetCategories,
+                            selectedIndex = categoryIndex.coerceIn(0, assetCategories.lastIndex),
+                            onSelectedIndexChange = { categoryIndex = it }
+                        )
+                    }
+                    SuperDropdown(
+                        title = "卡片颜色",
+                        items = colorOptions,
+                        selectedIndex = colorIndex,
+                        onSelectedIndexChange = { colorIndex = it }
+                    )
+                    if (colorIndex == 3) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ColorPalette(
+                                color = selectedCustomColor,
+                                onColorChanged = { newColor ->
+                                    selectedCustomColor = newColor
+                                    customColorHex = String.format(
+                                        Locale.US,
+                                        "#%06X",
+                                        newColor.toArgb() and 0xFFFFFF
+                                    )
+                                },
+                                showPreview = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    SuperArrow(
+                        title = "账户图标",
+                        summary = if (svgIcon.isNotEmpty()) "已设置自定义 SVG 图标" else "未设置",
+                        onClick = {
+                            AssetIconHelper.showSvgEditorDialog(
+                                context,
+                                name.trim(),
+                                svgIcon
+                            ) { newSvg ->
+                                svgIcon = AssetIconHelper.normalizeSvg(newSvg)
+                            }
+                        }
+                    )
+                }
+            }
+
+            // 5. 操作按钮
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = if (isEdit) "保存修改" else "保存账户",
+                        onClick = {
+                            val trimmedName = name.trim()
+                            if (trimmedName.isEmpty()) {
+                                HapticUtils.reject(hostView)
+                                Toast.makeText(context, "请输入名称", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+
+                            var amount = 0.0
+                            if (currentType != 4) {
+                                val parsed = amountText.trim().toDoubleOrNull()
+                                if (parsed == null) {
+                                    HapticUtils.reject(hostView)
+                                    Toast.makeText(context, "请输入有效的金额", Toast.LENGTH_SHORT).show()
+                                    return@TextButton
+                                }
+                                amount = parsed
+                            }
+
+                            var finalCustomHex = ""
+                            if (colorIndex == 3) {
+                                val normalized = customColorHex.trim().let {
+                                    if (it.isEmpty()) "" else if (it.startsWith("#")) it else "#$it"
+                                }
+                                if (normalized.isNotEmpty()) {
+                                    try {
+                                        AndroidColor.parseColor(normalized)
+                                        finalCustomHex = normalized
+                                    } catch (_: Exception) {
+                                        HapticUtils.reject(hostView)
+                                        Toast.makeText(context, "自定义色值格式不正确（示例：#4A90E2）", Toast.LENGTH_SHORT).show()
+                                        return@TextButton
+                                    }
+                                }
+                            }
+
+                            val accountToSave = existing ?: AssetAccount(trimmedName, amount, currentType)
+                            accountToSave.name = trimmedName
+                            accountToSave.amount = amount
+                            accountToSave.type = currentType
+                            accountToSave.currencySymbol = selectedCurrencySymbol
+                            accountToSave.updateTime = System.currentTimeMillis()
+                            accountToSave.isIncludedInTotal = isIncludedInTotal
+                            accountToSave.svgIcon = svgIcon
+                            accountToSave.assetCategory = if (isAssetCategoryEnabled && categoryIndex > 0) {
+                                assetCategories.getOrElse(categoryIndex) { "" }
+                            } else {
+                                ""
+                            }
+                            accountToSave.colorType = colorIndex
+                            accountToSave.customColorHex = finalCustomHex
+                            if (currentType == 1 || currentType == 2 || currentType == 4) {
+                                accountToSave.noteText = noteText.trim()
+                                accountToSave.setPhotoPathsList(photoPaths)
+                            } else {
+                                accountToSave.noteText = ""
+                                accountToSave.setPhotoPathsList(emptyList())
+                            }
+
+                            if (currentType == 3) {
+                                accountToSave.isFixedTerm = (depositTypeIndex == 0)
+                                accountToSave.isCompoundInterest = (interestTypeIndex == 1)
+                                accountToSave.depositDate = depositDateMillis
+                                val months = durationText.trim().toIntOrNull() ?: 0
+                                val annualRate = rateText.trim().toDoubleOrNull() ?: 0.0
+                                accountToSave.durationMonths = months
+                                accountToSave.interestRate = annualRate
+                                accountToSave.expectedReturn = if (months > 0 && annualRate > 0.0) {
+                                    if (accountToSave.isCompoundInterest) {
+                                        amount * (1.0 + (annualRate / 100.0) / 12.0).pow(months.toDouble())
+                                    } else {
+                                        amount + amount * (annualRate / 100.0) * (months / 12.0)
+                                    }
+                                } else {
+                                    amount
+                                }
+                            }
+
+                            if (currentType == 4) {
+                                val periods = totalInstallmentsText.trim().toIntOrNull()
+                                val perAmount = installmentAmountText.trim().toDoubleOrNull()
+                                if (periods == null || periods <= 0 || perAmount == null || perAmount <= 0.0) {
+                                    HapticUtils.reject(hostView)
+                                    Toast.makeText(context, "请输入有效的分期信息", Toast.LENGTH_SHORT).show()
+                                    return@TextButton
+                                }
+                                accountToSave.totalInstallments = periods
+                                accountToSave.installmentAmount = perAmount
+                                accountToSave.amount = accountToSave.totalAmount
+                                if (existing == null || existing.paidInstallments.isNullOrEmpty()) {
+                                    accountToSave.paidInstallments = "[]"
+                                }
+                            }
+
+                            if (existing == null) {
+                                viewModel.addAsset(accountToSave)
+                            } else {
+                                viewModel.updateAsset(accountToSave)
+                            }
+
+                            if (currentType == 3 && !accountToSave.isFixedTerm && accountToSave.interestRate > 0) {
+                                DailyInterestService.scheduleAlarm(context)
+                            }
+
+                            HapticUtils.confirm(hostView)
+                            onFinish()
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (isEdit && existing != null) {
+                        TextButton(
+                            text = "删除账户",
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                showDeleteDialog.value = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showDeleteDialog.value && existing != null) {
+            WindowDialog(
+                show = showDeleteDialog,
+                title = "删除账户",
+                summary = "确定要删除记录「${existing.name}」吗？相关账单记录可能无法正确显示。",
+                onDismissRequest = { showDeleteDialog.value = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showDeleteDialog.value = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "删除",
+                        onClick = {
+                            HapticUtils.confirm(hostView)
+                            viewModel.deleteAsset(existing)
+                            showDeleteDialog.value = false
+                            onFinish()
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+private fun copyUriToAssetPhoto(context: Context, uri: Uri, dir: File, index: Int): String? {
+    return try {
+        val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input)
+        } ?: return null
+        val maxSide = 1600
+        val scaled = if (raw.width > maxSide || raw.height > maxSide) {
+            val ratio = minOf(maxSide.toFloat() / raw.width, maxSide.toFloat() / raw.height)
+            Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * ratio).toInt().coerceAtLeast(1),
+                (raw.height * ratio).toInt().coerceAtLeast(1),
+                true
+            ).also { if (it !== raw) raw.recycle() }
+        } else {
+            raw
+        }
+        val outFile = File(dir, "asset_${System.currentTimeMillis()}_$index.jpg")
+        FileOutputStream(outFile).use { fos ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+        }
+        scaled.recycle()
+        outFile.absolutePath
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+internal fun loadThumbnailBitmap(path: String, reqSize: Int): Bitmap? {
+    return try {
+        val file = File(path)
+        if (!file.exists()) return null
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, opts)
+        var sample = 1
+        while (opts.outWidth / sample > reqSize * 2 || opts.outHeight / sample > reqSize * 2) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(path, decodeOpts)
+    } catch (_: Throwable) {
+        null
+    }
+}

@@ -11,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
-        CategoryVector.class, CategoryAnchor.class}, version = 28, exportSchema = true)
+        CategoryVector.class, CategoryAnchor.class}, version = 29, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -284,6 +284,14 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_28_29 = new Migration(28, 29) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `noteText` TEXT DEFAULT ''");
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `photoPaths` TEXT DEFAULT '[]'");
+        }
+    };
+
     public static AppDatabase getDatabase(final Context context) {
         if (INSTANCE == null) {
             synchronized (AppDatabase.class) {
@@ -304,7 +312,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
-                                    MIGRATION_26_27, MIGRATION_27_28
+                                    MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29
                             )
                             .fallbackToDestructiveMigration()
                             .build();
