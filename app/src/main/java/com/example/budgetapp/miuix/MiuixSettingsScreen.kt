@@ -79,6 +79,10 @@ fun MiuixSettingsScreen(
 
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
+    var hapticEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
+    var demoMode by remember { mutableStateOf(com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) }
+    var demoSwitching by remember { mutableStateOf(false) }
+    val hostView = androidx.compose.ui.platform.LocalView.current
 
     val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     val displayItems = remember { listOf("结余", "收入", "支出", "加班") }
@@ -135,7 +139,7 @@ fun MiuixSettingsScreen(
         ) {
                 item {
                     SmallTitle(text = "外观与体验")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "主题设置",
                             summary = "Miuix · $colorModeLabel",
@@ -168,11 +172,24 @@ fun MiuixSettingsScreen(
                             }
                         )
                         SuperSwitch(
+                            title = "振动",
+                            summary = "开启点击、滑动与切换的触感反馈",
+                            checked = hapticEnabled,
+                            onCheckedChange = { checked ->
+                                hapticEnabled = checked
+                                com.example.budgetapp.util.HapticUtils.setEnabled(context, checked)
+                                if (checked) {
+                                    com.example.budgetapp.util.HapticUtils.toggle(hostView, true)
+                                }
+                            }
+                        )
+                        SuperSwitch(
                             title = "极简模式",
                             summary = "精简主界面视觉元素",
                             checked = minimalist,
                             onCheckedChange = { checked ->
                                 minimalist = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
                                 prefs.edit().putBoolean("minimalist_mode", checked).apply()
                                 Toast.makeText(
                                     context,
@@ -186,7 +203,7 @@ fun MiuixSettingsScreen(
 
                 item {
                     SmallTitle(text = "记账与财务")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "分类预设设置",
                             onClick = { context.startActivity(Intent(context, CategorySettingsActivity::class.java)) }
@@ -220,7 +237,7 @@ fun MiuixSettingsScreen(
 
                 item {
                     SmallTitle(text = "智能与自动化")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "AI 记账配置",
                             onClick = { context.startActivity(Intent(context, AiSettingActivity::class.java)) }
@@ -238,7 +255,7 @@ fun MiuixSettingsScreen(
 
                 item {
                     SmallTitle(text = "数据与安全")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "数据备份与恢复",
                             onClick = { subPage = 2 }
@@ -255,12 +272,37 @@ fun MiuixSettingsScreen(
                             title = "密码与生物识别",
                             onClick = { context.startActivity(Intent(context, SecuritySettingsActivity::class.java)) }
                         )
+                        SuperSwitch(
+                            title = "演示数据",
+                            summary = "开启后使用虚拟数据覆盖显示，关闭后恢复原数据",
+                            checked = demoMode,
+                            enabled = !demoSwitching,
+                            onCheckedChange = { checked ->
+                                if (demoSwitching) return@SuperSwitch
+                                demoSwitching = true
+                                demoMode = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
+                                if (checked) {
+                                    com.example.budgetapp.util.DemoModeManager.enableDemoMode(context) {
+                                        demoSwitching = false
+                                        Toast.makeText(context, "已切换至演示数据", Toast.LENGTH_SHORT).show()
+                                        com.example.budgetapp.util.DemoModeManager.restartToMain(context)
+                                    }
+                                } else {
+                                    com.example.budgetapp.util.DemoModeManager.disableDemoMode(context) {
+                                        demoSwitching = false
+                                        Toast.makeText(context, "已恢复原有数据", Toast.LENGTH_SHORT).show()
+                                        com.example.budgetapp.util.DemoModeManager.restartToMain(context)
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
 
                 item {
                     SmallTitle(text = "其他")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "关于",
                             onClick = { context.startActivity(Intent(context, AboutActivity::class.java)) }

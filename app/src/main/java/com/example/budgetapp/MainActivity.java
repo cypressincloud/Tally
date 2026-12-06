@@ -59,7 +59,13 @@ public class MainActivity extends AppCompatActivity {
     private int attachedMiuixTopBarStyle = ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR;
     private String attachedMiuixCustomBgSig = "";
     private MiuixFloatingNavController miuixFloatingNavController;
-    private NavController mainNavController;
+    private int currentTabId = -1;
+    private boolean isSyncingBottomNav = false;
+    private static final android.view.animation.Interpolator TAB_TRANSITION_INTERPOLATOR =
+            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+    private static final int[] ALL_TAB_IDS = new int[]{
+            R.id.nav_record, R.id.nav_budget, R.id.nav_assets, R.id.nav_details, R.id.nav_stats
+    };
 
 
     // 导出功能保留在此处作为备份逻辑
@@ -197,151 +203,131 @@ public class MainActivity extends AppCompatActivity {
         bottomNav.getMenu().findItem(R.id.nav_assets).setVisible(showAssets);
         bottomNav.getMenu().findItem(R.id.nav_details).setVisible(showDetails); // 新增
 
-        NavHostFragment navHostFragment = (NavHostFragment) getSupportFragmentManager()
-                .findFragmentById(R.id.nav_host_fragment);
-
-        if (navHostFragment != null) {
-            NavController navController = navHostFragment.getNavController();
-            this.mainNavController = navController;
-            NavigationUI.setupWithNavController(bottomNav, navController);
-
-            // 在 Miuix 模式下，自动对原 Fragment 根布局应用 Miuix 视觉风格与底部留白
-            if (attachedMiuixMode) {
-                navHostFragment.getChildFragmentManager().registerFragmentLifecycleCallbacks(
-                        new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
-                            @Override
-                            public void onFragmentViewCreated(
-                                    @androidx.annotation.NonNull androidx.fragment.app.FragmentManager fm,
-                                    @androidx.annotation.NonNull androidx.fragment.app.Fragment f,
-                                    @androidx.annotation.NonNull View v,
-                                    @androidx.annotation.Nullable Bundle savedInstanceState) {
+        // 在 Miuix 模式下，自动对原 Fragment 根布局应用 Miuix 视觉风格与底部留白（每个 Tab 仅执行一次）
+        if (attachedMiuixMode) {
+            getSupportFragmentManager().registerFragmentLifecycleCallbacks(
+                    new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                        @Override
+                        public void onFragmentViewCreated(
+                                @androidx.annotation.NonNull androidx.fragment.app.FragmentManager fm,
+                                @androidx.annotation.NonNull androidx.fragment.app.Fragment f,
+                                @androidx.annotation.NonNull View v,
+                                @androidx.annotation.Nullable Bundle savedInstanceState) {
+                            if (isMainTabFragment(f) && !(v instanceof androidx.compose.ui.platform.ComposeView)) {
                                 MiuixViewStyler.applyToFragmentRoot(MainActivity.this, v);
                             }
-                        }, false
-                );
-            }
-
-            // 【新增】读取默认页面设置并跳转
-            int defaultPage = prefs.getInt("default_page", 0); // 0 = 记账
-            int targetNavId = R.id.nav_record; // 默认记账页面
-            
-            switch (defaultPage) {
-                case 0: // 记账
-                    targetNavId = R.id.nav_record;
-                    break;
-                case 1: // 明细
-                    targetNavId = R.id.nav_details;
-                    break;
-                case 2: // 预算
-                    targetNavId = R.id.nav_budget;
-                    break;
-                case 3: // 资产
-                    targetNavId = R.id.nav_assets;
-                    break;
-                case 4: // 统计
-                    targetNavId = R.id.nav_stats;
-                    break;
-            }
-            
-            // 如果不是默认的记账页面，则跳转到指定页面
-            if (targetNavId != R.id.nav_record) {
-                navController.navigate(targetNavId);
-            }
-
-            // Miuix 模式：隐藏传统底栏，启用澎湃悬浮导航栏 (FloatingNavigationBar)
-            androidx.compose.ui.platform.ComposeView miuixNavView = findViewById(R.id.miuix_floating_nav);
-            if (attachedMiuixMode && miuixNavView != null) {
-                bottomNav.setVisibility(View.GONE);
-                miuixNavView.setVisibility(View.VISIBLE);
-                boolean isBudgetEnabled = getSafeBoolean(prefs, "is_budget_enabled", false);
-                miuixFloatingNavController = MiuixFloatingNavController.attach(
-                        miuixNavView,
-                        rootLayout,
-                        targetNavId,
-                        attachedMiuixColorMode,
-                        isBudgetEnabled,
-                        showAssets,
-                        showDetails,
-                        destId -> {
-                            if (navController.getCurrentDestination() == null
-                                    || navController.getCurrentDestination().getId() != destId) {
-                                navController.navigate(destId);
-                            }
                         }
-                );
-                navController.addOnDestinationChangedListener((controller, destination, arguments) -> {
-                    if (miuixFloatingNavController != null) {
-                        miuixFloatingNavController.setSelectedDestination(destination.getId());
+                    }, false
+            );
+        }
+
+        // 【新增】读取默认页面设置并跳转（旋转/重建时优先恢复原 Tab）
+        int defaultPage = prefs.getInt("default_page", 0); // 0 = 记账
+        int targetNavId = R.id.nav_record; // 默认记账页面
+
+        switch (defaultPage) {
+            case 0: // 记账
+                targetNavId = R.id.nav_record;
+                break;
+            case 1: // 明细
+                targetNavId = R.id.nav_details;
+                break;
+            case 2: // 预算
+                targetNavId = R.id.nav_budget;
+                break;
+            case 3: // 资产
+                targetNavId = R.id.nav_assets;
+                break;
+            case 4: // 统计
+                targetNavId = R.id.nav_stats;
+                break;
+        }
+        if (savedInstanceState != null) {
+            targetNavId = savedInstanceState.getInt("current_tab_id", targetNavId);
+        }
+
+        initMainTabs(targetNavId);
+        rootLayout.postDelayed(this::prewarmMainTabs, 260L);
+
+        // Miuix 模式：隐藏传统底栏，启用澎湃悬浮导航栏 (FloatingNavigationBar)
+        androidx.compose.ui.platform.ComposeView miuixNavView = findViewById(R.id.miuix_floating_nav);
+        if (attachedMiuixMode && miuixNavView != null) {
+            bottomNav.setVisibility(View.GONE);
+            miuixNavView.setVisibility(View.VISIBLE);
+            boolean isBudgetEnabled = getSafeBoolean(prefs, "is_budget_enabled", false);
+            miuixFloatingNavController = MiuixFloatingNavController.attach(
+                    miuixNavView,
+                    rootLayout,
+                    targetNavId,
+                    attachedMiuixColorMode,
+                    isBudgetEnabled,
+                    showAssets,
+                    showDetails,
+                    destId -> switchToTab(destId, true)
+            );
+        }
+
+        isSyncingBottomNav = true;
+        bottomNav.setSelectedItemId(targetNavId);
+        isSyncingBottomNav = false;
+
+        bottomNav.setOnItemSelectedListener(item -> {
+            if (isSyncingBottomNav) return true;
+            // 添加触摸振动反馈
+            com.example.budgetapp.util.HapticUtils.tap(bottomNav);
+
+            if (item.getItemId() != currentTabId) {
+                switchToTab(item.getItemId(), true);
+                return true;
+            }
+            return false;
+        });
+
+        bottomNav.post(() -> {
+            // 1. 记账: 屏蔽默认长按提示
+            View recordTab = bottomNav.findViewById(R.id.nav_record);
+            if (recordTab != null) {
+                recordTab.setOnLongClickListener(v -> true);
+            }
+
+            // 2. 统计: 极简模式跳转设置，否则仅屏蔽默认提示
+            View statsTab = bottomNav.findViewById(R.id.nav_stats);
+            if (statsTab != null) {
+                statsTab.setOnLongClickListener(v -> {
+                    boolean isMinimalist = getSafeBoolean(prefs, "minimalist_mode", false);
+
+                    if (isMinimalist) {
+                        Intent intent = new Intent(MainActivity.this, SettingsActivity.class);
+                        startActivity(intent);
                     }
+                    return true;
                 });
             }
 
-            bottomNav.setOnItemSelectedListener(item -> {
-                // 添加触摸振动反馈
-                bottomNav.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            // 3. 资产: 屏蔽默认长按提示
+            View assetsTab = bottomNav.findViewById(R.id.nav_assets);
+            if (assetsTab != null) {
+                assetsTab.setOnLongClickListener(v -> true);
+            }
 
-                if (item.getItemId() != navController.getCurrentDestination().getId()) {
-                    navController.navigate(item.getItemId());
-                    return true;
-                }
-                return false;
-            });
+            // 4. 明细: 屏蔽默认长按提示
+            View detailsTab = bottomNav.findViewById(R.id.nav_details);
+            if (detailsTab != null) {
+                detailsTab.setOnLongClickListener(v -> true);
+            }
+        });
 
-            bottomNav.post(() -> {
-                // 1. 记账: 屏蔽默认长按提示
-                View recordTab = bottomNav.findViewById(R.id.nav_record);
-                if (recordTab != null) {
-                    recordTab.setOnLongClickListener(v -> true);
+        // 【新增】拦截返回手势逻辑
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (currentTabId == R.id.nav_budget) {
+                    switchToTab(R.id.nav_record, true);
+                } else {
+                    finish();
                 }
-
-                // 2. 统计: 极简模式跳转设置，否则仅屏蔽默认提示
-                View statsTab = bottomNav.findViewById(R.id.nav_stats);
-                if (statsTab != null) {
-                    statsTab.setOnLongClickListener(v -> {
-                        boolean isMinimalist = getSafeBoolean(prefs, "minimalist_mode", false);
-                        
-                        if (isMinimalist) {
-                            Intent intent = new Intent(MainActivity.this, SettingsActivity.class);
-                            startActivity(intent);
-                        }
-                        return true; 
-                    });
-                }
-                
-                // 3. 资产: 屏蔽默认长按提示
-                View assetsTab = bottomNav.findViewById(R.id.nav_assets);
-                if (assetsTab != null) {
-                    assetsTab.setOnLongClickListener(v -> true);
-                }
-
-                // 4. 明细: 屏蔽默认长按提示
-                View detailsTab = bottomNav.findViewById(R.id.nav_details);
-                if (detailsTab != null) {
-                    detailsTab.setOnLongClickListener(v -> true);
-                }
-            });
-
-            // 【新增】拦截返回手势逻辑
-            getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-                @Override
-                public void handleOnBackPressed() {
-                    if (navController.getCurrentDestination() != null) {
-                        int currentId = navController.getCurrentDestination().getId();
-                        // 新增 R.id.nav_details
-                        if (currentId == R.id.nav_record || currentId == R.id.nav_assets ||
-                                currentId == R.id.nav_stats || currentId == R.id.nav_details) {
-                            finish();
-                        } else {
-                            if (!navController.popBackStack()) {
-                                finish();
-                            }
-                        }
-                    } else {
-                        finish();
-                    }
-                }
-            });
-        }
+            }
+        });
 
         checkPermissions();
     }
@@ -659,16 +645,237 @@ public class MainActivity extends AppCompatActivity {
      * 切换到记账页面（供其他 Fragment 调用）
      */
     public void switchToRecordPage() {
-        if (attachedMiuixMode && mainNavController != null) {
-            if (mainNavController.getCurrentDestination() == null
-                    || mainNavController.getCurrentDestination().getId() != R.id.nav_record) {
-                mainNavController.navigate(R.id.nav_record);
+        switchToTab(R.id.nav_record, true);
+    }
+
+    @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("current_tab_id", currentTabId);
+    }
+
+    private boolean isMainTabFragment(androidx.fragment.app.Fragment f) {
+        return f instanceof com.example.budgetapp.ui.RecordFragment
+                || f instanceof com.example.budgetapp.ui.BudgetFragment
+                || f instanceof com.example.budgetapp.ui.AssetsFragment
+                || f instanceof com.example.budgetapp.ui.DetailsFragment
+                || f instanceof com.example.budgetapp.ui.StatsFragment;
+    }
+
+    private String getTabTag(int tabId) {
+        if (tabId == R.id.nav_record) return "main_tab_record";
+        if (tabId == R.id.nav_budget) return "main_tab_budget";
+        if (tabId == R.id.nav_assets) return "main_tab_assets";
+        if (tabId == R.id.nav_details) return "main_tab_details";
+        if (tabId == R.id.nav_stats) return "main_tab_stats";
+        return "main_tab_record";
+    }
+
+    private androidx.fragment.app.Fragment createTabFragment(int tabId) {
+        if (tabId == R.id.nav_budget) return new com.example.budgetapp.ui.BudgetFragment();
+        if (tabId == R.id.nav_assets) return new com.example.budgetapp.ui.AssetsFragment();
+        if (tabId == R.id.nav_details) return new com.example.budgetapp.ui.DetailsFragment();
+        if (tabId == R.id.nav_stats) return new com.example.budgetapp.ui.StatsFragment();
+        return new com.example.budgetapp.ui.RecordFragment();
+    }
+
+    private void initMainTabs(int initialTabId) {
+        androidx.fragment.app.FragmentManager fm = getSupportFragmentManager();
+        androidx.fragment.app.FragmentTransaction tx = fm.beginTransaction();
+        for (int tabId : ALL_TAB_IDS) {
+            androidx.fragment.app.Fragment existing = fm.findFragmentByTag(getTabTag(tabId));
+            if (existing != null && tabId != initialTabId) {
+                tx.hide(existing);
+                tx.setMaxLifecycle(existing, androidx.lifecycle.Lifecycle.State.STARTED);
             }
-            return;
+        }
+        androidx.fragment.app.Fragment target = fm.findFragmentByTag(getTabTag(initialTabId));
+        if (target == null) {
+            target = createTabFragment(initialTabId);
+            tx.add(R.id.nav_host_fragment, target, getTabTag(initialTabId));
+        } else {
+            tx.show(target);
+        }
+        tx.setMaxLifecycle(target, androidx.lifecycle.Lifecycle.State.RESUMED);
+        tx.commitNowAllowingStateLoss();
+        currentTabId = initialTabId;
+    }
+
+    private void prewarmMainTabs() {
+        if (isFinishing() || isDestroyed()) return;
+        androidx.fragment.app.FragmentManager fm = getSupportFragmentManager();
+        if (fm.isStateSaved()) return;
+
+        SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+        AssistantConfig config = new AssistantConfig(this);
+        boolean isBudgetEnabled = getSafeBoolean(prefs, "is_budget_enabled", false);
+        boolean showAssets = config.isAssetsEnabled();
+        boolean showDetails = config.isDetailsEnabled();
+
+        androidx.fragment.app.FragmentTransaction tx = fm.beginTransaction();
+        boolean addedAny = false;
+        for (int tabId : ALL_TAB_IDS) {
+            if (tabId == currentTabId) continue;
+            if (tabId == R.id.nav_budget && !isBudgetEnabled) continue;
+            if (tabId == R.id.nav_assets && !showAssets) continue;
+            if (tabId == R.id.nav_details && !showDetails) continue;
+            if (fm.findFragmentByTag(getTabTag(tabId)) == null) {
+                androidx.fragment.app.Fragment frag = createTabFragment(tabId);
+                tx.add(R.id.nav_host_fragment, frag, getTabTag(tabId));
+                tx.hide(frag);
+                tx.setMaxLifecycle(frag, androidx.lifecycle.Lifecycle.State.STARTED);
+                addedAny = true;
+            }
+        }
+        if (addedAny) {
+            tx.commitAllowingStateLoss();
+        }
+    }
+
+    private void switchToTab(int destId, boolean animate) {
+        if (destId == currentTabId) return;
+        androidx.fragment.app.FragmentManager fm = getSupportFragmentManager();
+        if (fm.isStateSaved()) return;
+
+        final int outgoingId = currentTabId;
+        final androidx.fragment.app.Fragment outgoingFrag =
+                outgoingId != -1 ? fm.findFragmentByTag(getTabTag(outgoingId)) : null;
+
+        // 清理所有非当前参与动画的残留 Tab，防止快速连续切换导致视图叠加
+        androidx.fragment.app.FragmentTransaction cleanupTx = fm.beginTransaction();
+        boolean needCleanup = false;
+        for (int tabId : ALL_TAB_IDS) {
+            androidx.fragment.app.Fragment f = fm.findFragmentByTag(getTabTag(tabId));
+            if (f != null) {
+                View v = f.getView();
+                if (v != null) {
+                    v.animate().cancel();
+                }
+                if (tabId != outgoingId && tabId != destId && !f.isHidden()) {
+                    if (v != null) {
+                        v.setVisibility(View.GONE);
+                        v.setAlpha(1f);
+                        v.setTranslationX(0f);
+                    }
+                    cleanupTx.hide(f);
+                    cleanupTx.setMaxLifecycle(f, androidx.lifecycle.Lifecycle.State.STARTED);
+                    needCleanup = true;
+                }
+            }
+        }
+        if (needCleanup) {
+            cleanupTx.commitNowAllowingStateLoss();
+        }
+
+        androidx.fragment.app.Fragment incomingFrag = fm.findFragmentByTag(getTabTag(destId));
+        // 在 show 之前先把已有 incomingView 的 alpha 置 0，避免任何 1 帧白闪
+        if (incomingFrag != null && incomingFrag.getView() != null && animate) {
+            incomingFrag.getView().setAlpha(0f);
+        }
+        androidx.fragment.app.FragmentTransaction tx = fm.beginTransaction();
+        if (incomingFrag == null) {
+            incomingFrag = createTabFragment(destId);
+            tx.add(R.id.nav_host_fragment, incomingFrag, getTabTag(destId));
+        } else {
+            tx.show(incomingFrag);
+        }
+        tx.setMaxLifecycle(incomingFrag, androidx.lifecycle.Lifecycle.State.RESUMED);
+        if (outgoingFrag != null && outgoingFrag != incomingFrag) {
+            tx.setMaxLifecycle(outgoingFrag, androidx.lifecycle.Lifecycle.State.STARTED);
+            if (!animate) {
+                tx.hide(outgoingFrag);
+            }
+        }
+        tx.commitNowAllowingStateLoss();
+
+        currentTabId = destId;
+
+        if (miuixFloatingNavController != null) {
+            miuixFloatingNavController.setSelectedDestination(destId);
         }
         BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
-        if (bottomNav != null) {
-            bottomNav.setSelectedItemId(R.id.nav_record);
+        if (bottomNav != null && bottomNav.getSelectedItemId() != destId) {
+            isSyncingBottomNav = true;
+            bottomNav.setSelectedItemId(destId);
+            isSyncingBottomNav = false;
+        }
+
+        if (!animate) return;
+
+        final View incomingView = incomingFrag.getView();
+        final View outgoingView = (outgoingFrag != null && outgoingFrag != incomingFrag)
+                ? outgoingFrag.getView() : null;
+        if (incomingView == null) return;
+
+        View container = findViewById(R.id.nav_host_fragment);
+        float width = container != null && container.getWidth() > 0
+                ? container.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        boolean forward = getMiuixTabOrderIndex(destId) >= getMiuixTabOrderIndex(outgoingId);
+        float shift = width * 0.045f;
+
+        incomingView.animate().cancel();
+        incomingView.setVisibility(View.VISIBLE);
+        incomingView.setAlpha(0f);
+        incomingView.setTranslationX(forward ? shift : -shift);
+        incomingView.setScaleX(1f);
+        incomingView.setScaleY(1f);
+        incomingView.bringToFront();
+
+        final boolean liveGlassActive = attachedMiuixMode && ThemeConfig.isMiuixCustomBgActive(MainActivity.this);
+        if (liveGlassActive) {
+            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+        }
+
+        incomingView.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(220L)
+                .setInterpolator(TAB_TRANSITION_INTERPOLATOR)
+                .setUpdateListener(liveGlassActive
+                        ? anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView)
+                        : null)
+                .withEndAction(() -> {
+                    incomingView.animate().setUpdateListener(null);
+                    if (liveGlassActive) {
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+                    }
+                })
+                .start();
+
+        if (outgoingView != null) {
+            outgoingView.animate().cancel();
+            outgoingView.setVisibility(View.VISIBLE);
+            outgoingView.setAlpha(1f);
+            outgoingView.setTranslationX(0f);
+            outgoingView.setScaleX(1f);
+            outgoingView.setScaleY(1f);
+            outgoingView.animate()
+                    .alpha(0f)
+                    .translationX(forward ? -shift * 0.7f : shift * 0.7f)
+                    .setDuration(150L)
+                    .setInterpolator(TAB_TRANSITION_INTERPOLATOR)
+                    .setUpdateListener(liveGlassActive
+                            ? anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(outgoingView)
+                            : null)
+                    .withEndAction(() -> {
+                        outgoingView.animate().setUpdateListener(null);
+                        if (outgoingId != currentTabId && !isFinishing() && !isDestroyed()) {
+                            outgoingView.setVisibility(View.GONE);
+                            outgoingView.setAlpha(1f);
+                            outgoingView.setTranslationX(0f);
+                            androidx.fragment.app.FragmentManager endFm = getSupportFragmentManager();
+                            if (!endFm.isStateSaved() && outgoingFrag.isAdded() && !outgoingFrag.isHidden()) {
+                                endFm.beginTransaction()
+                                        .hide(outgoingFrag)
+                                        .commitNowAllowingStateLoss();
+                            }
+                        } else {
+                            outgoingView.setAlpha(1f);
+                            outgoingView.setTranslationX(0f);
+                        }
+                    })
+                    .start();
         }
     }
 
@@ -699,6 +906,15 @@ public class MainActivity extends AppCompatActivity {
         blurView.setLayoutParams(lp);
         MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(this);
         blurView.bind(rootLayout, palette.getBackground(), 18f);
+    }
+
+    private int getMiuixTabOrderIndex(int destId) {
+        if (destId == R.id.nav_record) return 0;
+        if (destId == R.id.nav_budget) return 1;
+        if (destId == R.id.nav_assets) return 2;
+        if (destId == R.id.nav_details) return 3;
+        if (destId == R.id.nav_stats) return 4;
+        return 0;
     }
 
 }

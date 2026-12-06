@@ -207,6 +207,94 @@ object MiuixViewStyler {
     }
 
     @JvmStatic
+    fun resolveColor(context: Context, @androidx.annotation.ColorRes resId: Int): Int {
+        if (!ThemeConfig.isMiuixMode(context)) {
+            return androidx.core.content.ContextCompat.getColor(context, resId)
+        }
+        val palette = resolvePalette(context)
+        return when (resId) {
+            R.color.app_blue, R.color.bottom_selected, R.color.ai_guide_link -> palette.primary
+            R.color.income_red, R.color.budget_progress_exceed -> palette.incomeRed
+            R.color.expense_green, R.color.budget_progress_safe -> palette.expenseGreen
+            R.color.text_primary, R.color.black, R.color.cat_unselected_text, R.color.bottom_unselected -> palette.onSurface
+            R.color.text_secondary, R.color.calendar_lunar_text, R.color.tab_unselected, R.color.icon_secondary -> palette.onSurfaceVariantSummary
+            R.color.divider, R.color.divider_color -> palette.dividerLine
+            R.color.cat_unselected_bg, R.color.input_bg, R.color.marker_bg -> palette.surfaceContainerHigh
+            R.color.cat_selected_text, R.color.selector_text, R.color.text_white -> palette.onPrimary
+            R.color.white, R.color.dialog_bg_floating -> palette.cardSurface
+            R.color.app_background, R.color.bar_background, R.color.down_background -> palette.background
+            else -> androidx.core.content.ContextCompat.getColor(context, resId)
+        }
+    }
+
+    private fun remapLegacyColor(context: Context, color: Int, palette: Palette): Int? {
+        val cAppBlue = androidx.core.content.ContextCompat.getColor(context, R.color.app_blue)
+        val cBottomSel = androidx.core.content.ContextCompat.getColor(context, R.color.bottom_selected)
+        val cIncomeRed = androidx.core.content.ContextCompat.getColor(context, R.color.income_red)
+        val cBudgetExceed = androidx.core.content.ContextCompat.getColor(context, R.color.budget_progress_exceed)
+        val cExpenseGreen = androidx.core.content.ContextCompat.getColor(context, R.color.expense_green)
+        val cBudgetSafe = androidx.core.content.ContextCompat.getColor(context, R.color.budget_progress_safe)
+        val cTextPrimary = androidx.core.content.ContextCompat.getColor(context, R.color.text_primary)
+        val cBlack = androidx.core.content.ContextCompat.getColor(context, R.color.black)
+        val cTextSecondary = androidx.core.content.ContextCompat.getColor(context, R.color.text_secondary)
+        val cLunar = androidx.core.content.ContextCompat.getColor(context, R.color.calendar_lunar_text)
+        val cIconSecondary = androidx.core.content.ContextCompat.getColor(context, R.color.icon_secondary)
+        val cTabUnselected = androidx.core.content.ContextCompat.getColor(context, R.color.tab_unselected)
+        return when (color) {
+            cAppBlue, cBottomSel -> palette.primary
+            cIncomeRed, cBudgetExceed -> palette.incomeRed
+            cExpenseGreen, cBudgetSafe -> palette.expenseGreen
+            cTextPrimary, cBlack -> palette.onSurface
+            cTextSecondary, cLunar, cIconSecondary, cTabUnselected -> palette.onSurfaceVariantSummary
+            else -> null
+        }
+    }
+
+    private fun remapViewColors(view: View, palette: Palette) {
+        val ctx = view.context ?: return
+        when (view) {
+            is android.widget.ProgressBar -> {
+                val tint = view.progressTintList?.defaultColor
+                if (tint != null) {
+                    remapLegacyColor(ctx, tint, palette)?.let {
+                        view.progressTintList = ColorStateList.valueOf(it)
+                    }
+                }
+                if (view.progressBackgroundTintList == null) {
+                    view.progressBackgroundTintList = ColorStateList.valueOf(palette.secondaryContainer)
+                }
+            }
+            is ImageView -> {
+                if (view !is FloatingActionButton) {
+                    val tint = view.imageTintList?.defaultColor
+                    if (tint != null) {
+                        remapLegacyColor(ctx, tint, palette)?.let {
+                            view.imageTintList = ColorStateList.valueOf(it)
+                        }
+                    }
+                }
+            }
+            is TextView -> {
+                if (view !is Button && view !is CompoundButton && view !is EditText) {
+                    remapLegacyColor(ctx, view.currentTextColor, palette)?.let {
+                        view.setTextColor(it)
+                    }
+                }
+            }
+            else -> {
+                val bg = view.background
+                if (bg is android.graphics.drawable.ColorDrawable) {
+                    val cDivider = androidx.core.content.ContextCompat.getColor(ctx, R.color.divider)
+                    val cDivider2 = androidx.core.content.ContextCompat.getColor(ctx, R.color.divider_color)
+                    if (bg.color == cDivider || bg.color == cDivider2) {
+                        view.setBackgroundColor(palette.dividerLine)
+                    }
+                }
+            }
+        }
+    }
+
+    @JvmStatic
     fun applySystemBars(activity: Activity) {
         val palette = resolvePalette(activity)
         val window = activity.window ?: return
@@ -234,7 +322,15 @@ object MiuixViewStyler {
         applySystemBars(activity)
         val palette = resolvePalette(activity)
         val radiusPx = dpToPx(activity, MIUIX_CARD_RADIUS_DP)
-        root.setBackgroundColor(palette.background)
+        val activeWallpaper = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.loadActiveWallpaperDrawable(activity)
+        } else null
+        if (activeWallpaper != null) {
+            root.tag = "miuix_wallpaper_host"
+            root.background = activeWallpaper
+        } else {
+            root.setBackgroundColor(palette.background)
+        }
         styleViewTree(root, palette, radiusPx)
         applyTopBarBlurIfEligible(activity, root, palette)
     }
@@ -477,7 +573,6 @@ object MiuixViewStyler {
             val targetBottom = floatingPillClearance + dp16
             rv.setPadding(rv.paddingLeft, rv.paddingTop, rv.paddingRight, targetBottom)
             rv.clipToPadding = false
-            attachMiuixListTopBlur(context, rv, palette)
         }
 
         // 3. BudgetFragment: move history & add-goal FABs to top bar right with Miuix icons
@@ -496,15 +591,15 @@ object MiuixViewStyler {
             attachMiuixTopBarActions(context, root.findViewById(R.id.tv_top_title), palette, actions, statusBarTopPx)
         }
         root.findViewById<ViewPager2>(R.id.vp_budget)?.let { vp ->
-            attachMiuixListTopBlur(context, vp, palette)
         }
 
         // 4. DetailsFragment & StatsFragment: lift FAB, replace 年/月/周 RadioGroup with Miuix TabRow, and scroll cleanly behind floating glass pill
         val scrollClearance = floatingPillClearance + dp16
         root.findViewById<View>(R.id.root_layout_details)?.setBackgroundColor(headerBg)
         root.findViewById<View>(R.id.recycler_details)?.setBackgroundColor(headerBg)
-        root.findViewById<ImageButton>(R.id.btn_filter)?.let { btnFilter ->
-            attachMiuixDetailsFilterButton(context, btnFilter)
+        val detailsFilterBtn = root.findViewById<View>(R.id.btn_filter)
+        if (detailsFilterBtn != null) {
+            detailsFilterBtn.visibility = View.GONE
         }
         root.findViewById<RadioGroup>(R.id.rg_time_mode)?.let { rg ->
             attachMiuixTimeTabRow(context, rg)
@@ -519,7 +614,15 @@ object MiuixViewStyler {
         root.findViewById<ViewGroup>(R.id.scroll_view_details)?.let { sv ->
             sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
             sv.clipToPadding = false
-            applyTopBarStyle(context, root.findViewById(R.id.tv_top_title), sv, palette, detailsFab, statusBarTopPx)
+            applyTopBarStyle(
+                context = context,
+                titleView = root.findViewById(R.id.tv_top_title),
+                scrollView = sv,
+                palette = palette,
+                rightActionFab = detailsFab,
+                statusBarTopPx = statusBarTopPx,
+                secondaryActionView = detailsFilterBtn
+            )
         }
         root.findViewById<ViewGroup>(R.id.scroll_view_stats)?.let { sv ->
             sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
@@ -650,17 +753,11 @@ object MiuixViewStyler {
             visibility = if (isMinimalist) View.GONE else View.VISIBLE
             setContent {
                 BudgetMiuixTheme {
-                    IconButton(
-                        onClick = { btnMenu.performClick() },
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Regular.More,
-                            contentDescription = "菜单",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    MiuixTopBarCircleButton(
+                        imageVector = MiuixIcons.Regular.More,
+                        contentDescription = "菜单",
+                        onClick = { btnMenu.performClick() }
+                    )
                 }
             }
         }
@@ -721,21 +818,15 @@ object MiuixViewStyler {
             setContent {
                 BudgetMiuixTheme {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         actions.forEach { (icon, desc, onClick) ->
-                            IconButton(
-                                onClick = onClick,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = desc,
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            MiuixTopBarCircleButton(
+                                imageVector = icon,
+                                contentDescription = desc,
+                                onClick = onClick
+                            )
                         }
                     }
                 }
@@ -746,7 +837,7 @@ object MiuixViewStyler {
     }
 
     private data class TopBarBlurHolder(
-        val blurBackdrop: View,
+        val hazeHost: MiuixHazeScrollHost,
         val titleView: View,
         val actionBtn: View?,
         val baseScrollPadTop: Int
@@ -758,13 +849,15 @@ object MiuixViewStyler {
         scrollView: ViewGroup,
         palette: Palette,
         rightActionFab: View? = null,
-        statusBarTopPx: Int = 0
+        statusBarTopPx: Int = 0,
+        secondaryActionView: View? = null
     ) {
         if (titleView == null) return
         val style = ThemeConfig.getMiuixTopBarStyle(context)
         val showRightAction = rightActionFab != null &&
             context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 .getBoolean("details_quick_button", true)
+        val hasAnyAction = showRightAction || secondaryActionView != null
         val titleHeightPx = dpToPx(context, 56f).toInt()
 
         if (style != ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR) {
@@ -778,7 +871,7 @@ object MiuixViewStyler {
                 return
             }
             titleView.setBackgroundColor(plainHeaderBg)
-            if (showRightAction) {
+            if (hasAnyAction) {
                 val parent = titleView.parent as? LinearLayout ?: return
                 val idx = parent.indexOfChild(titleView)
                 if (idx >= 0) {
@@ -797,8 +890,14 @@ object MiuixViewStyler {
                         titleHeightPx
                     )
                     headerHost.addView(titleView)
-                    val actionBtn = createTopBarQuickRecordButton(context, palette, rightActionFab!!, blurDriven = false)
-                    headerHost.addView(actionBtn)
+                    val actionsRow = createTopBarActionRow(
+                        context = context,
+                        palette = palette,
+                        filterView = secondaryActionView,
+                        quickRecordFab = if (showRightAction) rightActionFab else null,
+                        blurDriven = false
+                    )
+                    headerHost.addView(actionsRow)
                     parent.addView(headerHost, idx)
                 }
             } else {
@@ -807,7 +906,7 @@ object MiuixViewStyler {
             }
             return
         }
-        val blurExtraPx = dpToPx(context, 88f).toInt()
+        val blurExtraPx = dpToPx(context, 60f).toInt()
         val actionTopOffsetPx = dpToPx(context, 9f).toInt()
         // If already reparented, just update status-bar top offsets cleanly on inset changes
         val existingHolder = titleView.tag as? TopBarBlurHolder
@@ -817,10 +916,7 @@ object MiuixViewStyler {
             if (scrollView.paddingTop != targetPadTop) {
                 scrollView.setPadding(scrollView.paddingLeft, targetPadTop, scrollView.paddingRight, scrollView.paddingBottom)
             }
-            val blurH = statusBarTopPx + blurExtraPx
-            if (existingHolder.blurBackdrop.layoutParams.height != blurH) {
-                existingHolder.blurBackdrop.layoutParams = existingHolder.blurBackdrop.layoutParams.apply { height = blurH }
-            }
+            existingHolder.hazeHost.barHeightPx.intValue = statusBarTopPx + blurExtraPx
             val titleLp = existingHolder.titleView.layoutParams as? FrameLayout.LayoutParams
             if (titleLp != null && titleLp.topMargin != statusBarTopPx) {
                 titleLp.topMargin = statusBarTopPx
@@ -863,23 +959,32 @@ object MiuixViewStyler {
             scrollView.paddingBottom
         )
         scrollView.clipToPadding = false
-        overlayHost.addView(scrollView)
 
-        // Blurred gradient backdrop layer covering status bar + top bar (wallpaper-aware in custom-bg mode)
-        val blurBackdrop = MiuixTopBarBlurView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                statusBarTopPx + blurExtraPx,
-                Gravity.TOP
-            )
-            bind(
-                source = scrollView,
-                surfaceColor = palette.background,
-                blurRadiusDp = 25f,
-                customBgMode = palette.isCustomBgActive
-            )
+        // Real Haze (same as Miuix settings pages): XML scroll content is the hazeSource,
+        // a Compose hazeEffect draws the identical 25dp progressive vertical-gradient blur.
+        val hazeHost = MiuixHazeScrollHost(
+            context = context,
+            scrollView = scrollView,
+            bgColor = palette.background,
+            isDark = palette.isDark,
+            customBg = palette.isCustomBgActive,
+            initialBarHeightPx = statusBarTopPx + blurExtraPx
+        )
+        hazeHost.composeView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        overlayHost.addView(hazeHost.composeView)
+        run {
+            val hazeFadePx = dpToPx(context, 28f).coerceAtLeast(1f)
+            val updateHazeProgress = android.view.ViewTreeObserver.OnScrollChangedListener {
+                hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
+            }
+            scrollView.viewTreeObserver.addOnScrollChangedListener(updateHazeProgress)
+            scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
+                hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
+            }
         }
-        overlayHost.addView(blurBackdrop)
 
         // Title sits cleanly below status bar over the blurred gradient backdrop
         titleView.background = null
@@ -892,30 +997,39 @@ object MiuixViewStyler {
         }
         overlayHost.addView(titleView)
 
-        // Right-side Quick Record button that morphs into a HyperOS circular solid pill on scroll
+        // Right-side action buttons (Filter + Quick Record) that morph into HyperOS circular solid pills on scroll
         var createdActionBtn: View? = null
-        if (showRightAction && rightActionFab != null) {
-            val actionBtn = createTopBarQuickRecordButton(context, palette, rightActionFab, blurDriven = true)
-            (actionBtn.layoutParams as? FrameLayout.LayoutParams)?.topMargin = statusBarTopPx + actionTopOffsetPx
-            createdActionBtn = actionBtn
-            overlayHost.addView(actionBtn)
+        if (hasAnyAction) {
+            val actionsRow = createTopBarActionRow(
+                context = context,
+                palette = palette,
+                filterView = secondaryActionView,
+                quickRecordFab = if (showRightAction) rightActionFab else null,
+                blurDriven = true
+            )
+            (actionsRow.layoutParams as? FrameLayout.LayoutParams)?.topMargin = statusBarTopPx + actionTopOffsetPx
+            createdActionBtn = actionsRow
+            overlayHost.addView(actionsRow)
             val fadeRangePx = dpToPx(context, 28f).coerceAtLeast(1f)
-            val pillBg = actionBtn.background as? GradientDrawable
             val strokePx = dpToPx(context, 0.6f).toInt().coerceAtLeast(1)
             val maxElevationPx = dpToPx(context, 4f)
-            val updatePill: () -> Unit = {
+            val updatePills: () -> Unit = {
                 val progress = (scrollView.scrollY / fadeRangePx).coerceIn(0f, 1f)
                 val bgAlpha = ((if (palette.isDark) 0.94f else 0.96f) * 255f * progress).toInt().coerceIn(0, 255)
                 val borderAlpha = ((if (palette.isDark) 0.35f else 0.28f) * 255f * progress).toInt().coerceIn(0, 255)
-                pillBg?.setColor(ColorUtils.setAlphaComponent(palette.cardSurface, bgAlpha))
-                pillBg?.setStroke(strokePx, ColorUtils.setAlphaComponent(palette.outline, borderAlpha))
-                actionBtn.elevation = maxElevationPx * progress
+                for (i in 0 until actionsRow.childCount) {
+                    val child = actionsRow.getChildAt(i)
+                    val pillBg = child.background as? GradientDrawable
+                    pillBg?.setColor(ColorUtils.setAlphaComponent(palette.cardSurface, bgAlpha))
+                    pillBg?.setStroke(strokePx, ColorUtils.setAlphaComponent(palette.outline, borderAlpha))
+                    child.elevation = maxElevationPx * progress
+                }
             }
-            updatePill()
-            scrollView.viewTreeObserver.addOnScrollChangedListener(updatePill)
+            updatePills()
+            scrollView.viewTreeObserver.addOnScrollChangedListener(updatePills)
         }
 
-        titleView.tag = TopBarBlurHolder(blurBackdrop, titleView, createdActionBtn, baseScrollPadTop)
+        titleView.tag = TopBarBlurHolder(hazeHost, titleView, createdActionBtn, baseScrollPadTop)
         parent.addView(overlayHost, titleIndex)
     }
 
@@ -944,7 +1058,7 @@ object MiuixViewStyler {
         host.addView(listView)
 
         val fadeRangePx = dpToPx(context, 28f).coerceAtLeast(1f)
-        val blurHeightPx = dpToPx(context, 52f).toInt()
+        val blurHeightPx = dpToPx(context, 64f).toInt()
         val blurView = MiuixTopBarBlurView(context).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -974,7 +1088,7 @@ object MiuixViewStyler {
         blurView.bind(
             source = listView,
             surfaceColor = palette.background,
-            blurRadiusDp = 22f,
+            blurRadiusDp = 25f,
             customBgMode = palette.isCustomBgActive,
             scrollProgressProvider = progressProvider
         )
@@ -1040,6 +1154,112 @@ object MiuixViewStyler {
         }
         btnFilter.visibility = View.GONE
         parent.addView(composeBtn, idx)
+    }
+
+    private fun createTopBarActionRow(
+        context: Context,
+        palette: Palette,
+        filterView: View?,
+        quickRecordFab: View?,
+        blurDriven: Boolean
+    ): LinearLayout {
+        val sizePx = dpToPx(context, 42f).toInt()
+        val gapPx = dpToPx(context, 6f).toInt()
+        val marginEndPx = dpToPx(context, 12f).toInt()
+        val topMarginPx = dpToPx(context, 7f).toInt()
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                if (blurDriven) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.END
+            ).apply {
+                marginEnd = marginEndPx
+                if (blurDriven) topMargin = topMarginPx
+            }
+        }
+        fun buildPillBtn(
+            icon: ImageVector,
+            desc: String,
+            marginEnd: Int,
+            onClick: () -> Unit,
+            onLongClick: (() -> Boolean)? = null
+        ): FrameLayout {
+            val btn = FrameLayout(context).apply {
+                layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                    this.marginEnd = marginEnd
+                }
+                contentDescription = desc
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                if (onLongClick != null) {
+                    isLongClickable = true
+                    setOnLongClickListener { onLongClick() }
+                }
+            }
+            btn.background = if (palette.isCustomBgActive) {
+                MiuixWallpaperGlass.createUniformGlassDrawable(
+                    hostView = btn,
+                    palette = palette,
+                    radiusDp = 21f,
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 136 else 160
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.TRANSPARENT)
+                }
+            }
+            val iconCompose = ComposeView(context).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+                isClickable = false
+                isFocusable = false
+                setContent {
+                    BudgetMiuixTheme {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+            btn.addView(iconCompose)
+            return btn
+        }
+        if (filterView != null) {
+            row.addView(
+                buildPillBtn(
+                    icon = MiuixIcons.Regular.Filter,
+                    desc = "筛选",
+                    marginEnd = if (quickRecordFab != null) gapPx else 0,
+                    onClick = { filterView.performClick() }
+                )
+            )
+        }
+        if (quickRecordFab != null) {
+            row.addView(
+                buildPillBtn(
+                    icon = MiuixIcons.Regular.Edit,
+                    desc = "记一笔",
+                    marginEnd = 0,
+                    onClick = { quickRecordFab.performClick() },
+                    onLongClick = { quickRecordFab.performLongClick() }
+                )
+            )
+        }
+        return row
     }
 
     private fun createTopBarQuickRecordButton(
@@ -1275,11 +1495,37 @@ object MiuixViewStyler {
                         view.setTextColor(palette.onSurfaceVariantSummary)
                     }
                     R.id.tv_revoke -> {
-                        view.setTextColor(palette.error)
+                        val rPill = dpToPx(view.context, 12f)
+                        val padH = dpToPx(view.context, 12f).toInt()
+                        val padV = dpToPx(view.context, 6f).toInt()
+                        view.setTextColor(palette.onSecondaryContainer)
                         view.typeface = miuixTypeface(500)
+                        view.setPadding(padH, padV, padH, padV)
+                        view.background = if (palette.isCustomBgActive) {
+                            MiuixWallpaperGlass.createTintedGlassDrawable(
+                                hostView = view,
+                                baseColor = palette.secondaryContainer,
+                                tintAlpha = if (palette.isDark) 128 else 150,
+                                borderColor = palette.glassBorderColor,
+                                radiusDp = 12f,
+                                drawBorder = true
+                            )
+                        } else {
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = rPill
+                                setColor(palette.secondaryContainer)
+                            }
+                        }
+                    }
+                    else -> {
+                        remapViewColors(view, palette)
                     }
                 }
                 styleMiuixTypography(view)
+            }
+            else -> {
+                remapViewColors(view, palette)
             }
         }
 
@@ -1328,24 +1574,42 @@ object MiuixViewStyler {
             }
         }
 
-        // Top nav bar: immersed with status bar + left back button + Miuix typography
+        // Top nav bar: immersed with status bar + left Miuix back button + Miuix settings button + glass pills
         val topNav = activity.findViewById<LinearLayout>(R.id.layout_top_nav)
         if (topNav != null) {
-            topNav.setBackgroundColor(if (activeWallpaper != null) Color.TRANSPARENT else palette.background)
+            if (activeWallpaper != null) {
+                topNav.background = MiuixWallpaperGlass.createGlassDrawable(
+                    hostView = topNav,
+                    palette = palette,
+                    radii = FloatArray(8) { 0f },
+                    drawBorder = false,
+                    customTintAlpha = if (palette.isDark) 120 else 148
+                )
+            } else {
+                topNav.setBackgroundColor(palette.background)
+            }
             if (topNav.tag != "miuix_ai_chat_top_applied") {
                 topNav.tag = "miuix_ai_chat_top_applied"
                 val backBtn = ImageButton(activity).apply {
-                    val size = dpToPx(activity, 38f).toInt()
-                    val pad = dpToPx(activity, 8f).toInt()
+                    val size = dpToPx(activity, 42f).toInt()
+                    val pad = dpToPx(activity, 9f).toInt()
                     layoutParams = LinearLayout.LayoutParams(size, size)
-                    background = null
-                    setImageResource(R.drawable.ic_arrow_left)
+                    setImageResource(R.drawable.ic_miuix_back)
                     imageTintList = ColorStateList.valueOf(palette.onSurface)
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     setPadding(pad, pad, pad, pad)
                     contentDescription = "返回"
                     setOnClickListener { activity.finish() }
                 }
+                backBtn.background = if (activeWallpaper != null) {
+                    MiuixWallpaperGlass.createUniformGlassDrawable(
+                        hostView = backBtn,
+                        palette = palette,
+                        radiusDp = 21f,
+                        drawBorder = true,
+                        customTintAlpha = if (palette.isDark) 132 else 160
+                    )
+                } else null
                 topNav.addView(backBtn, 0)
             }
             topNav.findViewById<TextView>(R.id.tv_title)?.let { tv ->
@@ -1354,7 +1618,24 @@ object MiuixViewStyler {
                 tv.typeface = miuixTypeface(500)
             }
             topNav.findViewById<ImageButton>(R.id.btn_ai_settings)?.let { btn ->
+                val size = dpToPx(activity, 42f).toInt()
+                val pad = dpToPx(activity, 9f).toInt()
+                btn.layoutParams = (btn.layoutParams as? ViewGroup.LayoutParams)?.apply {
+                    width = size
+                    height = size
+                } ?: LinearLayout.LayoutParams(size, size)
+                btn.setPadding(pad, pad, pad, pad)
+                btn.setImageResource(R.drawable.ic_miuix_settings)
                 btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+                btn.background = if (activeWallpaper != null) {
+                    MiuixWallpaperGlass.createUniformGlassDrawable(
+                        hostView = btn,
+                        palette = palette,
+                        radiusDp = 21f,
+                        drawBorder = true,
+                        customTintAlpha = if (palette.isDark) 132 else 160
+                    )
+                } else null
             }
         }
 
@@ -1378,10 +1659,14 @@ object MiuixViewStyler {
                     setColor(palette.cardSurface)
                 }
             }
-            bottomBar.findViewById<ImageButton>(R.id.btn_voice_input)?.imageTintList =
-                ColorStateList.valueOf(palette.onSurface)
-            bottomBar.findViewById<ImageButton>(R.id.btn_image_input)?.imageTintList =
-                ColorStateList.valueOf(palette.onSurface)
+            bottomBar.findViewById<ImageButton>(R.id.btn_voice_input)?.let { btn ->
+                btn.setImageResource(R.drawable.ic_miuix_mic)
+                btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+            }
+            bottomBar.findViewById<ImageButton>(R.id.btn_image_input)?.let { btn ->
+                btn.setImageResource(R.drawable.ic_miuix_image)
+                btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+            }
             bottomBar.findViewById<EditText>(R.id.et_chat_input)?.let { et ->
                 if (et.hint.isNullOrEmpty()) {
                     et.hint = "输入账单描述、语音或发截图..."
@@ -1389,9 +1674,21 @@ object MiuixViewStyler {
                 styleMiuixEditText(et, palette)
             }
             bottomBar.findViewById<ImageButton>(R.id.btn_send)?.let { send ->
-                send.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(palette.primary)
+                send.setImageResource(R.drawable.ic_miuix_send)
+                send.background = if (activeWallpaper != null) {
+                    MiuixWallpaperGlass.createTintedGlassDrawable(
+                        hostView = send,
+                        baseColor = palette.primary,
+                        tintAlpha = 216,
+                        borderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 170),
+                        radiusDp = 20f,
+                        drawBorder = true
+                    )
+                } else {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(palette.primary)
+                    }
                 }
                 send.imageTintList = ColorStateList.valueOf(palette.onPrimary)
             }
@@ -1418,8 +1715,10 @@ object MiuixViewStyler {
                     setColor(palette.cardSurface)
                 }
             }
-            voiceOverlay.findViewById<ImageView>(R.id.iv_recording_icon)?.imageTintList =
-                ColorStateList.valueOf(palette.primary)
+            voiceOverlay.findViewById<ImageView>(R.id.iv_recording_icon)?.let { iv ->
+                iv.setImageResource(R.drawable.ic_miuix_mic)
+                iv.imageTintList = ColorStateList.valueOf(palette.primary)
+            }
             voiceOverlay.findViewById<TextView>(R.id.tv_recording_hint)?.let { tv ->
                 tv.setTextColor(palette.onSurface)
                 tv.typeface = miuixTypeface(500)
@@ -1475,8 +1774,10 @@ object MiuixViewStyler {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             tv.typeface = miuixTypeface(400)
         }
-        itemView.findViewById<ImageButton>(R.id.btn_refresh)?.imageTintList =
-            ColorStateList.valueOf(palette.onSurfaceVariantSummary)
+        itemView.findViewById<ImageButton>(R.id.btn_refresh)?.let { btn ->
+            btn.setImageResource(R.drawable.ic_miuix_refresh)
+            btn.imageTintList = ColorStateList.valueOf(palette.onSurfaceVariantSummary)
+        }
     }
 
     @JvmStatic
@@ -1492,9 +1793,12 @@ object MiuixViewStyler {
         } else if (view is EditText) {
             styleMiuixEditText(view, palette)
         } else if (view is TextView && view !is Button && view !is CompoundButton) {
+            remapViewColors(view, palette)
             styleMiuixTypography(view)
         } else if (view is ViewGroup && view !is RadioGroup && view !is Spinner) {
             normalizeGradientCardBackground(view, palette, cardRadiusPx)
+        } else {
+            remapViewColors(view, palette)
         }
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
@@ -1606,12 +1910,14 @@ object MiuixViewStyler {
             ""
         }
 
-        val isDestructive = text.contains("撤回") || text.contains("清空") ||
-            text.contains("清除") || text.contains("注销") ||
-            idName.contains("clear") || idName.contains("revoke")
-        val isDeleteButton = text.contains("删除") || idName.contains("delete")
+        // All secondary/destructive/cancel/close/revoke/delete buttons uniformly use Miuix "取消" neutral secondary style
+        val isSecondaryForced = text.contains("取消") || text.contains("关闭") ||
+            text.contains("撤回") || text.contains("删除") || text.contains("清空") ||
+            text.contains("清除") || text.contains("重置") || text.contains("注销") ||
+            idName.contains("cancel") || idName.contains("close") ||
+            idName.contains("revoke") || idName.contains("delete") || idName.contains("clear")
 
-        val isPrimary = !isDestructive && !isDeleteButton && (
+        val isPrimary = !isSecondaryForced && (
             text.contains("确定") || text.contains("确认") || text.contains("保存") ||
                 text.contains("添加") || text.contains("新增") || text.contains("提交") ||
                 text.contains("记一笔") || text.contains("完成") || text.contains("上传") ||
@@ -1624,22 +1930,14 @@ object MiuixViewStyler {
         val bgColor: Int
         val fgColor: Int
         val rippleColor: Int
-        when {
-            isDestructive -> {
-                bgColor = palette.errorContainer
-                fgColor = palette.onErrorContainer
-                rippleColor = ColorUtils.setAlphaComponent(palette.error, 51)
-            }
-            isPrimary -> {
-                bgColor = palette.primary
-                fgColor = palette.onPrimary
-                rippleColor = ColorUtils.setAlphaComponent(palette.onPrimary, 51)
-            }
-            else -> {
-                bgColor = palette.secondaryContainer
-                fgColor = palette.onSecondaryContainer
-                rippleColor = ColorUtils.setAlphaComponent(palette.onSurface, if (palette.isDark) 38 else 24)
-            }
+        if (isPrimary) {
+            bgColor = palette.primary
+            fgColor = palette.onPrimary
+            rippleColor = ColorUtils.setAlphaComponent(palette.onPrimary, 51)
+        } else {
+            bgColor = palette.secondaryContainer
+            fgColor = palette.onSecondaryContainer
+            rippleColor = ColorUtils.setAlphaComponent(palette.onSurface, if (palette.isDark) 38 else 24)
         }
 
         val radiusPx = dpToPx(button.context, 16f)
@@ -1651,17 +1949,44 @@ object MiuixViewStyler {
 
         if (button is MaterialButton) {
             button.cornerRadius = radiusPx.toInt()
-            button.strokeWidth = 0
-            button.backgroundTintList = ColorStateList.valueOf(bgColor)
+            if (palette.isCustomBgActive) {
+                val glassAlpha = if (isPrimary) 216 else if (palette.isDark) 136 else 156
+                button.backgroundTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(bgColor, glassAlpha))
+                button.strokeWidth = dpToPx(button.context, 1f).toInt().coerceAtLeast(1)
+                button.strokeColor = ColorStateList.valueOf(
+                    if (isPrimary) ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 170)
+                    else palette.glassBorderColor
+                )
+            } else {
+                button.strokeWidth = 0
+                button.backgroundTintList = ColorStateList.valueOf(bgColor)
+            }
             button.rippleColor = ColorStateList.valueOf(rippleColor)
             if (button.icon != null) {
                 button.iconTint = ColorStateList.valueOf(fgColor)
             }
         } else {
-            val bgDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radiusPx
-                setColor(bgColor)
+            val bgDrawable: Drawable = if (palette.isCustomBgActive) {
+                val glassAlpha = if (isPrimary) 216 else if (palette.isDark) 128 else 150
+                val borderCol = if (isPrimary) {
+                    ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 170)
+                } else {
+                    palette.glassBorderColor
+                }
+                MiuixWallpaperGlass.createTintedGlassDrawable(
+                    hostView = button,
+                    baseColor = bgColor,
+                    tintAlpha = glassAlpha,
+                    borderColor = borderCol,
+                    radiusDp = 16f,
+                    drawBorder = true
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(bgColor)
+                }
             }
             val maskDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -1688,16 +2013,32 @@ object MiuixViewStyler {
         val padR = if (editText.paddingRight > 0) editText.paddingRight else defaultPadH
         val padB = if (editText.paddingBottom > 0) editText.paddingBottom else defaultPadV
 
+        val inputFill = if (palette.isCustomBgActive) {
+            ColorUtils.setAlphaComponent(palette.secondaryContainer, if (palette.isDark) 132 else 156)
+        } else {
+            palette.secondaryContainer
+        }
         val focusedBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
-            setColor(palette.secondaryContainer)
+            setColor(inputFill)
             setStroke(strokePx, palette.primary)
         }
-        val normalBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(palette.secondaryContainer)
+        val normalBg: Drawable = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.createTintedGlassDrawable(
+                hostView = editText,
+                baseColor = palette.secondaryContainer,
+                tintAlpha = if (palette.isDark) 120 else 144,
+                borderColor = palette.glassBorderColor,
+                radiusDp = 16f,
+                drawBorder = true
+            )
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(inputFill)
+            }
         }
         val selector = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focusedBg)

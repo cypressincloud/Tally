@@ -1,0 +1,597 @@
+package com.example.budgetapp.miuix
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModelProvider
+import com.example.budgetapp.database.AssetAccount
+import com.example.budgetapp.database.Transaction
+import com.example.budgetapp.util.ThemeConfig
+import com.example.budgetapp.viewmodel.FinanceViewModel
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.extra.WindowDialog
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Full-screen Miuix page opened when double-tapping a date cell in RecordFragment.
+ */
+class MiuixDateDetailActivity : ComponentActivity() {
+
+    private lateinit var viewModel: FinanceViewModel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeConfig.applyNightMode(this)
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        MiuixViewStyler.applySystemBars(this)
+
+        viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val epochDay = intent.getLongExtra(EXTRA_EPOCH_DAY, LocalDate.now().toEpochDay())
+        val targetDate = LocalDate.ofEpochDay(epochDay)
+
+        setContent {
+            MiuixDateDetailScreen(
+                date = targetDate,
+                viewModel = viewModel,
+                onBack = { finish() }
+            )
+        }
+    }
+
+    companion object {
+        const val EXTRA_EPOCH_DAY = "extra_epoch_day"
+
+        @JvmStatic
+        fun start(context: Context, date: LocalDate) {
+            val intent = Intent(context, MiuixDateDetailActivity::class.java).apply {
+                putExtra(EXTRA_EPOCH_DAY, date.toEpochDay())
+            }
+            context.startActivity(intent)
+        }
+    }
+}
+
+@Composable
+private fun MiuixDateDetailScreen(
+    date: LocalDate,
+    viewModel: FinanceViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
+    val allAssets by viewModel.allAssets.observeAsState(emptyList())
+
+    val assetMap = remember(allAssets) {
+        allAssets.associateBy { it.id }
+    }
+
+    val dayTransactions = remember(allTransactions, date) {
+        allTransactions.filter { tx ->
+            val txDate = Instant.ofEpochMilli(tx.date)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+            txDate == date
+        }.sortedByDescending { it.date }
+    }
+
+    val (dayIncome, dayExpense) = remember(dayTransactions) {
+        var inc = 0.0
+        var exp = 0.0
+        for (tx in dayTransactions) {
+            val isTransfer = tx.type == 2 || "资产互转" == tx.category
+            if (isTransfer) continue
+            if (tx.type == 1) inc += tx.amount
+            else if (tx.type == 0) exp += tx.amount
+        }
+        inc to exp
+    }
+    val dayBalance = dayIncome - dayExpense
+
+    val titleText = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("M月d日", Locale.CHINA))
+    }
+    val fullDateText = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("yyyy年MM月dd日 EEEE", Locale.CHINA))
+    }
+
+    var showOvertimeDialog by remember { mutableStateOf(false) }
+    var deletingTransfer by remember { mutableStateOf<Transaction?>(null) }
+
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    val incomeColor = Color(if (isDark) 0xFFFF6B6B else 0xFFE53935)
+    val expenseColor = Color(if (isDark) 0xFF52D18A else 0xFF2E9E5B)
+
+    MiuixAdaptiveScaffold(
+        title = titleText,
+        onBack = onBack,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 10.dp)
+            ) {
+                MiuixTopBarCircleButton(
+                    imageVector = miuixOvertimeIcon,
+                    contentDescription = "记加班",
+                    onClick = {
+                        com.example.budgetapp.util.HapticUtils.tap(hostView)
+                        showOvertimeDialog = true
+                    }
+                )
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Add,
+                    contentDescription = "记一笔",
+                    onClick = {
+                        com.example.budgetapp.util.HapticUtils.tap(hostView)
+                        MiuixRecordEditorActivity.startForNew(context, date)
+                    }
+                )
+            }
+        }
+    ) { paddingValues, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = paddingValues.calculateTopPadding() + 10.dp,
+                bottom = paddingValues.calculateBottomPadding() + 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1. Daily Summary Card
+            item {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = fullDateText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${dayTransactions.size} 笔账单",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            SummaryStatColumn(
+                                label = "支出",
+                                value = String.format(Locale.CHINA, "-%.2f", dayExpense),
+                                valueColor = expenseColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStatColumn(
+                                label = "收入",
+                                value = String.format(Locale.CHINA, "+%.2f", dayIncome),
+                                valueColor = incomeColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStatColumn(
+                                label = "结余",
+                                value = String.format(
+                                    Locale.CHINA,
+                                    "%s%.2f",
+                                    if (dayBalance >= 0) "+" else "",
+                                    dayBalance
+                                ),
+                                valueColor = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Transaction List
+            item {
+                SmallTitle(text = "当日账单明细")
+                if (dayTransactions.isEmpty()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp, horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "当日暂无账单记录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "点击 + 按钮添加记录",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                } else {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        dayTransactions.forEachIndexed { index, tx ->
+                            MiuixTransactionListRow(
+                                tx = tx,
+                                asset = assetMap[tx.assetId],
+                                incomeColor = incomeColor,
+                                expenseColor = expenseColor,
+                                onClick = {
+                                    if ("PREVIEW_BILL" == tx.remark) {
+                                        Toast.makeText(context, "待扣费账单：到达日期后将自动执行", Toast.LENGTH_SHORT).show()
+                                        return@MiuixTransactionListRow
+                                    }
+                                    val isTransfer = tx.type == 2 || "资产互转" == tx.category
+                                    if (isTransfer) {
+                                        deletingTransfer = tx
+                                    } else {
+                                        MiuixRecordEditorActivity.startForEdit(context, tx.id)
+                                    }
+                                }
+                            )
+                            if (index < dayTransactions.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Overtime Entry Dialog
+    if (showOvertimeDialog) {
+        val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+        val defaultRate = remember {
+            val isWeekday = date.dayOfWeek.value <= 5
+            val key = if (isWeekday) "overtime_weekday_rate" else "overtime_weekend_rate"
+            prefs.getFloat(key, 0f)
+        }
+        var rateText by remember { mutableStateOf(if (defaultRate > 0f) defaultRate.toString() else "") }
+        var hoursText by remember { mutableStateOf("") }
+        val previewPay = remember(rateText, hoursText) {
+            val r = rateText.toDoubleOrNull() ?: 0.0
+            val h = hoursText.toDoubleOrNull() ?: 0.0
+            r * h
+        }
+
+        WindowDialog(
+            show = true,
+            title = "记录加班",
+            summary = String.format(Locale.CHINA, "预计加班收入：+%.2f", previewPay),
+            onDismissRequest = { showOvertimeDialog = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextField(
+                    value = rateText,
+                    onValueChange = { rateText = it },
+                    label = "时薪（元/小时）",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+                TextField(
+                    value = hoursText,
+                    onValueChange = { hoursText = it },
+                    label = "加班时长（小时）",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showOvertimeDialog = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "保存",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            val r = rateText.toDoubleOrNull()
+                            val h = hoursText.toDoubleOrNull()
+                            if (r == null || h == null || r <= 0 || h <= 0) {
+                                Toast.makeText(context, "请输入有效的时薪和时长", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+                            val cal = Calendar.getInstance().apply {
+                                set(date.year, date.monthValue - 1, date.dayOfMonth)
+                            }
+                            val tx = Transaction(
+                                cal.timeInMillis,
+                                1,
+                                "加班",
+                                r * h,
+                                String.format(Locale.CHINA, "时长: %.1f 小时 (时薪 %.2f)", h, r),
+                                ""
+                            )
+                            tx.currencySymbol = prefs.getString("default_currency_symbol", "¥") ?: "¥"
+                            viewModel.addTransaction(tx)
+                            showOvertimeDialog = false
+                            Toast.makeText(context, "已记录加班", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
+    // Delete Transfer Confirmation Dialog
+    val targetTransfer = deletingTransfer
+    if (targetTransfer != null) {
+        WindowDialog(
+            show = true,
+            title = "删除资产转移记录",
+            summary = "确定要删除这条资产转移记录吗？",
+            onDismissRequest = { deletingTransfer = null }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { deletingTransfer = null },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "删除",
+                    onClick = {
+                        viewModel.deleteTransaction(targetTransfer)
+                        deletingTransfer = null
+                        Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatColumn(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MiuixTransactionListRow(
+    tx: Transaction,
+    asset: AssetAccount?,
+    incomeColor: Color,
+    expenseColor: Color,
+    onClick: () -> Unit
+) {
+    val timeText = remember(tx.date) {
+        SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(tx.date))
+    }
+    val symbol = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
+    val isTransfer = tx.type == 2 || "资产互转" == tx.category
+    val amountColor = when {
+        isTransfer -> MiuixTheme.colorScheme.primary
+        tx.type == 1 || tx.type == 3 -> incomeColor
+        else -> expenseColor
+    }
+    val amountPrefix = when {
+        isTransfer -> ""
+        tx.type == 1 || tx.type == 3 -> "+"
+        else -> "-"
+    }
+    val subtitleParts = buildList {
+        add(timeText)
+        if (!tx.targetObject.isNullOrBlank()) add(tx.targetObject)
+        if (!tx.remark.isNullOrBlank() && "PREVIEW_BILL" != tx.remark) add(tx.remark)
+        else if (!tx.note.isNullOrBlank() && !tx.note.matches(Regex("\\d{2}-\\d{2} \\d{2}:\\d{2}"))) add(tx.note)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = tx.category ?: "未分类",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!tx.subCategory.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = tx.subCategory,
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MiuixTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (subtitleParts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitleParts.joinToString(" · "),
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, symbol, tx.amount),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = amountColor
+            )
+            if (asset != null) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = asset.name,
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        }
+    }
+}
+
+private val miuixOvertimeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "MiuixOvertime",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        val stroke = SolidColor(Color.Black)
+        // Clock outer arc leaving clean space at bottom-right for the '+' badge
+        path(
+            stroke = stroke,
+            strokeLineWidth = 1.85f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(12.2f, 19.6f)
+            arcTo(
+                horizontalEllipseRadius = 7.8f,
+                verticalEllipseRadius = 7.8f,
+                theta = 0f,
+                isMoreThanHalf = true,
+                isPositiveArc = true,
+                x1 = 19.6f,
+                y1 = 12.2f
+            )
+        }
+        // Clock hands
+        path(
+            stroke = stroke,
+            strokeLineWidth = 1.85f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(11.8f, 7.6f)
+            lineTo(11.8f, 12.0f)
+            lineTo(14.9f, 13.6f)
+        }
+        // Bottom-right '+' badge (overtime / extra hours)
+        path(
+            stroke = stroke,
+            strokeLineWidth = 1.85f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(17.8f, 15.2f)
+            lineTo(17.8f, 20.4f)
+            moveTo(15.2f, 17.8f)
+            lineTo(20.4f, 17.8f)
+        }
+    }.build()
+}

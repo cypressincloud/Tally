@@ -73,8 +73,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -149,7 +147,7 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
         ) {
                 item {
                     SmallTitle(text = "功能开关")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "启用 AI 记账",
                             summary = "通过文本、图片或语音智能解析账单",
@@ -179,7 +177,7 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
 
                 item {
                     SmallTitle(text = "默认连接信息")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -207,7 +205,7 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
 
                 item {
                     SmallTitle(text = "模型配置（可单独设置 API 地址与 Key）")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -339,7 +337,7 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
 
                 item {
                     SmallTitle(text = "进阶配置")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "模型预设管理",
                             onClick = { context.startActivity(Intent(context, AiModelManagerActivity::class.java)) }
@@ -498,7 +496,7 @@ private fun MiuixAssistantManagerScreen(
         ) {
                 item {
                     SmallTitle(text = "核心模块")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "无障碍自动记账",
                             summary = "监听微信/支付宝等支付页面自动弹出记账",
@@ -531,7 +529,7 @@ private fun MiuixAssistantManagerScreen(
 
                 item {
                     SmallTitle(text = "智能增强与保活")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "本地向量智能分类",
                             summary = "离线语义模型自动预测账单分类",
@@ -569,7 +567,7 @@ private fun MiuixAssistantManagerScreen(
 
                 item {
                     SmallTitle(text = "关键字与系统权限")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "收支关键字管理",
                             onClick = { context.startActivity(Intent(context, KeywordSettingActivity::class.java)) }
@@ -653,7 +651,7 @@ private fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
         ) {
                 item {
                     SmallTitle(text = "订阅与续费项目 (${itemsList.size})")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         if (itemsList.isEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -892,7 +890,7 @@ private fun MiuixRecurringTransactionScreen(
                 }
                 if (rules.isEmpty()) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -923,7 +921,7 @@ private fun MiuixRecurringTransactionScreen(
                             if (!accName.isNullOrBlank()) append(" · $accName")
                             if (!rule.note.isNullOrBlank()) append(" · ${rule.note}")
                         }
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 SuperSwitch(
                                     title = "${rule.category ?: "未分类"}  $sign$sym${String.format(Locale.US, "%.2f", rule.amount)}",
@@ -1017,7 +1015,7 @@ private fun MiuixRecurringTransactionScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             if (cats.isNotEmpty()) {
                                 SuperDropdown(
                                     title = "分类",

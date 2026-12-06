@@ -165,7 +165,7 @@ public class AiChatActivity extends AppCompatActivity {
                 switch (event.getAction()) {
                     case android.view.MotionEvent.ACTION_DOWN:
                         v.getParent().requestDisallowInterceptTouchEvent(true);
-                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                        com.example.budgetapp.util.HapticUtils.tap(v);
                         startY = event.getY();
                         // 显示遮罩层
                         voiceRecordingOverlay.setVisibility(View.VISIBLE);

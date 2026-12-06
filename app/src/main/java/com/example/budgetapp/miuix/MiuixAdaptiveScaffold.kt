@@ -1,11 +1,15 @@
 package com.example.budgetapp.miuix
 
+import android.graphics.RenderNode
+import android.os.Build
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,45 +22,349 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.ColorUtils
 import com.example.budgetapp.util.ThemeConfig
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.composed
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.basic.TextButtonColors
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixBaseTextButton
+import top.yukonga.miuix.kmp.basic.TextField as MiuixBaseTextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val LocalMiuixTopBarBlurProgress = compositionLocalOf { 0f }
 private val LocalMiuixTopBarIsDark = compositionLocalOf { false }
 
 /**
+ * Reusable real-time 120fps GPU frosted glass Modifier for any Compose component
+ * (cards, circular top-bar buttons, text fields, buttons, segmented bars).
+ * No-op when Miuix custom-wallpaper mode is inactive.
+ */
+fun Modifier.miuixLiveGlass(
+    cornerRadius: Dp = 16.dp,
+    isCircle: Boolean = false,
+    tintBaseColor: Color? = null,
+    tintAlpha: Int? = null,
+    borderColor: Color? = null,
+    blurRadiusDp: Float = 24f,
+    enabled: Boolean = true
+): Modifier = composed {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!enabled || !isCustomBg) return@composed this
+
+    val hostView = LocalView.current
+    val density = LocalDensity.current
+    val palette = remember(context) { MiuixViewStyler.resolvePalette(context) }
+    val fixedRadiusPx = with(density) { cornerRadius.toPx() }
+    val resolvedBase = tintBaseColor?.toArgb() ?: palette.cardSurface
+    val resolvedAlpha = (tintAlpha ?: if (palette.isDark) 136 else 156).coerceIn(0, 255)
+    val resolvedTint = ColorUtils.setAlphaComponent(resolvedBase, resolvedAlpha)
+    val resolvedBorder = borderColor?.toArgb() ?: palette.glassBorderColor
+    val renderNode = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            RenderNode("miuix_live_glass_mod")
+        } else null
+    }
+    var screenX by remember { mutableFloatStateOf(0f) }
+    var screenY by remember { mutableFloatStateOf(0f) }
+
+    this
+        .onGloballyPositioned { coords ->
+            val pos = coords.positionOnScreen()
+            screenX = pos.x
+            screenY = pos.y
+        }
+        .drawBehind {
+            val rPx = if (isCircle) size.minDimension * 0.5f else fixedRadiusPx
+            MiuixWallpaperGlass.drawLiveGlassOnCanvas(
+                canvas = drawContext.canvas.nativeCanvas,
+                hostView = hostView,
+                renderNode = renderNode,
+                widthPx = size.width,
+                heightPx = size.height,
+                screenX = screenX,
+                screenY = screenY,
+                radiusPx = rPx,
+                tintColor = resolvedTint,
+                borderColor = resolvedBorder,
+                blurRadiusDp = blurRadiusDp
+            )
+        }
+}
+
+/**
+ * Drop-in package-level TextButton for all Miuix Compose pages:
+ * Automatically renders real-time 120fps GPU Gaussian frosted glass in custom-wallpaper mode,
+ * and delegates directly to standard Miuix TextButton in normal mode.
+ */
+@Composable
+fun TextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: TextButtonColors = ButtonDefaults.textButtonColors(),
+    cornerRadius: Dp = ButtonDefaults.CornerRadius,
+    minWidth: Dp = ButtonDefaults.MinWidth,
+    minHeight: Dp = ButtonDefaults.MinHeight,
+    insideMargin: PaddingValues = ButtonDefaults.InsideMargin
+) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg) {
+        MiuixBaseTextButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            colors = colors,
+            cornerRadius = cornerRadius,
+            minWidth = minWidth,
+            minHeight = minHeight,
+            insideMargin = insideMargin
+        )
+        return
+    }
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    val isPrimary = colors.color == MiuixTheme.colorScheme.primary
+    val baseColor = if (isPrimary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.secondaryContainer
+    val alphaInt = if (isPrimary) 204 else if (isDark) 128 else 152
+    val borderCol = if (isPrimary) {
+        Color.White.copy(alpha = if (isDark) 0.28f else 0.65f)
+    } else null
+    MiuixBaseTextButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier
+            .miuixLiveGlass(
+                cornerRadius = cornerRadius,
+                tintBaseColor = baseColor,
+                tintAlpha = alphaInt,
+                borderColor = borderCol,
+                blurRadiusDp = 22f
+            )
+            .clip(RoundedCornerShape(cornerRadius)),
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(
+            color = Color.Transparent,
+            disabledColor = Color.Transparent,
+            textColor = colors.textColor,
+            disabledTextColor = colors.disabledTextColor
+        ),
+        cornerRadius = cornerRadius,
+        minWidth = minWidth,
+        minHeight = minHeight,
+        insideMargin = insideMargin
+    )
+}
+
+/**
+ * Drop-in package-level TextField for all Miuix Compose pages:
+ * Automatically renders real-time 120fps GPU Gaussian frosted glass in custom-wallpaper mode,
+ * and delegates directly to standard Miuix TextField in normal mode.
+ */
+@Composable
+fun TextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    label: String = "",
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    cornerRadius: Dp = 16.dp
+) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg) {
+        MiuixBaseTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            label = label,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            cornerRadius = cornerRadius
+        )
+        return
+    }
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    MiuixBaseTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.miuixLiveGlass(
+            cornerRadius = cornerRadius,
+            tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
+            tintAlpha = if (isDark) 118 else 142,
+            blurRadiusDp = 20f
+        ),
+        enabled = enabled,
+        readOnly = readOnly,
+        label = label,
+        backgroundColor = Color.Transparent,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minLines = minLines,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        cornerRadius = cornerRadius
+    )
+}
+
+/**
+ * Miuix TextButton with real-time GPU frosted glass backing in custom-wallpaper mode.
+ */
+@Composable
+fun MiuixGlassTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false
+) {
+    TextButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        colors = if (primary) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors()
+    )
+}
+
+/**
+ * Miuix TextField with real-time GPU frosted glass backing in custom-wallpaper mode.
+ */
+@Composable
+fun MiuixGlassTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        label = label,
+        singleLine = singleLine,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions
+    )
+}
+
+/**
+ * Reusable Miuix card for secondary/tertiary pages:
+ * - In Miuix custom-wallpaper mode: draws real-time 120fps GPU Gaussian frosted glass
+ *   aligned pixel-for-pixel with the live wallpaper behind the Activity.
+ * - In standard Miuix mode: renders a native Miuix [Card].
+ */
+@Composable
+fun MiuixSubPageCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 16.dp,
+    insideMargin: PaddingValues = PaddingValues(0.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg) {
+        Card(
+            modifier = modifier,
+            cornerRadius = cornerRadius,
+            insideMargin = insideMargin,
+            content = content
+        )
+        return
+    }
+
+    Column(
+        modifier = modifier
+            .miuixLiveGlass(cornerRadius = cornerRadius, blurRadiusDp = 24f)
+            .clip(RoundedCornerShape(cornerRadius))
+            .padding(insideMargin),
+        content = content
+    )
+}
+
+/**
  * HyperOS / Miuix top bar icon button (back arrow, '+' action, etc.):
- * - Transparent at rest when the top bar is unblurred.
- * - Morphs smoothly into a circular solid pill with subtle border & shadow as the top bar blurs on scroll.
+ * - In custom-wallpaper mode: real-time 120fps GPU frosted glass circular pill.
+ * - In standard mode: transparent at rest, morphs smoothly into a circular solid pill on scroll.
  */
 @Composable
 fun MiuixTopBarCircleButton(
@@ -65,8 +373,39 @@ fun MiuixTopBarCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val progress = LocalMiuixTopBarBlurProgress.current
-    val isDark = LocalMiuixTopBarIsDark.current
+    val isDark = LocalMiuixTopBarIsDark.current || ThemeConfig.isMiuixEffectiveDark(context)
+
+    if (isCustomBg) {
+        val alphaInt = ((if (isDark) 128 else 156) + (28 * progress).toInt()).coerceIn(0, 255)
+        Box(
+            modifier = modifier
+                .size(42.dp)
+                .miuixLiveGlass(
+                    isCircle = true,
+                    tintAlpha = alphaInt,
+                    blurRadiusDp = 22f
+                )
+                .clip(CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Icon(
+                    imageVector = imageVector,
+                    contentDescription = contentDescription,
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+        return
+    }
+
     val pillBgColor = MiuixTheme.colorScheme.surfaceContainer.copy(
         alpha = (if (isDark) 0.94f else 0.96f) * progress
     )
@@ -76,7 +415,7 @@ fun MiuixTopBarCircleButton(
 
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(42.dp)
             .shadow(
                 elevation = (4f * progress).dp,
                 shape = CircleShape,
@@ -90,21 +429,22 @@ fun MiuixTopBarCircleButton(
     ) {
         IconButton(
             onClick = onClick,
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(42.dp)
         ) {
             Icon(
                 imageVector = imageVector,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(20.dp)
+                tint = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp)
             )
         }
     }
 }
 
 /**
- * Unified Miuix Scaffold for all Compose Settings & sub-pages:
- * - Uses the exact same real GPU Gaussian + AGSL feather progressive blur ([MiuixTopBarBlurView])
- *   as Details/Stats, starting at y = 0 for full status-bar immersion.
+ * Unified Miuix Scaffold for all Compose Settings & secondary/tertiary sub-pages:
+ * - Automatically adapts to Miuix custom-wallpaper mode (live wallpaper backdrop + translucent
+ *   frosted glass cards + wallpaper-aware GPU top bar progressive blur).
  * - Dynamically measures SmallTopAppBar height so content never overlaps the header.
  * - Morphs the back button into a HyperOS circular solid pill when the title bar blurs on scroll.
  */
@@ -122,157 +462,329 @@ fun MiuixAdaptiveScaffold(
     val context = LocalContext.current
     val resolvedTopBarStyle = topBarStyleOverride ?: ThemeConfig.getMiuixTopBarStyle(context)
     val useGradientBlur = resolvedTopBarStyle == ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR
-    val density = LocalDensity.current
-    val fadeRangePx = with(density) { 28.dp.toPx() }
-    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val isCustomBg = remember(context, colorMode) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
+    val coroutineScope = rememberCoroutineScope()
+    var elasticOverScrollY by remember { mutableFloatStateOf(0f) }
+    var elasticJob by remember { mutableStateOf<Job?>(null) }
 
-    val measuredTopBarHeightState = remember {
-        mutableIntStateOf(with(density) { (statusBarTopDp + 56.dp).roundToPx() })
-    }
-    val measuredTopBarHeightPx = measuredTopBarHeightState.intValue
-    val blurHeightPx = measuredTopBarHeightPx + with(density) { 24.dp.roundToPx() }
-
-    val scrollProgress by remember(listState, fadeRangePx) {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) {
-                1f
-            } else {
-                (listState.firstVisibleItemScrollOffset / fadeRangePx).coerceIn(0f, 1f)
+    val settleCollapse: suspend (Float) -> Unit = { target ->
+        val start = scrollBehavior.state.heightOffset
+        if (kotlin.math.abs(start - target) > 0.5f) {
+            animate(
+                initialValue = start,
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f)
+            ) { value, _ ->
+                scrollBehavior.state.heightOffset = value
             }
         }
     }
 
-    BudgetMiuixTheme(miuixColorMode = colorMode) {
-        val bgColor = MiuixTheme.colorScheme.background
-        val bgArgb = bgColor.toArgb()
-        val isDark = isMiuixDarkTheme(colorMode ?: ThemeConfig.getMiuixColorMode(context))
+    val releaseElastic: () -> Unit = {
+        if (kotlin.math.abs(elasticOverScrollY) > 0.5f) {
+            elasticJob?.cancel()
+            elasticJob = coroutineScope.launch {
+                animate(
+                    initialValue = elasticOverScrollY,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f)
+                ) { value, _ ->
+                    elasticOverScrollY = value
+                }
+            }
+        }
+    }
 
-        if (!useGradientBlur) {
-            Scaffold(
-                topBar = {
-                    CompositionLocalProvider(
-                        LocalMiuixTopBarBlurProgress provides 0f,
-                        LocalMiuixTopBarIsDark provides isDark
-                    ) {
-                        SmallTopAppBar(
-                            title = title,
-                            navigationIcon = {
-                                MiuixTopBarCircleButton(
-                                    imageVector = MiuixIcons.Regular.ChevronBackward,
-                                    contentDescription = "返回",
-                                    onClick = onBack,
-                                    modifier = Modifier.padding(start = 14.dp)
-                                )
+    val titleCollapseConnection = remember(scrollBehavior, listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                val limit = scrollBehavior.state.heightOffsetLimit
+                if (limit >= 0f || dy == 0f) return Offset.Zero
+                val current = scrollBehavior.state.heightOffset
+                // Swiping UP: collapse large title first regardless of content height
+                if (dy < 0f && current > limit) {
+                    val newOffset = (current + dy).coerceIn(limit, 0f)
+                    val consumedY = newOffset - current
+                    scrollBehavior.state.heightOffset = newOffset
+                    return Offset(0f, consumedY)
+                }
+                // Swiping DOWN at top of list: expand large title
+                if (dy > 0f && current < 0f &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    val newOffset = (current + dy).coerceIn(limit, 0f)
+                    val consumedY = newOffset - current
+                    scrollBehavior.state.heightOffset = newOffset
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val dy = available.y
+                val limit = scrollBehavior.state.heightOffsetLimit
+                if (limit >= 0f || dy <= 0f) return Offset.Zero
+                val current = scrollBehavior.state.heightOffset
+                // Leftover downward scroll after LazyColumn hits top: seamlessly expand large title in one swipe
+                if (current < 0f) {
+                    val newOffset = (current + dy).coerceIn(limit, 0f)
+                    val consumedY = newOffset - current
+                    scrollBehavior.state.heightOffset = newOffset
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val limit = scrollBehavior.state.heightOffsetLimit
+                if (limit >= 0f) return Velocity.Zero
+                val current = scrollBehavior.state.heightOffset
+                if (available.y > 80f && current < 0f) {
+                    settleCollapse(0f)
+                } else if (current < 0f && current > limit) {
+                    val target = if (scrollBehavior.state.collapsedFraction >= 0.35f) limit else 0f
+                    settleCollapse(target)
+                }
+                return Velocity.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val limit = scrollBehavior.state.heightOffsetLimit
+                if (limit >= 0f) return Velocity.Zero
+                val current = scrollBehavior.state.heightOffset
+                val vy = available.y
+                if (vy < -100f && current > limit) {
+                    settleCollapse(limit)
+                    return Velocity.Zero
+                }
+                if (vy > 100f && current < 0f &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    settleCollapse(0f)
+                    return Velocity.Zero
+                }
+                if (current < 0f && current > limit) {
+                    val target = if (scrollBehavior.state.collapsedFraction >= 0.35f) limit else 0f
+                    settleCollapse(target)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val scrollProgress by remember(scrollBehavior) {
+        derivedStateOf {
+            scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f)
+        }
+    }
+
+    BudgetMiuixTheme(miuixColorMode = colorMode) {
+        val baseScheme = MiuixTheme.colorScheme
+        val bgColor = baseScheme.background
+        val isDark = isMiuixDarkTheme(colorMode ?: ThemeConfig.getMiuixColorMode(context))
+        val effectiveScheme = if (isCustomBg) {
+            baseScheme.copy(
+                primary = baseScheme.primary.copy(alpha = 0.88f),
+                surfaceContainer = baseScheme.surfaceContainer.copy(alpha = if (isDark) 0.68f else 0.74f),
+                surfaceContainerHigh = baseScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.56f else 0.64f),
+                secondaryContainer = baseScheme.secondaryContainer.copy(alpha = if (isDark) 0.52f else 0.60f),
+                surfaceVariant = baseScheme.surfaceVariant.copy(alpha = if (isDark) 0.56f else 0.64f)
+            )
+        } else {
+            baseScheme
+        }
+
+        MiuixTheme(colors = effectiveScheme) {
+            val hazeState = remember { HazeState() }
+            val hazeStyle = remember(bgColor, isCustomBg, isDark, scrollProgress) {
+                val tintAlpha = if (isCustomBg) {
+                    (if (isDark) 0.30f else 0.36f) * scrollProgress
+                } else {
+                    0.67f * scrollProgress
+                }
+                HazeStyle(
+                    backgroundColor = bgColor,
+                    tint = HazeTint(bgColor.copy(alpha = tintAlpha))
+                )
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Full-screen background + scrollable content wrapped as Haze source
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(state = hazeState)
+                ) {
+                    if (isCustomBg) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                FrameLayout(ctx).apply {
+                                    tag = "miuix_wallpaper_host"
+                                    background = MiuixWallpaperGlass.loadActiveWallpaperDrawable(ctx)
+                                }
                             },
-                            actions = actions
+                            update = { host ->
+                                if (host.background == null) {
+                                    host.background = MiuixWallpaperGlass.loadActiveWallpaperDrawable(host.context)
+                                }
+                            }
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(bgColor)
                         )
                     }
-                },
-                floatingActionButton = floatingActionButton
-            ) { innerPadding ->
-                content(innerPadding, listState)
-            }
-        } else {
-            Scaffold(
-                floatingActionButton = floatingActionButton
-            ) { innerPadding ->
-                val blurViewHolder = remember { arrayOfNulls<MiuixTopBarBlurView>(1) }
 
-                LaunchedEffect(scrollProgress) {
-                    blurViewHolder[0]?.invalidate()
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        topBar = {
+                            // Invisible spacer TopAppBar to reserve exact Miuix TopAppBar height for innerPadding
+                            TopAppBar(
+                                title = "",
+                                color = Color.Transparent,
+                                scrollBehavior = scrollBehavior
+                            )
+                        },
+                        floatingActionButton = floatingActionButton
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .overScrollVertical()
+                                .nestedScroll(titleCollapseConnection)
+                                .pointerInput(scrollBehavior, listState) {
+                                    val velocityTracker = VelocityTracker()
+                                    var dragDelta = 0f
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            elasticJob?.cancel()
+                                            velocityTracker.resetTracking()
+                                            dragDelta = 0f
+                                        },
+                                        onDragCancel = {
+                                            releaseElastic()
+                                            dragDelta = 0f
+                                        },
+                                        onDragEnd = {
+                                            val vy = velocityTracker.calculateVelocity().y
+                                            val limit = scrollBehavior.state.heightOffsetLimit
+                                            if (limit < 0f) {
+                                                val target = when {
+                                                    vy < -180f || dragDelta < -22f -> limit
+                                                    (vy > 180f || dragDelta > 22f) &&
+                                                        listState.firstVisibleItemIndex == 0 &&
+                                                        listState.firstVisibleItemScrollOffset == 0 -> 0f
+                                                    scrollBehavior.state.collapsedFraction >= 0.35f -> limit
+                                                    else -> 0f
+                                                }
+                                                coroutineScope.launch { settleCollapse(target) }
+                                            }
+                                            releaseElastic()
+                                            dragDelta = 0f
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                            val limit = scrollBehavior.state.heightOffsetLimit
+                                            if (limit >= 0f) return@detectVerticalDragGestures
+                                            dragDelta += dragAmount
+                                            val current = scrollBehavior.state.heightOffset
+                                            var remaining = dragAmount
+                                            if (remaining < 0f && current > limit) {
+                                                val next = (current + remaining).coerceIn(limit, 0f)
+                                                remaining -= (next - current)
+                                                scrollBehavior.state.heightOffset = next
+                                            } else if (remaining > 0f && current < 0f &&
+                                                listState.firstVisibleItemIndex == 0 &&
+                                                listState.firstVisibleItemScrollOffset == 0
+                                            ) {
+                                                val next = (current + remaining).coerceIn(limit, 0f)
+                                                remaining -= (next - current)
+                                                scrollBehavior.state.heightOffset = next
+                                            }
+                                            // Soft HyperOS elastic cushion when pulling past title bounds on short pages
+                                            if (kotlin.math.abs(remaining) > 0.1f) {
+                                                val damping = 1f / (1f + kotlin.math.abs(elasticOverScrollY) / 180f)
+                                                elasticOverScrollY = (elasticOverScrollY + remaining * 0.34f * damping)
+                                                    .coerceIn(-110f, 110f)
+                                            }
+                                        }
+                                    )
+                                }
+                                .graphicsLayer {
+                                    translationY = elasticOverScrollY
+                                }
+                        ) {
+                            content(innerPadding, listState)
+                        }
+                    }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Sibling AndroidView host: child 0 = scrollable Compose content, child 1 = real MiuixTopBarBlurView at y=0
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            FrameLayout(ctx).apply {
-                                val contentCv = ComposeView(ctx).apply {
-                                    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-                                    layoutParams = FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    setContent {
-                                        val innerDensity = LocalDensity.current
-                                        val dynamicTopDp = with(innerDensity) { measuredTopBarHeightState.intValue.toDp() }
-                                        BudgetMiuixTheme(miuixColorMode = colorMode) {
-                                            content(
-                                                PaddingValues(
-                                                    top = dynamicTopDp,
-                                                    bottom = innerPadding.calculateBottomPadding()
-                                                ),
-                                                listState
-                                            )
-                                        }
-                                    }
-                                }
-                                addView(contentCv)
-
-                                val blurView = MiuixTopBarBlurView(ctx).apply {
-                                    layoutParams = FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        blurHeightPx,
-                                        Gravity.TOP
-                                    )
-                                    bind(
-                                        source = contentCv,
-                                        surfaceColor = bgArgb,
-                                        blurRadiusDp = 22f,
-                                        scrollProgressProvider = { scrollProgress }
-                                    )
-                                }
-                                blurViewHolder[0] = blurView
-                                addView(blurView)
-                            }
-                        },
-                        update = { host ->
-                            val contentCv = host.getChildAt(0) as? ComposeView
-                            val blurView = host.getChildAt(1) as? MiuixTopBarBlurView
-                            if (blurView != null && contentCv != null) {
-                                val lp = blurView.layoutParams as? FrameLayout.LayoutParams
-                                if (lp != null && lp.height != blurHeightPx) {
-                                    lp.height = blurHeightPx
-                                    blurView.layoutParams = lp
-                                }
-                                blurView.bind(
-                                    source = contentCv,
-                                    surfaceColor = bgArgb,
-                                    blurRadiusDp = 22f,
-                                    scrollProgressProvider = { scrollProgress }
+                // Official Miuix TopAppBar with Haze progressive vertical gradient blur
+                CompositionLocalProvider(
+                    LocalMiuixTopBarBlurProgress provides scrollProgress,
+                    LocalMiuixTopBarIsDark provides isDark
+                ) {
+                    val topBarModifier = if (useGradientBlur) {
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .hazeEffect(state = hazeState, style = hazeStyle) {
+                                blurEnabled = scrollProgress > 0.01f
+                                blurRadius = 25.dp
+                                noiseFactor = 0f
+                                alpha = scrollProgress
+                                progressive = HazeProgressive.verticalGradient(
+                                    startIntensity = 1f,
+                                    endIntensity = 0f
                                 )
                             }
-                        }
-                    )
-
-                    // Transparent SmallTopAppBar with HyperOS circular solid pill buttons when blurred
-                    CompositionLocalProvider(
-                        LocalMiuixTopBarBlurProgress provides scrollProgress,
-                        LocalMiuixTopBarIsDark provides isDark
-                    ) {
-                        SmallTopAppBar(
-                            title = title,
-                            color = Color.Transparent,
-                            navigationIcon = {
-                                MiuixTopBarCircleButton(
-                                    imageVector = MiuixIcons.Regular.ChevronBackward,
-                                    contentDescription = "返回",
-                                    onClick = onBack,
-                                    modifier = Modifier.padding(start = 14.dp)
+                    } else if (isCustomBg) {
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    backgroundColor = bgColor,
+                                    tint = HazeTint(bgColor.copy(alpha = if (isDark) 0.48f else 0.56f))
                                 )
-                            },
-                            actions = actions,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.TopCenter)
-                                .onSizeChanged { size ->
-                                    if (size.height > 0 && size.height != measuredTopBarHeightState.intValue) {
-                                        measuredTopBarHeightState.intValue = size.height
-                                    }
-                                }
-                        )
+                            ) {
+                                blurRadius = 24.dp
+                                noiseFactor = 0f
+                            }
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .background(bgColor)
                     }
+
+                    TopAppBar(
+                        title = title,
+                        color = Color.Transparent,
+                        scrollBehavior = scrollBehavior,
+                        modifier = topBarModifier,
+                        navigationIcon = {
+                            MiuixTopBarCircleButton(
+                                imageVector = MiuixIcons.Regular.ChevronBackward,
+                                contentDescription = "返回",
+                                onClick = onBack,
+                                modifier = Modifier.padding(start = 14.dp)
+                            )
+                        },
+                        actions = actions
+                    )
                 }
             }
         }

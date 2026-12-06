@@ -247,6 +247,25 @@
             android:exported="false"
             android:theme="@style/Theme.BudgetApp" />
 
+        <activity
+            android:name=".miuix.MiuixDateDetailActivity"
+            android:label="当日账单"
+            android:exported="false"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixRecordEditorActivity"
+            android:label="记一笔"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixCategoryListActivity"
+            android:label="分类明细"
+            android:exported="false"
+            android:theme="@style/Theme.BudgetApp" />
+
         <service
             android:name=".service.QuickAddTileService"
             android:icon="@drawable/ic_qs_record"

@@ -288,8 +288,12 @@ public abstract class AppDatabase extends RoomDatabase {
         if (INSTANCE == null) {
             synchronized (AppDatabase.class) {
                 if (INSTANCE == null) {
-                    INSTANCE = Room.databaseBuilder(context.getApplicationContext(),
-                                    AppDatabase.class, "budget_database")
+                    Context appContext = context.getApplicationContext();
+                    String dbName = com.example.budgetapp.util.DemoModeManager.isDemoMode(appContext)
+                            ? "budget_demo_database"
+                            : "budget_database";
+                    INSTANCE = Room.databaseBuilder(appContext,
+                                    AppDatabase.class, dbName)
                             // 【修改 3】把 MIGRATION_9_10 加到构建器中
                             .addMigrations(
                                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
@@ -308,5 +312,22 @@ public abstract class AppDatabase extends RoomDatabase {
             }
         }
         return INSTANCE;
+    }
+
+    /**
+     * 关闭并重置当前数据库单例，用于演示模式与真实数据之间安全切换
+     */
+    public static void resetInstance() {
+        synchronized (AppDatabase.class) {
+            if (INSTANCE != null) {
+                try {
+                    if (INSTANCE.isOpen()) {
+                        INSTANCE.close();
+                    }
+                } catch (Exception ignored) {
+                }
+                INSTANCE = null;
+            }
+        }
     }
 }

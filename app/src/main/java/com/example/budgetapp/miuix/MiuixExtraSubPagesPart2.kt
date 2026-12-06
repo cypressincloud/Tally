@@ -62,8 +62,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.extra.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -180,7 +178,7 @@ fun MiuixVectorLearningScreen(
         ) {
             item {
                 SmallTitle(text = "模型与向量库状态")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -202,7 +200,7 @@ fun MiuixVectorLearningScreen(
 
             item {
                 SmallTitle(text = "学习设置")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -238,7 +236,7 @@ fun MiuixVectorLearningScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "预测二级分类",
                         summary = "开启后同时预测账单的细分类别",
@@ -254,7 +252,7 @@ fun MiuixVectorLearningScreen(
             if (isRunning) {
                 item {
                     SmallTitle(text = "学习进度")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -299,7 +297,7 @@ fun MiuixVectorLearningScreen(
             if (resultTitle != null) {
                 item {
                     SmallTitle(text = "学习结果")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -332,7 +330,7 @@ fun MiuixVectorLearningScreen(
 
             item {
                 SmallTitle(text = "维护操作")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -374,7 +372,6 @@ fun MiuixVectorLearningScreen(
             TextButton(text = "取消", onClick = { showClearDialog = false }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "清空",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     showClearDialog = false
                     val app = context.applicationContext
@@ -564,7 +561,7 @@ fun MiuixBudgetHistoryScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
         ) {
             if (timeline.isEmpty()) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -583,7 +580,7 @@ fun MiuixBudgetHistoryScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                 items(timeline.size) { index ->
                     when (val entry = timeline[index]) {
                         is MiuixTimelineEntry.Month -> {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -609,7 +606,7 @@ fun MiuixBudgetHistoryScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                         }
 
                         is MiuixTimelineEntry.GoalAchieved -> {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -647,7 +644,6 @@ fun MiuixBudgetHistoryScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
             TextButton(text = "取消", onClick = { deletingGoal = null }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "删除",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     val target = deletingGoal ?: return@TextButton
                     viewModel.deleteGoal(target)
@@ -728,7 +724,7 @@ fun MiuixAuthScreen(
                         color = MiuixTheme.colorScheme.onSurface
                     )
 
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)

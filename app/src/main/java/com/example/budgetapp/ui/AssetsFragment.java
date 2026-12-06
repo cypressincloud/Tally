@@ -70,12 +70,12 @@ public class AssetsFragment extends Fragment {
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        config = new AssistantConfig(requireContext());
+        viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+
         View view = inflater.inflate(R.layout.fragment_assets, container, false);
 
-        config = new AssistantConfig(requireContext());
-
         initViews(view);
-        viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
 
         viewModel.getAllAssets().observe(getViewLifecycleOwner(), list -> {
             this.allAccounts = list;
@@ -124,7 +124,7 @@ public class AssetsFragment extends Fragment {
 
         view.findViewById(R.id.fab_add_asset).setOnClickListener(v -> {
             // 添加触摸振动反馈
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             showAddOrEditDialog(null, currentType);
         });
 
@@ -132,7 +132,7 @@ public class AssetsFragment extends Fragment {
         View fabTransfer = view.findViewById(R.id.fab_transfer_asset);
         if (fabTransfer != null) {
             fabTransfer.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                com.example.budgetapp.util.HapticUtils.tap(v);
                 if (allAccounts == null || allAccounts.size() < 2) {
                     Toast.makeText(getContext(), "至少需要两个资产账户才能进行转移", Toast.LENGTH_SHORT).show();
                     return;
@@ -143,7 +143,7 @@ public class AssetsFragment extends Fragment {
 
         // 新增转移按钮监听
         view.findViewById(R.id.fab_transfer_asset).setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             if (allAccounts == null || allAccounts.size() < 2) {
                 Toast.makeText(getContext(), "至少需要两个资产账户才能进行转移", Toast.LENGTH_SHORT).show();
                 return;
@@ -167,6 +167,10 @@ public class AssetsFragment extends Fragment {
 
     // 🌟 补齐完整的资产转移弹窗渲染与数据处理逻辑 (分别提示转出/转入)
     private void showTransferDialog() {
+        List<AssetAccount> latest = viewModel != null ? viewModel.getAllAssets().getValue() : null;
+        if (latest != null) {
+            allAccounts = latest;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_transfer_asset, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
@@ -187,7 +191,7 @@ public class AssetsFragment extends Fragment {
         // 【新增】货币转换提示标签（动态创建）
         TextView tvConversionHint = new TextView(getContext());
         tvConversionHint.setTextSize(12);
-        tvConversionHint.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary));
+        tvConversionHint.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary));
         tvConversionHint.setPadding(16, 8, 16, 8);
         tvConversionHint.setVisibility(View.GONE);
         
@@ -335,9 +339,9 @@ public class AssetsFragment extends Fragment {
                 View v = super.getDropDownView(position, convertView, parent);
                 TextView tv = (TextView) v;
                 if (position == 0) {
-                    tv.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.text_secondary));
+                    tv.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_secondary));
                 } else {
-                    tv.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.text_primary));
+                    tv.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_primary));
                 }
                 return v;
             }
@@ -348,9 +352,9 @@ public class AssetsFragment extends Fragment {
                 View v = super.getView(position, convertView, parent);
                 TextView tv = (TextView) v;
                 if (position == 0) {
-                    tv.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.text_secondary));
+                    tv.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_secondary));
                 } else {
-                    tv.setTextColor(androidx.core.content.ContextCompat.getColor(getContext(), R.color.text_primary));
+                    tv.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_primary));
                 }
                 return v;
             }
@@ -482,10 +486,10 @@ public class AssetsFragment extends Fragment {
             return;
         }
 
-        int bgDefault = ContextCompat.getColor(requireContext(), R.color.cat_unselected_bg);
-        int bgChecked = ContextCompat.getColor(requireContext(), R.color.app_blue);
-        int textDefault = ContextCompat.getColor(requireContext(), R.color.text_primary);
-        int textChecked = ContextCompat.getColor(requireContext(), R.color.cat_selected_text);
+        int bgDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.cat_unselected_bg);
+        int bgChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
+        int textDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
+        int textChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.cat_selected_text);
         int[][] states = new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}};
 
         Chip chip = new Chip(requireContext());
@@ -1453,9 +1457,9 @@ dialog.dismiss();
                     boolean parseSuccess = true;
 
                     if (item.colorType == 1) {
-                        bgColor = androidx.core.content.ContextCompat.getColor(context, R.color.income_red);
+                        bgColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.income_red);
                     } else if (item.colorType == 2) {
-                        bgColor = androidx.core.content.ContextCompat.getColor(context, R.color.expense_green);
+                        bgColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.expense_green);
                     } else if (item.colorType == 3) {
                         try {
                             bgColor = android.graphics.Color.parseColor(item.customColorHex); // 解析HEX
@@ -1568,7 +1572,7 @@ dialog.dismiss();
                 if (isDefault || isCustomColor) {
                     invHolder.tvInfo.setTextColor(android.graphics.Color.WHITE);
                 } else {
-                    invHolder.tvInfo.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.text_primary));
+                    invHolder.tvInfo.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_primary));
                 }
 
                 // ========== 背景颜色和透明度处理 ==========
@@ -1577,9 +1581,9 @@ dialog.dismiss();
                     int surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
 
                     if (item.colorType == 1) {
-                        surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.income_red);
+                        surfaceColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.income_red);
                     } else if (item.colorType == 2) {
-                        surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.expense_green);
+                        surfaceColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.expense_green);
                     } else if (item.colorType == 3) {
                         try {
                             surfaceColor = android.graphics.Color.parseColor(item.customColorHex);
@@ -1722,7 +1726,7 @@ dialog.dismiss();
 
             // 3. 添加资产按钮：90%透明度
             if (fabAddAsset != null) {
-                int fabColor = androidx.core.content.ContextCompat.getColor(requireContext(), R.color.app_blue);
+                int fabColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
                 int translucentFab = androidx.core.graphics.ColorUtils.setAlphaComponent(fabColor, 230);
                 fabAddAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(translucentFab));
             }
@@ -1748,10 +1752,10 @@ dialog.dismiss();
                 cardAssetsSummary.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.white));
             }
             if (fabAddAsset != null) {
-                fabAddAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.app_blue)));
+                fabAddAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue)));
             }
 
-            fabAddAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.app_blue)));
+            fabAddAsset.setBackgroundTintList(android.content.res.ColorStateList.valueOf(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue)));
 
             if (fabTransferAsset != null) {
                 int transferColor = androidx.core.content.ContextCompat.getColor(requireContext(), R.color.transfer_fab_bg);
