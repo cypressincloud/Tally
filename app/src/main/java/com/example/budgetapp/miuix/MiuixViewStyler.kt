@@ -1541,13 +1541,43 @@ object MiuixViewStyler {
         }
     }
 
+    private data class AiChatTopBarHolder(
+        val hazeHost: MiuixHazeScrollHost,
+        val topBarOverlay: FrameLayout,
+        val rv: RecyclerView,
+        val smallBarHeightPx: Int,
+        val largeTitleHeightPx: Int,
+        val blurExtraPx: Int,
+        val baseRvPadTop: Int,
+        val syncScroll: () -> Unit
+    )
+
+    @JvmStatic
+    fun updateAiChatTopInset(activity: Activity, statusBarTopPx: Int) {
+        if (!ThemeConfig.isMiuixMode(activity)) return
+        val root = activity.findViewById<View>(R.id.ai_chat_root) ?: return
+        val holder = root.getTag(R.id.tag_miuix_rv_styled) as? AiChatTopBarHolder ?: return
+        holder.topBarOverlay.setPadding(0, statusBarTopPx, 0, 0)
+        holder.hazeHost.barHeightPx.intValue = statusBarTopPx + holder.smallBarHeightPx + holder.blurExtraPx
+        val desiredRvPadTop = statusBarTopPx + holder.smallBarHeightPx + holder.largeTitleHeightPx + holder.baseRvPadTop
+        if (holder.rv.paddingTop != desiredRvPadTop) {
+            holder.rv.setPadding(
+                holder.rv.paddingLeft,
+                desiredRvPadTop,
+                holder.rv.paddingRight,
+                holder.rv.paddingBottom
+            )
+        }
+        holder.rv.post { holder.syncScroll() }
+    }
+
     @JvmStatic
     fun applyToAiChatActivity(activity: Activity) {
         if (!ThemeConfig.isMiuixMode(activity)) return
         applySystemBars(activity)
         val palette = resolvePalette(activity)
 
-        val root = activity.findViewById<View>(R.id.ai_chat_root) ?: return
+        val root = activity.findViewById<LinearLayout>(R.id.ai_chat_root) ?: return
         val activeWallpaper = if (palette.isCustomBgActive) {
             MiuixWallpaperGlass.loadActiveWallpaperDrawable(activity)
         } else null
@@ -1557,86 +1587,246 @@ object MiuixViewStyler {
             root.setBackgroundColor(palette.background)
         }
 
-        // Chat RecyclerView: transparent over custom wallpaper + live glass invalidation on scroll
-        activity.findViewById<RecyclerView>(R.id.rv_chat)?.let { rv ->
+        // Collapsing Miuix TopAppBar (large title below back button -> centered small title on scroll)
+        // + real Haze 25dp progressive vertical-gradient top-bar blur over rv_chat
+        val rv = activity.findViewById<RecyclerView>(R.id.rv_chat)
+        val topNav = activity.findViewById<LinearLayout>(R.id.layout_top_nav)
+        if (rv != null && root.getTag(R.id.tag_miuix_rv_styled) !is AiChatTopBarHolder) {
             if (activeWallpaper != null) {
                 rv.setBackgroundColor(Color.TRANSPARENT)
-                if (rv.getTag(R.id.tag_miuix_rv_styled) != true) {
-                    rv.setTag(R.id.tag_miuix_rv_styled, true)
-                    rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                            if (dx != 0 || dy != 0) {
-                                MiuixWallpaperGlass.invalidateGlassChildren(recyclerView)
-                            }
-                        }
-                    })
-                }
-            }
-        }
-
-        // Top nav bar: immersed with status bar + left Miuix back button + Miuix settings button + glass pills
-        val topNav = activity.findViewById<LinearLayout>(R.id.layout_top_nav)
-        if (topNav != null) {
-            if (activeWallpaper != null) {
-                topNav.background = MiuixWallpaperGlass.createGlassDrawable(
-                    hostView = topNav,
-                    palette = palette,
-                    radii = FloatArray(8) { 0f },
-                    drawBorder = false,
-                    customTintAlpha = if (palette.isDark) 120 else 148
-                )
             } else {
-                topNav.setBackgroundColor(palette.background)
+                rv.setBackgroundColor(Color.TRANSPARENT)
             }
-            if (topNav.tag != "miuix_ai_chat_top_applied") {
-                topNav.tag = "miuix_ai_chat_top_applied"
-                val backBtn = ImageButton(activity).apply {
-                    val size = dpToPx(activity, 42f).toInt()
-                    val pad = dpToPx(activity, 9f).toInt()
-                    layoutParams = LinearLayout.LayoutParams(size, size)
-                    setImageResource(R.drawable.ic_miuix_back)
-                    imageTintList = ColorStateList.valueOf(palette.onSurface)
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setPadding(pad, pad, pad, pad)
-                    contentDescription = "返回"
-                    setOnClickListener { activity.finish() }
+            rv.clipToPadding = false
+            val baseRvPadTop = rv.paddingTop
+            val smallBarHeightPx = dpToPx(activity, 56f).toInt()
+            val largeTitleHeightPx = dpToPx(activity, 52f).toInt()
+            val blurExtraPx = dpToPx(activity, 14f).toInt()
+            val collapseRangePx = largeTitleHeightPx.toFloat().coerceAtLeast(1f)
+            val hazeFadePx = dpToPx(activity, 28f).coerceAtLeast(1f)
+            val initialStatusTop = run {
+                val resId = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (resId > 0) activity.resources.getDimensionPixelSize(resId) else dpToPx(activity, 32f).toInt()
+            }
+
+            // Detach rv from root and host it inside MiuixHazeScrollHost
+            val rvIndex = root.indexOfChild(rv).coerceAtLeast(0)
+            (rv.parent as? ViewGroup)?.removeView(rv)
+            rv.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            rv.setPadding(
+                rv.paddingLeft,
+                initialStatusTop + smallBarHeightPx + largeTitleHeightPx + baseRvPadTop,
+                rv.paddingRight,
+                rv.paddingBottom
+            )
+
+            val overlayHost = FrameLayout(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            }
+
+            val hazeHost = MiuixHazeScrollHost(
+                context = activity,
+                scrollView = rv,
+                bgColor = palette.background,
+                isDark = palette.isDark,
+                customBg = activeWallpaper != null,
+                initialBarHeightPx = initialStatusTop + smallBarHeightPx + blurExtraPx
+            )
+            hazeHost.composeView.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            overlayHost.addView(hazeHost.composeView)
+
+            // Build Miuix collapsing TopAppBar overlay
+            val titleText = topNav?.findViewById<TextView>(R.id.tv_title)?.text?.toString()
+                ?.takeIf { it.isNotBlank() } ?: "AI 记账助手"
+            val topBarOverlay = FrameLayout(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP
+                )
+                setPadding(0, initialStatusTop, 0, 0)
+                clipChildren = false
+                clipToPadding = false
+            }
+
+            val actionRow = FrameLayout(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    smallBarHeightPx,
+                    Gravity.TOP
+                )
+                val hPad = dpToPx(activity, 14f).toInt()
+                setPadding(hPad, 0, hPad, 0)
+            }
+
+            val btnSize = dpToPx(activity, 42f).toInt()
+            val btnPad = dpToPx(activity, 9f).toInt()
+            val backBtn = ImageButton(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(btnSize, btnSize, Gravity.START or Gravity.CENTER_VERTICAL)
+                setImageResource(R.drawable.ic_miuix_back)
+                imageTintList = ColorStateList.valueOf(palette.onSurface)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(btnPad, btnPad, btnPad, btnPad)
+                contentDescription = "返回"
+                setOnClickListener { activity.finish() }
+                background = if (activeWallpaper != null) {
+                    MiuixWallpaperGlass.createUniformGlassDrawable(
+                        hostView = this,
+                        palette = palette,
+                        radiusDp = 21f,
+                        drawBorder = true,
+                        customTintAlpha = if (palette.isDark) 132 else 160
+                    )
+                } else null
+            }
+            actionRow.addView(backBtn)
+
+            val smallTitle = TextView(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+                text = titleText
+                setTextColor(palette.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = miuixTypeface(500)
+                alpha = 0f
+            }
+            actionRow.addView(smallTitle)
+
+            val rightActions = LinearLayout(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL
+                )
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val clearHistoryBtn = topNav?.findViewById<ImageButton>(R.id.btn_clear_history)
+            if (clearHistoryBtn != null) {
+                (clearHistoryBtn.parent as? ViewGroup)?.removeView(clearHistoryBtn)
+                clearHistoryBtn.layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
+                    marginEnd = dpToPx(activity, 8f).toInt()
                 }
-                backBtn.background = if (activeWallpaper != null) {
+                clearHistoryBtn.setPadding(btnPad, btnPad, btnPad, btnPad)
+                clearHistoryBtn.setImageResource(R.drawable.ic_miuix_delete)
+                clearHistoryBtn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+                clearHistoryBtn.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                clearHistoryBtn.background = if (activeWallpaper != null) {
                     MiuixWallpaperGlass.createUniformGlassDrawable(
-                        hostView = backBtn,
+                        hostView = clearHistoryBtn,
                         palette = palette,
                         radiusDp = 21f,
                         drawBorder = true,
                         customTintAlpha = if (palette.isDark) 132 else 160
                     )
                 } else null
-                topNav.addView(backBtn, 0)
+                rightActions.addView(clearHistoryBtn)
             }
-            topNav.findViewById<TextView>(R.id.tv_title)?.let { tv ->
-                tv.setTextColor(palette.onSurface)
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-                tv.typeface = miuixTypeface(500)
-            }
-            topNav.findViewById<ImageButton>(R.id.btn_ai_settings)?.let { btn ->
-                val size = dpToPx(activity, 42f).toInt()
-                val pad = dpToPx(activity, 9f).toInt()
-                btn.layoutParams = (btn.layoutParams as? ViewGroup.LayoutParams)?.apply {
-                    width = size
-                    height = size
-                } ?: LinearLayout.LayoutParams(size, size)
-                btn.setPadding(pad, pad, pad, pad)
-                btn.setImageResource(R.drawable.ic_miuix_settings)
-                btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
-                btn.background = if (activeWallpaper != null) {
+
+            val settingsBtn = topNav?.findViewById<ImageButton>(R.id.btn_ai_settings)
+            if (settingsBtn != null) {
+                (settingsBtn.parent as? ViewGroup)?.removeView(settingsBtn)
+                settingsBtn.layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+                settingsBtn.setPadding(btnPad, btnPad, btnPad, btnPad)
+                settingsBtn.setImageResource(R.drawable.ic_miuix_settings)
+                settingsBtn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+                settingsBtn.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                settingsBtn.background = if (activeWallpaper != null) {
                     MiuixWallpaperGlass.createUniformGlassDrawable(
-                        hostView = btn,
+                        hostView = settingsBtn,
                         palette = palette,
                         radiusDp = 21f,
                         drawBorder = true,
                         customTintAlpha = if (palette.isDark) 132 else 160
                     )
                 } else null
+                rightActions.addView(settingsBtn)
             }
+            actionRow.addView(rightActions)
+
+            val largeTitle = TextView(activity).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    largeTitleHeightPx,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    topMargin = smallBarHeightPx
+                    marginStart = dpToPx(activity, 20f).toInt()
+                }
+                gravity = Gravity.CENTER_VERTICAL
+                text = titleText
+                setTextColor(palette.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+                typeface = miuixTypeface(500)
+            }
+
+            topBarOverlay.addView(largeTitle)
+            topBarOverlay.addView(actionRow)
+            overlayHost.addView(topBarOverlay)
+
+            // Hide legacy topNav now that its controls live in the Miuix collapsing bar
+            topNav?.visibility = View.GONE
+            root.addView(overlayHost, rvIndex)
+
+            val syncScroll: () -> Unit = {
+                val lm = rv.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+                val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+                val exactScrollY = when {
+                    firstPos == 0 -> {
+                        val firstView = lm?.findViewByPosition(0)
+                        if (firstView != null) (rv.paddingTop - firstView.top).coerceAtLeast(0) else 0
+                    }
+                    firstPos > 0 -> collapseRangePx.toInt()
+                    else -> 0
+                }
+                val p = (exactScrollY / collapseRangePx).coerceIn(0f, 1f)
+                val blurP = (exactScrollY / hazeFadePx).coerceIn(0f, 1f)
+                hazeHost.progress.floatValue = blurP
+                largeTitle.translationY = -exactScrollY.toFloat().coerceAtMost(collapseRangePx)
+                largeTitle.alpha = (1f - p * 1.45f).coerceIn(0f, 1f)
+                smallTitle.alpha = ((p - 0.50f) / 0.50f).coerceIn(0f, 1f)
+            }
+
+            rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    syncScroll()
+                    if (activeWallpaper != null && (dx != 0 || dy != 0)) {
+                        MiuixWallpaperGlass.invalidateGlassChildren(recyclerView)
+                    }
+                }
+            })
+            rv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                syncScroll()
+            }
+
+            root.setTag(
+                R.id.tag_miuix_rv_styled,
+                AiChatTopBarHolder(
+                    hazeHost = hazeHost,
+                    topBarOverlay = topBarOverlay,
+                    rv = rv,
+                    smallBarHeightPx = smallBarHeightPx,
+                    largeTitleHeightPx = largeTitleHeightPx,
+                    blurExtraPx = blurExtraPx,
+                    baseRvPadTop = baseRvPadTop,
+                    syncScroll = syncScroll
+                )
+            )
+            rv.post { syncScroll() }
         }
 
         // Bottom input bar: Miuix surface (or real-time frosted glass in custom-bg mode) + rounded TextField + circular primary send button
@@ -1776,7 +1966,12 @@ object MiuixViewStyler {
         }
         itemView.findViewById<ImageButton>(R.id.btn_refresh)?.let { btn ->
             btn.setImageResource(R.drawable.ic_miuix_refresh)
-            btn.imageTintList = ColorStateList.valueOf(palette.onSurfaceVariantSummary)
+            btn.imageTintList = ColorStateList.valueOf(
+                ColorUtils.setAlphaComponent(
+                    palette.onSurfaceVariantSummary,
+                    if (palette.isDark) 130 else 108
+                )
+            )
         }
     }
 
