@@ -145,6 +145,9 @@ public class AiSettingActivity extends AppCompatActivity {
         // 初始化静默记账开关
         initAiSilentRecordingSwitch();
 
+        // 初始化保存对话历史开关
+        initSaveChatHistorySwitch();
+
         // 添加模型切换按钮点击事件
         findViewById(R.id.btn_switch_text_model).setOnClickListener(v -> showModelSwitchDialog("text"));
         findViewById(R.id.btn_switch_vision_model).setOnClickListener(v -> showModelSwitchDialog("vision"));
@@ -362,6 +365,18 @@ public class AiSettingActivity extends AppCompatActivity {
             Toast.makeText(this, 
                 isChecked ? "已开启AI静默记账" : "已关闭AI静默记账", 
                 Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void initSaveChatHistorySwitch() {
+        SwitchCompat switchSaveHistory = findViewById(R.id.switchAiSaveChatHistory);
+        if (switchSaveHistory == null) return;
+        switchSaveHistory.setChecked(com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(this));
+        switchSaveHistory.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            com.example.budgetapp.ai.AiChatHistoryManager.setSaveHistoryEnabled(this, isChecked);
+            Toast.makeText(this,
+                    isChecked ? "已开启保存对话历史记录" : "已关闭保存对话历史记录",
+                    Toast.LENGTH_SHORT).show();
         });
     }
     

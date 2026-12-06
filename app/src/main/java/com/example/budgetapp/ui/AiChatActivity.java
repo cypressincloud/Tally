@@ -67,14 +67,28 @@ public class AiChatActivity extends AppCompatActivity {
     private static final int TYPE_AI_TEXT = 0;
     private static final int TYPE_MINE = 1;
     private static final int TYPE_AI_DRAFTS = 2;
+    private static final int TYPE_AI_PRESETS = 3;
+
+    private static final List<String> PRESET_QUESTIONS = java.util.Arrays.asList(
+            "按当前节奏月底会超支吗？",
+            "本月哪些消费最容易省下来？",
+            "对比上月消费变化及原因",
+            "帮我找出最近的异常大额支出",
+            "我的消费习惯有哪些特点？",
+            "结合负债和目标给个理财建议"
+    );
+
+    private static final String WELCOME_MESSAGE = "可以直接记账（输入、语音或发支付截图），也可以直接向我查账、问预算和资产情况。";
 
     private RecyclerView rvChat;
     private EditText etInput;
     private ImageButton btnVoice;
     private ImageButton btnImage;
     private ImageButton btnSend;
+    private ImageButton btnClearHistory;
     private LinearLayout layoutTopNav;
     private LinearLayout layoutBottomInput;
+    private boolean isRestoringHistory = false;
     
     // 语音录制遮罩层
     private FrameLayout voiceRecordingOverlay;
@@ -87,6 +101,7 @@ public class AiChatActivity extends AppCompatActivity {
     private long recordStartTime;
 
     private final List<ChatMessage> chatMessages = new ArrayList<>();
+    private final List<String[]> recentQaHistory = new ArrayList<>();
     private ChatAdapter chatAdapter;
     private FinanceViewModel financeViewModel;
     private AiAccountingClient aiClient;
@@ -121,6 +136,10 @@ public class AiChatActivity extends AppCompatActivity {
         btnImage = findViewById(R.id.btn_image_input);
         btnSend = findViewById(R.id.btn_send);
 
+        btnClearHistory = findViewById(R.id.btn_clear_history);
+        if (btnClearHistory != null) {
+            btnClearHistory.setOnClickListener(v -> confirmClearChatHistory());
+        }
         findViewById(R.id.btn_ai_settings).setOnClickListener(v ->
                 startActivity(new Intent(this, AiSettingActivity.class)));
         
@@ -132,6 +151,7 @@ public class AiChatActivity extends AppCompatActivity {
         setupInputElevationEffect();
         setupLaunchers();
         com.example.budgetapp.miuix.MiuixViewStyler.applyToAiChatActivity(this);
+        updateClearHistoryButtonVisibility();
 
         financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
         chatAdapter = new ChatAdapter();
@@ -140,13 +160,14 @@ public class AiChatActivity extends AppCompatActivity {
         rvChat.setLayoutManager(layoutManager);
         rvChat.setAdapter(chatAdapter);
 
-        addMessage(ChatMessage.aiText("可以直接输入一句账单、说一句话，或者发一张支付截图给我。我会先整理成卡片，你可以直接保存，也可以先改。"));
+        initInitialMessages();
 
         btnSend.setOnClickListener(v -> {
             String text = etInput.getText().toString().trim();
             if (text.isEmpty()) {
                 return;
             }
+            removePresetQuestionsIfPresent();
             addMessage(ChatMessage.mine(text, null));
             etInput.setText("");
             processTextAccounting(text);
@@ -480,12 +501,33 @@ public class AiChatActivity extends AppCompatActivity {
         }
     }
 
+    private void removePresetQuestionsIfPresent() {
+        for (int i = chatMessages.size() - 1; i >= 0; i--) {
+            if (chatMessages.get(i).kind == MessageKind.PRESETS) {
+                chatMessages.remove(i);
+                chatAdapter.notifyItemRemoved(i);
+            }
+        }
+    }
+
     private void processTextAccounting(String text) {
+        removePresetQuestionsIfPresent();
+        if (com.example.budgetapp.ai.LocalLedgerContextBuilder.isQueryIntent(text)) {
+            int statusIndex = addMessage(ChatMessage.aiText("正在查询本机账本..."));
+            processLedgerQuery(text, statusIndex, false);
+            return;
+        }
         int statusIndex = addMessage(ChatMessage.aiText("正在解析账单..."));
         processTextAccounting(text, statusIndex, false);
     }
 
     private void processTextAccounting(String text, int statusIndex, boolean showUserMessage) {
+        removePresetQuestionsIfPresent();
+        if (com.example.budgetapp.ai.LocalLedgerContextBuilder.isQueryIntent(text)) {
+            updateMessage(statusIndex, "正在查询本机账本...");
+            processLedgerQuery(text, statusIndex, showUserMessage);
+            return;
+        }
         if (!ensureTextReady()) {
             updateMessage(statusIndex, "请先在设置里启用 AI，并至少配置 Base URL、API Key、文本模型。");
             return;
@@ -520,7 +562,56 @@ public class AiChatActivity extends AppCompatActivity {
         }).start();
     }
 
+    private void processLedgerQuery(String question, int statusIndex, boolean showUserMessage) {
+        if (!ensureTextReady()) {
+            updateMessage(statusIndex, "请先在设置里启用 AI，并至少配置 Base URL、API Key、文本模型。");
+            return;
+        }
+        isRefreshing = true;
+        notifyRefreshStateChanged();
+        List<String[]> historySnapshot = new ArrayList<>(recentQaHistory);
+        new Thread(() -> {
+            try {
+                String ledgerContext = com.example.budgetapp.ai.LocalLedgerContextBuilder.buildContextForQuestion(this, question);
+                String answer = aiClient.answerLedgerQuestion(this, question, ledgerContext, historySnapshot);
+                if (answer == null || answer.trim().isEmpty()) {
+                    answer = "暂时没有查询到相关结果，请换个问法试试。";
+                }
+                final String finalAnswer = answer.trim();
+                runOnUiThread(() -> {
+                    isRefreshing = false;
+                    notifyRefreshStateChanged();
+                    recentQaHistory.add(new String[]{question, finalAnswer});
+                    while (recentQaHistory.size() > 4) {
+                        recentQaHistory.remove(0);
+                    }
+                    if (showUserMessage) {
+                        removeMessage(statusIndex);
+                        addMessage(ChatMessage.mine(question, null));
+                        addMessage(ChatMessage.aiText(finalAnswer));
+                    } else {
+                        updateMessage(statusIndex, finalAnswer);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    isRefreshing = false;
+                    notifyRefreshStateChanged();
+                    if (showUserMessage) {
+                        addMessage(ChatMessage.mine(question, null));
+                    }
+                    updateMessage(statusIndex, "查账失败：" + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
     private void processTextAccountingWithRetry(String text, ChatMessage originalMessage) {
+        if (com.example.budgetapp.ai.LocalLedgerContextBuilder.isQueryIntent(text)) {
+            int statusIndex = addMessage(ChatMessage.aiText("正在重新查询本机账本..."));
+            processLedgerQuery(text, statusIndex, false);
+            return;
+        }
         isRefreshing = true;
         notifyRefreshStateChanged();
 
@@ -891,7 +982,9 @@ public class AiChatActivity extends AppCompatActivity {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
 
-            if (layoutTopNav != null) {
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+                com.example.budgetapp.miuix.MiuixViewStyler.updateAiChatTopInset(this, systemBars.top);
+            } else if (layoutTopNav != null) {
                 layoutTopNav.setPadding(padding16px, systemBars.top + padding16px, padding16px, padding16px);
             }
             if (layoutBottomInput != null) {
@@ -917,12 +1010,16 @@ public class AiChatActivity extends AppCompatActivity {
     }
 
     private int addMessage(ChatMessage message, boolean autoScroll) {
+        if (message.isMine) {
+            removePresetQuestionsIfPresent();
+        }
         chatMessages.add(message);
         int index = chatMessages.size() - 1;
         chatAdapter.notifyItemInserted(index);
         if (autoScroll) {
             rvChat.smoothScrollToPosition(index);
         }
+        persistChatHistoryIfEnabled();
         return index;
     }
 
@@ -931,6 +1028,111 @@ public class AiChatActivity extends AppCompatActivity {
             chatMessages.get(index).content = newText;
             chatAdapter.notifyItemChanged(index);
             rvChat.smoothScrollToPosition(index);
+            persistChatHistoryIfEnabled();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        aiConfig = AiConfig.load(this);
+        if (aiClient != null) {
+            aiClient.setConfig(aiConfig);
+        }
+        updateClearHistoryButtonVisibility();
+    }
+
+    private void updateClearHistoryButtonVisibility() {
+        if (btnClearHistory != null) {
+            boolean enabled = com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(this);
+            btnClearHistory.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void initInitialMessages() {
+        isRestoringHistory = true;
+        try {
+            addMessage(ChatMessage.aiText(WELCOME_MESSAGE), false);
+            List<com.example.budgetapp.ai.AiChatHistoryManager.HistoryItem> saved =
+                    com.example.budgetapp.ai.AiChatHistoryManager.loadMessages(this);
+            if (!saved.isEmpty()) {
+                String lastUserQ = null;
+                for (com.example.budgetapp.ai.AiChatHistoryManager.HistoryItem item : saved) {
+                    if (item.isMine) {
+                        addMessage(ChatMessage.mine(item.content, null), false);
+                        lastUserQ = item.content;
+                    } else {
+                        addMessage(ChatMessage.aiText(item.content), false);
+                        if (lastUserQ != null) {
+                            recentQaHistory.add(new String[]{lastUserQ, item.content});
+                            while (recentQaHistory.size() > 4) {
+                                recentQaHistory.remove(0);
+                            }
+                            lastUserQ = null;
+                        }
+                    }
+                }
+                if (!chatMessages.isEmpty()) {
+                    rvChat.scrollToPosition(chatMessages.size() - 1);
+                }
+            } else {
+                addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+            }
+        } finally {
+            isRestoringHistory = false;
+        }
+    }
+
+    private void persistChatHistoryIfEnabled() {
+        if (isRestoringHistory || !com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(this)) {
+            return;
+        }
+        List<com.example.budgetapp.ai.AiChatHistoryManager.HistoryItem> toSave = new ArrayList<>();
+        for (int i = 0; i < chatMessages.size(); i++) {
+            ChatMessage m = chatMessages.get(i);
+            if (m.kind == MessageKind.PRESETS || m.kind == MessageKind.DRAFTS) continue;
+            String text = m.content != null ? m.content.trim() : "";
+            if (text.isEmpty()) continue;
+            if (!m.isMine && i == 0 && WELCOME_MESSAGE.equals(text)) continue;
+            if (!m.isMine && text.startsWith("正在")) continue;
+            toSave.add(new com.example.budgetapp.ai.AiChatHistoryManager.HistoryItem(m.isMine, text));
+        }
+        com.example.budgetapp.ai.AiChatHistoryManager.saveMessagesAsync(this, toSave);
+    }
+
+    private void confirmClearChatHistory() {
+        Runnable doClear = () -> {
+            com.example.budgetapp.ai.AiChatHistoryManager.clearHistory(this);
+            recentQaHistory.clear();
+            chatMessages.clear();
+            chatAdapter.notifyDataSetChanged();
+            isRestoringHistory = true;
+            try {
+                addMessage(ChatMessage.aiText(WELCOME_MESSAGE), false);
+                addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+            } finally {
+                isRestoringHistory = false;
+            }
+            Toast.makeText(this, "已删除对话历史记录", Toast.LENGTH_SHORT).show();
+        };
+
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixDialogHelper.showConfirmDialog(
+                    this,
+                    "删除历史记录",
+                    "确定要清空所有已保存的 AI 对话记录吗？",
+                    "删除",
+                    "取消",
+                    true,
+                    doClear
+            );
+        } else {
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("删除历史记录")
+                    .setMessage("确定要清空所有已保存的 AI 对话记录吗？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("删除", (dialog, which) -> doClear.run())
+                    .show();
         }
     }
 
@@ -1032,6 +1234,9 @@ public class AiChatActivity extends AppCompatActivity {
         @Override
         public int getItemViewType(int position) {
             ChatMessage message = chatMessages.get(position);
+            if (message.kind == MessageKind.PRESETS) {
+                return TYPE_AI_PRESETS;
+            }
             if (message.kind == MessageKind.DRAFTS) {
                 return TYPE_AI_DRAFTS;
             }
@@ -1042,6 +1247,19 @@ public class AiChatActivity extends AppCompatActivity {
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+            if (viewType == TYPE_AI_PRESETS) {
+                com.google.android.material.chip.ChipGroup chipGroup = new com.google.android.material.chip.ChipGroup(parent.getContext());
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                float d = parent.getResources().getDisplayMetrics().density;
+                lp.setMargins((int) (4 * d), (int) (2 * d), (int) (24 * d), (int) (10 * d));
+                chipGroup.setLayoutParams(lp);
+                chipGroup.setChipSpacingHorizontal((int) (8 * d));
+                chipGroup.setChipSpacingVertical((int) (6 * d));
+                return new PresetQuestionsViewHolder(chipGroup);
+            }
             if (viewType == TYPE_MINE) {
                 View v = inflater.inflate(R.layout.item_chat_message_mine, parent, false);
                 com.example.budgetapp.miuix.MiuixViewStyler.styleAiChatBubble(v, true);
@@ -1060,7 +1278,9 @@ public class AiChatActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             ChatMessage message = chatMessages.get(position);
-            if (holder instanceof DraftMessageViewHolder) {
+            if (holder instanceof PresetQuestionsViewHolder) {
+                ((PresetQuestionsViewHolder) holder).bind(message.presetQuestions);
+            } else if (holder instanceof DraftMessageViewHolder) {
                 holder.setIsRecyclable(false);
                 ((DraftMessageViewHolder) holder).bind(message);
             } else if (holder instanceof TextMessageViewHolder) {
@@ -1071,6 +1291,86 @@ public class AiChatActivity extends AppCompatActivity {
         @Override
         public int getItemCount() {
             return chatMessages.size();
+        }
+    }
+
+    private class PresetQuestionsViewHolder extends RecyclerView.ViewHolder {
+        private final com.google.android.material.chip.ChipGroup chipGroup;
+
+        PresetQuestionsViewHolder(@NonNull com.google.android.material.chip.ChipGroup group) {
+            super(group);
+            this.chipGroup = group;
+        }
+
+        void bind(List<String> questions) {
+            chipGroup.removeAllViews();
+            if (questions == null) return;
+            android.content.Context ctx = chipGroup.getContext();
+            boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(ctx);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            int padH = Math.round(13f * d);
+            int padV = Math.round(7.5f * d);
+            float radiusPx = 18f * d;
+
+            com.example.budgetapp.miuix.MiuixViewStyler.Palette pal = isMiuix
+                    ? com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(ctx)
+                    : null;
+            int textColor = isMiuix
+                    ? pal.getOnSurface()
+                    : androidx.core.content.ContextCompat.getColor(ctx, R.color.text_primary);
+            int rippleColor = isMiuix
+                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(pal.getOnSurface(), pal.isDark() ? 36 : 24)
+                    : androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 20);
+
+            for (String q : questions) {
+                TextView pill = new TextView(ctx);
+                pill.setText(q);
+                pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                pill.setTextColor(textColor);
+                pill.setPadding(padH, padV, padH, padV);
+                pill.setClickable(true);
+                pill.setFocusable(true);
+
+                android.graphics.drawable.Drawable baseBg;
+                if (isMiuix && pal.isCustomBgActive()) {
+                    baseBg = com.example.budgetapp.miuix.MiuixWallpaperGlass.INSTANCE.createUniformGlassDrawable(
+                            pill,
+                            pal,
+                            18f,
+                            true,
+                            pal.isDark() ? 126 : 156
+                    );
+                } else {
+                    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                    gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                    gd.setCornerRadius(radiusPx);
+                    if (isMiuix) {
+                        gd.setColor(pal.getCardSurface());
+                        gd.setStroke(Math.max(1, Math.round(0.8f * d)), pal.getOutline());
+                    } else {
+                        gd.setColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.white));
+                        gd.setStroke(Math.max(1, Math.round(0.8f * d)),
+                                androidx.core.content.ContextCompat.getColor(ctx, R.color.divider));
+                    }
+                    baseBg = gd;
+                }
+
+                android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+                mask.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                mask.setCornerRadius(radiusPx);
+                mask.setColor(Color.WHITE);
+                pill.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(rippleColor), baseBg, mask));
+
+                pill.setOnClickListener(v -> {
+                    com.example.budgetapp.util.HapticUtils.tap(v);
+                    removePresetQuestionsIfPresent();
+                    addMessage(ChatMessage.mine(q, null));
+                    int statusIndex = addMessage(ChatMessage.aiText("正在查询本机账本..."));
+                    processLedgerQuery(q, statusIndex, false);
+                });
+                chipGroup.addView(pill);
+            }
         }
     }
 
@@ -1087,7 +1387,12 @@ public class AiChatActivity extends AppCompatActivity {
         }
 
         void bind(ChatMessage message) {
-            tvContent.setText(message.content);
+            if (message.isMine) {
+                tvContent.setText(message.content);
+            } else {
+                tvContent.setText(com.example.budgetapp.util.MarkdownTextRenderer.render(
+                        tvContent.getContext(), message.content));
+            }
             if (message.image != null) {
                 ivImage.setVisibility(View.VISIBLE);
                 ivImage.setImageBitmap(message.image);
@@ -1145,7 +1450,8 @@ public class AiChatActivity extends AppCompatActivity {
         }
 
         void bind(ChatMessage message) {
-            tvContent.setText(message.content);
+            tvContent.setText(com.example.budgetapp.util.MarkdownTextRenderer.render(
+                    tvContent.getContext(), message.content));
             layoutDraftCards.removeAllViews();
             for (int i = 0; i < message.draftCards.size(); i++) {
                 View cardView = LayoutInflater.from(AiChatActivity.this)
@@ -1610,34 +1916,40 @@ public class AiChatActivity extends AppCompatActivity {
         final Bitmap image;
         final List<DraftCardModel> draftCards;
         final List<AssetAccount> assets;
+        final List<String> presetQuestions;
         boolean canRetry;  // 是否可以重新识别
 
-        private ChatMessage(boolean isMine, MessageKind kind, String content, Bitmap image, List<DraftCardModel> draftCards, List<AssetAccount> assets) {
+        private ChatMessage(boolean isMine, MessageKind kind, String content, Bitmap image, List<DraftCardModel> draftCards, List<AssetAccount> assets, List<String> presetQuestions) {
             this.isMine = isMine;
             this.kind = kind;
             this.content = content;
             this.image = image;
             this.draftCards = draftCards == null ? new ArrayList<>() : draftCards;
             this.assets = assets == null ? new ArrayList<>() : assets;
+            this.presetQuestions = presetQuestions == null ? new ArrayList<>() : presetQuestions;
             this.canRetry = false;
         }
 
         static ChatMessage mine(String content, Bitmap image) {
-            ChatMessage msg = new ChatMessage(true, MessageKind.TEXT, content, image, null, null);
+            ChatMessage msg = new ChatMessage(true, MessageKind.TEXT, content, image, null, null, null);
             msg.canRetry = true;
             return msg;
         }
 
         static ChatMessage aiText(String content) {
-            ChatMessage msg = new ChatMessage(false, MessageKind.TEXT, content, null, null, null);
+            ChatMessage msg = new ChatMessage(false, MessageKind.TEXT, content, null, null, null, null);
             msg.canRetry = false;
             return msg;
         }
 
         static ChatMessage aiDrafts(String content, List<DraftCardModel> draftCards, List<AssetAccount> assets) {
-            ChatMessage msg = new ChatMessage(false, MessageKind.DRAFTS, content, null, draftCards, assets);
+            ChatMessage msg = new ChatMessage(false, MessageKind.DRAFTS, content, null, draftCards, assets, null);
             msg.canRetry = false;
             return msg;
+        }
+
+        static ChatMessage aiPresets(List<String> questions) {
+            return new ChatMessage(false, MessageKind.PRESETS, "", null, null, null, questions);
         }
     }
 
@@ -1653,7 +1965,8 @@ public class AiChatActivity extends AppCompatActivity {
 
     private enum MessageKind {
         TEXT,
-        DRAFTS
+        DRAFTS,
+        PRESETS
     }
 
     private abstract static class SimpleItemSelectedListener implements AdapterView.OnItemSelectedListener {

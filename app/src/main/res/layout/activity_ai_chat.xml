@@ -32,6 +32,18 @@
                 android:textStyle="bold" />
 
             <ImageButton
+                android:id="@+id/btn_clear_history"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:background="@android:color/transparent"
+                android:src="@drawable/ic_miuix_delete"
+                android:scaleType="centerInside"
+                android:padding="6dp"
+                android:visibility="gone"
+                android:contentDescription="删除历史记录" />
+
+            <ImageButton
                 android:id="@+id/btn_ai_settings"
                 android:layout_width="36dp"
                 android:layout_height="36dp"

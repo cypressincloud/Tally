@@ -103,6 +103,9 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
     var enabled by remember { mutableStateOf(initial.enabled) }
     var silentRecording by remember { mutableStateOf(appPrefs.getBoolean("ai_silent_recording", false)) }
     var screenshotAutoSave by remember { mutableStateOf(screenshotMgr.isEnabled) }
+    var saveChatHistory by remember {
+        mutableStateOf(com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(context))
+    }
 
     var baseUrl by remember { mutableStateOf(initial.baseUrl ?: "") }
     var apiKey by remember { mutableStateOf(initial.apiKey ?: "") }
@@ -170,6 +173,15 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
                             onCheckedChange = {
                                 screenshotAutoSave = it
                                 screenshotMgr.isEnabled = it
+                            }
+                        )
+                        SuperSwitch(
+                            title = "保存对话历史记录",
+                            summary = "开启后自动保存 AI 记账助手对话，默认不保存",
+                            checked = saveChatHistory,
+                            onCheckedChange = {
+                                saveChatHistory = it
+                                com.example.budgetapp.ai.AiChatHistoryManager.setSaveHistoryEnabled(context, it)
                             }
                         )
                     }
