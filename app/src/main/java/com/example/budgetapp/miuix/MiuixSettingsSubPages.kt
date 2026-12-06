@@ -517,6 +517,19 @@ private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                             onClick = { context.startActivity(Intent(context, PrivacyPolicyActivity::class.java)) }
                         )
                         SuperArrow(
+                            title = "GitHub 开源地址",
+                            summary = "github.com/cypressincloud/Tally",
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/cypressincloud/Tally"))
+                                    )
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                        SuperArrow(
                             title = "开源许可",
                             summary = "Miuix、Room、MPAndroidChart 等",
                             onClick = { context.startActivity(Intent(context, OpenSourceLicenseActivity::class.java)) }

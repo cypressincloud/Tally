@@ -155,6 +155,24 @@ public class AssetsFragment extends Fragment {
         layoutLiability.setOnClickListener(v -> switchType(1));
         layoutLent.setOnClickListener(v -> switchType(2));
 
+        // 长按「负债」/「借出」进入专属卡片总览与关联账单页（Miuix 与传统主题通用）
+        layoutLiability.setOnLongClickListener(v -> {
+            com.example.budgetapp.util.HapticUtils.longPress(v);
+            com.example.budgetapp.miuix.MiuixDebtLentActivity.start(
+                    requireContext(),
+                    com.example.budgetapp.miuix.MiuixDebtLentActivity.MODE_LIABILITY
+            );
+            return true;
+        });
+        layoutLent.setOnLongClickListener(v -> {
+            com.example.budgetapp.util.HapticUtils.longPress(v);
+            com.example.budgetapp.miuix.MiuixDebtLentActivity.start(
+                    requireContext(),
+                    com.example.budgetapp.miuix.MiuixDebtLentActivity.MODE_LENT
+            );
+            return true;
+        });
+
         // 初始化 FAB 容器和滚动监听器
         fabContainer = view.findViewById(R.id.fab_container);
         fabScrollListener = new FabScrollListener();
@@ -167,6 +185,10 @@ public class AssetsFragment extends Fragment {
 
     // 🌟 补齐完整的资产转移弹窗渲染与数据处理逻辑 (分别提示转出/转入)
     private void showTransferDialog() {
+        if (getContext() != null && com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixAssetTransferActivity.start(requireContext());
+            return;
+        }
         List<AssetAccount> latest = viewModel != null ? viewModel.getAllAssets().getValue() : null;
         if (latest != null) {
             allAccounts = latest;
@@ -854,6 +876,14 @@ private String formatMultiCurrency(Map<String, Double> map) {
     }
 
     private void showAddOrEditDialog(AssetAccount existing, int initType) {
+        if (getContext() != null && com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            if (existing == null) {
+                com.example.budgetapp.miuix.MiuixAssetEditorActivity.startForNew(requireContext(), initType);
+            } else {
+                com.example.budgetapp.miuix.MiuixAssetEditorActivity.startForEdit(requireContext(), existing.id);
+            }
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_asset, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);

@@ -48,6 +48,10 @@ public class AssetAccount {
     public double installmentAmount = 0.0;   // 每期金额
     public String paidInstallments = "[]";   // 已还期数 JSON 数组，如 "[1,3,5]"
 
+    // === 新增：负债 / 借出 / 分期 可选文字描述与多张图片备注 ===
+    public String noteText = "";             // 可选文字描述
+    public String photoPaths = "[]";         // 可选多张图片路径 JSON 数组
+
     public AssetAccount(String name, double amount, int type) {
         this.name = name;
         this.amount = amount;
@@ -116,5 +120,41 @@ public class AssetAccount {
     public double getPaidAmount() {
         if (type != 4) return 0;
         return getPaidInstallmentsList().size() * installmentAmount;
+    }
+
+    /**
+     * 获取图片备注路径列表
+     */
+    public List<String> getPhotoPathsList() {
+        List<String> list = new ArrayList<>();
+        if (photoPaths == null || photoPaths.trim().isEmpty()) return list;
+        try {
+            JSONArray array = new JSONArray(photoPaths);
+            for (int i = 0; i < array.length(); i++) {
+                String p = array.optString(i, "").trim();
+                if (!p.isEmpty()) list.add(p);
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    /**
+     * 设置图片备注路径列表
+     */
+    public void setPhotoPathsList(List<String> list) {
+        try {
+            JSONArray array = new JSONArray();
+            if (list != null) {
+                for (String p : list) {
+                    if (p != null && !p.trim().isEmpty()) {
+                        array.put(p.trim());
+                    }
+                }
+            }
+            photoPaths = array.toString();
+        } catch (Exception e) {
+            photoPaths = "[]";
+        }
     }
 }

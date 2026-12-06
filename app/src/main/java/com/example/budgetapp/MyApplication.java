@@ -42,6 +42,9 @@ public class MyApplication extends Application {
     public void onCreate() {
         super.onCreate();
 
+        // 0. 启动全局应用日志采集与崩溃捕获（零侵入收集本进程 Logcat 与未捕获异常）
+        com.example.budgetapp.util.AutoTrackLogManager.init(this);
+
         // 1. 注册 Shizuku 事件监听
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
         Shizuku.addRequestPermissionResultListener(permissionResultListener);

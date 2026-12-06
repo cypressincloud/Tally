@@ -266,6 +266,27 @@
             android:exported="false"
             android:theme="@style/Theme.BudgetApp" />
 
+        <activity
+            android:name=".miuix.MiuixAssetEditorActivity"
+            android:label="编辑资产"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixAssetTransferActivity"
+            android:label="资产转移"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixDebtLentActivity"
+            android:label="负债与借出"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
         <service
             android:name=".service.QuickAddTileService"
             android:icon="@drawable/ic_qs_record"
@@ -362,6 +383,7 @@
             <intent-filter>
                 <action android:name="com.example.budgetapp.ACTION_XIAOAI_BILL_BASIC" />
                 <action android:name="com.example.budgetapp.ACTION_XIAOAI_BILL_DETAIL" />
+                <action android:name="com.example.budgetapp.ACTION_XIAOAI_SCREENSHOT_FALLBACK" />
             </intent-filter>
         </receiver>
 

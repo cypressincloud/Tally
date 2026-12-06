@@ -79,6 +79,13 @@ public class AboutActivity extends AppCompatActivity {
             startActivity(new Intent(this, PrivacyPolicyActivity.class)));
         findViewById(R.id.btn_ai_guide).setOnClickListener(v -> 
             startActivity(new Intent(this, AiGuideActivity.class)));
+        findViewById(R.id.btn_github_repo).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/cypressincloud/Tally")));
+            } catch (Exception e) {
+                android.widget.Toast.makeText(this, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
         findViewById(R.id.btn_open_source).setOnClickListener(v ->
             startActivity(new Intent(this, OpenSourceLicenseActivity.class)));
         findViewById(R.id.btn_donate).setOnClickListener(v -> 

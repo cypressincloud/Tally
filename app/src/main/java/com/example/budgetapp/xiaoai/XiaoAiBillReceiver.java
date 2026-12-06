@@ -47,7 +47,8 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         if (context == null || intent == null) return;
         String action = intent.getAction();
         if (!XiaoAiHookConfig.ACTION_XIAOAI_BILL_BASIC.equals(action)
-                && !XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)) {
+                && !XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)
+                && !XiaoAiHookConfig.ACTION_XIAOAI_SCREENSHOT_FALLBACK.equals(action)) {
             return;
         }
 
@@ -65,6 +66,8 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                     handleBasicBill(appContext, intent);
                 } else if (XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)) {
                     handleDetailBill(appContext, intent);
+                } else if (XiaoAiHookConfig.ACTION_XIAOAI_SCREENSHOT_FALLBACK.equals(action)) {
+                    handleFallbackScreenshot(appContext, intent);
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "Failed to process XiaoAi bill broadcast", t);
@@ -436,6 +439,193 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                 Log.w(TAG, "wakeWalletToFetchDetail failed: " + t.getMessage());
             }
         });
+    }
+
+    /**
+     * 三指上滑未触发小爱原生记账时的截图兜底重定向：
+     * - 默认（静默入库关闭）：直接拉起 AiChatActivity，展示识别出的账单确认卡片（向量优先分类 + AI 兜底）；
+     * - 开启静默入库后：后台调用内置 AI（视觉优先，OCR+文本降级）+ 本地向量模型优先分类，直接静默入账并联动资产与云同步。
+     */
+    private void handleFallbackScreenshot(Context context, Intent intent) {
+        if (!XiaoAiHookConfig.isFallbackAiEnabled(context)) {
+            return;
+        }
+        String path = intent.getStringExtra(XiaoAiHookConfig.EXTRA_SCREENSHOT_PATH);
+        if (TextUtils.isEmpty(path)) return;
+        java.io.File file = new java.io.File(path);
+        if (!file.exists()) {
+            logTrack(context, "[AI兜底] 截图文件不存在: " + path);
+            return;
+        }
+
+        boolean silent = XiaoAiHookConfig.isFallbackAiSilent(context);
+
+        com.example.budgetapp.ai.AiConfig aiConfig = com.example.budgetapp.ai.AiConfig.load(context);
+        if (aiConfig == null || (!aiConfig.isVisionReady() && !aiConfig.isTextReady())) {
+            logTrack(context, "[AI兜底] 未配置可用的视觉或文本模型，跳过");
+            showQuickToast(context, "AI兜底失败：请先配置视觉或文本模型");
+            return;
+        }
+
+        if (!silent) {
+            showQuickToast(context, "未触发小爱记账，正在用内置 AI 识别...");
+        }
+
+        if (com.example.budgetapp.vector.VectorConfig.isEnabled(context)) {
+            com.example.budgetapp.vector.BgeEmbedder.get(context).warmUpAsync();
+        }
+
+        try {
+            byte[] imageBytes = readFileBytes(file);
+            if (imageBytes == null || imageBytes.length == 0) return;
+
+            com.example.budgetapp.ai.AiAccountingClient client = new com.example.budgetapp.ai.AiAccountingClient();
+            client.setConfig(aiConfig);
+            java.util.List<com.example.budgetapp.ai.TransactionDraft> drafts = null;
+            String prompt = "请提取截图里的记账信息。如果截图不是消费、收支或转账账单，请直接返回空数组 []，禁止编造。";
+
+            if (aiConfig.isVisionReady()) {
+                try {
+                    drafts = client.parseVisionImage(context, prompt, imageBytes, "image/jpeg");
+                } catch (Exception visionErr) {
+                    logTrack(context, "[AI兜底] 视觉模型失败，尝试 OCR+文本降级: " + visionErr.getMessage());
+                }
+            }
+            if ((drafts == null || drafts.isEmpty()) && aiConfig.isTextReady()) {
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length);
+                if (bmp != null) {
+                    try {
+                        com.example.budgetapp.ai.ScreenshotOcrHelper ocr = new com.example.budgetapp.ai.ScreenshotOcrHelper();
+                        com.example.budgetapp.ai.OcrExtractResult ocrResult = ocr.extract(bmp);
+                        if (ocrResult.hasText()) {
+                            drafts = client.parseText(context, ocrResult.buildPrompt());
+                        }
+                    } finally {
+                        bmp.recycle();
+                    }
+                }
+            }
+
+            if (drafts == null || drafts.isEmpty()) {
+                logTrack(context, "[AI兜底] 未从截图中识别到有效账单");
+                return;
+            }
+
+            // 向量模型优先分类（低置信度回退 AI），补全默认资产
+            boolean subEnabled = com.example.budgetapp.util.CategoryManager.isSubCategoryEnabled(context);
+            java.util.List<String> expenseCats = com.example.budgetapp.util.CategoryManager.getExpenseCategories(context);
+            java.util.List<String> incomeCats = com.example.budgetapp.util.CategoryManager.getIncomeCategories(context);
+            java.util.List<com.example.budgetapp.ai.TransactionDraft> validDrafts = new java.util.ArrayList<>();
+
+            for (com.example.budgetapp.ai.TransactionDraft draft : drafts) {
+                if (draft == null || draft.amount <= 0) continue;
+
+                if (!draft.isTransfer && (draft.type == 0 || draft.type == 1)
+                        && com.example.budgetapp.vector.VectorConfig.isEnabled(context)) {
+                    String queryText = draft.note != null ? draft.note.trim() : "";
+                    if (!queryText.isEmpty()) {
+                        try {
+                            com.example.budgetapp.vector.CategoryPredictor.Prediction pred =
+                                    com.example.budgetapp.vector.CategoryPredictor.predict(context, queryText, draft.type);
+                            if (pred != null && pred.source == 0 && !TextUtils.isEmpty(pred.category)) {
+                                java.util.List<String> validParents = (draft.type == 1) ? incomeCats : expenseCats;
+                                if (validParents != null && validParents.contains(pred.category)) {
+                                    String aiCat = draft.category;
+                                    String aiSub = draft.subCategory;
+                                    draft.category = pred.category;
+                                    if (subEnabled) {
+                                        java.util.List<String> validSubs = com.example.budgetapp.util.CategoryManager.getSubCategories(context, pred.category);
+                                        if (!TextUtils.isEmpty(pred.subCategory) && validSubs != null && validSubs.contains(pred.subCategory)) {
+                                            draft.subCategory = pred.subCategory;
+                                        } else if (pred.category.equals(aiCat) && !TextUtils.isEmpty(aiSub) && validSubs != null && validSubs.contains(aiSub)) {
+                                            draft.subCategory = aiSub;
+                                        } else {
+                                            draft.subCategory = "";
+                                        }
+                                    } else {
+                                        draft.subCategory = "";
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+
+                if (draft.assetId <= 0) {
+                    draft.assetId = resolveAssetId(context, "", draft.note != null ? draft.note : "");
+                }
+                validDrafts.add(draft);
+            }
+
+            if (validDrafts.isEmpty()) return;
+
+            // 默认模式（不静默入库）：即时弹出无障碍同款记账确认悬浮窗
+            if (!silent) {
+                if (FloatingConfirmWindowHelper.canShowOverlay(context)) {
+                    logTrack(context, "[AI兜底] 识别到 " + validDrafts.size() + " 笔账单，即时弹出确认悬浮窗");
+                    FloatingConfirmWindowHelper.showDrafts(context, validDrafts);
+                } else {
+                    logTrack(context, "[AI兜底] 未授予悬浮窗权限，回退打开 AI 记账确认页");
+                    MAIN_HANDLER.post(() -> {
+                        try {
+                            Intent chatIntent = new Intent(context, com.example.budgetapp.ui.AiChatActivity.class);
+                            chatIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                            chatIntent.putExtra(XiaoAiHookConfig.EXTRA_SCREENSHOT_PATH, path);
+                            context.startActivity(chatIntent);
+                        } catch (Throwable t) {
+                            Log.e(TAG, "Failed to open AiChatActivity fallback", t);
+                        }
+                    });
+                }
+                return;
+            }
+
+            // 静默入库模式：后台直接落库
+            AppDatabase db = AppDatabase.getDatabase(context);
+            int savedCount = 0;
+            String lastSummary = "";
+            for (com.example.budgetapp.ai.TransactionDraft draft : validDrafts) {
+                Transaction tx = draft.toTransaction();
+                long txId = db.transactionDao().insertAndReturnId(tx);
+                if (tx.assetId > 0) {
+                    AssetAccount asset = db.assetAccountDao().getAssetByIdSync(tx.assetId);
+                    if (asset != null) {
+                        if (tx.type == 1) asset.amount += tx.amount;
+                        else if (tx.type == 0) asset.amount -= tx.amount;
+                        asset.updateTime = System.currentTimeMillis();
+                        db.assetAccountDao().update(asset);
+                    }
+                }
+                savedCount++;
+                String typeStr = tx.type == 1 ? "收入" : "支出";
+                lastSummary = String.format(Locale.CHINA, "%s ¥%.2f [%s]", typeStr, tx.amount, formatCatLabel(tx.category, tx.subCategory));
+                logTrack(context, String.format(Locale.CHINA, "[AI兜底静默入账] txId=%d %s 备注=%s", txId, lastSummary, tx.note));
+            }
+
+            if (savedCount > 0) {
+                BackupManager.triggerAutoUploadIfEnabled(context);
+                showQuickToast(context, savedCount == 1
+                        ? "AI兜底已入账：" + lastSummary
+                        : "AI兜底已入账 " + savedCount + " 笔账单");
+            }
+        } catch (Throwable t) {
+            logTrack(context, "[AI兜底] 识别异常: " + t.getMessage());
+        }
+    }
+
+    private byte[] readFileBytes(java.io.File file) {
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(file);
+             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = fis.read(buf)) > 0) {
+                baos.write(buf, 0, len);
+            }
+            return baos.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private String formatCatLabel(String cat, String subCat) {

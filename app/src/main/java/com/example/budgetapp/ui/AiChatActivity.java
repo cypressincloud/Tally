@@ -394,6 +394,16 @@ public class AiChatActivity extends AppCompatActivity {
             }, 300);
             return;
         }
+
+        // 处理澎湃 OS 小爱未触发记账时的截图重定向
+        String fallbackPath = intent.getStringExtra(com.example.budgetapp.xiaoai.XiaoAiHookConfig.EXTRA_SCREENSHOT_PATH);
+        if (fallbackPath != null && !fallbackPath.trim().isEmpty()) {
+            java.io.File file = new java.io.File(fallbackPath);
+            if (file.exists()) {
+                handleImageUri(Uri.fromFile(file));
+                return;
+            }
+        }
         
         // 处理图片分享
         String action = intent.getAction();
@@ -549,11 +559,17 @@ public class AiChatActivity extends AppCompatActivity {
                 scaleBitmap(bitmap, 1200).compress(Bitmap.CompressFormat.JPEG, 85, outputStream);
                 byte[] imageBytes = outputStream.toByteArray();
 
+                // 趁视觉/OCR网络请求耗时期间并行预热本地向量模型，确保返回后即可零延迟推理
+                if (com.example.budgetapp.vector.VectorConfig.isEnabled(this)) {
+                    com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
+                }
+
                 // ================= 优先级 1：优先尝试视觉模型 =================
                 if (aiConfig.isVisionReady()) {
                     runOnUiThread(() -> updateMessage(statusIndex, "正在用视觉模型重新识别..."));
                     try {
                         List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, "image/jpeg");
+                        applyVectorCategoryFirst(drafts);
                         List<AssetAccount> assets = loadAccountingAssets();
                         runOnUiThread(() -> {
                             isRefreshing = false;
@@ -573,6 +589,7 @@ public class AiChatActivity extends AppCompatActivity {
                     if (ocrResult.hasText()) {
                         runOnUiThread(() -> updateMessage(statusIndex, "OCR 已提取文字，正在重新生成账单..."));
                         List<TransactionDraft> drafts = aiClient.parseText(this, ocrResult.buildPrompt());
+                        applyVectorCategoryFirst(drafts);
                         List<AssetAccount> assets = loadAccountingAssets();
                         runOnUiThread(() -> {
                             isRefreshing = false;
@@ -609,16 +626,90 @@ public class AiChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 截图记账分类策略：先通过本地向量模型判断分类，
+     * 仅当向量模型未开启、未就绪或置信度低于阈值（predict 返回 null）时，保留 AI 的分类判断。
+     * 必须在后台线程调用。
+     */
+    private void applyVectorCategoryFirst(List<TransactionDraft> drafts) {
+        if (drafts == null || drafts.isEmpty()) return;
+        if (!com.example.budgetapp.vector.VectorConfig.isEnabled(this)) return;
+
+        boolean subEnabled = CategoryManager.isSubCategoryEnabled(this);
+        List<String> expenseCats = CategoryManager.getExpenseCategories(this);
+        List<String> incomeCats = CategoryManager.getIncomeCategories(this);
+
+        for (TransactionDraft draft : drafts) {
+            if (draft == null || draft.isTransfer || (draft.type != 0 && draft.type != 1)) {
+                continue;
+            }
+            String queryText = draft.note != null ? draft.note.trim() : "";
+            if (queryText.isEmpty()) {
+                continue;
+            }
+            try {
+                com.example.budgetapp.vector.CategoryPredictor.Prediction pred =
+                        com.example.budgetapp.vector.CategoryPredictor.predict(this, queryText, draft.type);
+                if (pred == null || pred.source != 0 || pred.category == null || pred.category.isEmpty()) {
+                    // 置信度低或未命中：回退使用 AI 给出的分类
+                    android.util.Log.d("AiChatActivity",
+                            "Screenshot vector low-confidence/miss for [" + queryText + "], fallback to AI: "
+                                    + draft.category + "/" + draft.subCategory);
+                    continue;
+                }
+
+                List<String> validParents = (draft.type == 1) ? incomeCats : expenseCats;
+                if (validParents == null || !validParents.contains(pred.category)) {
+                    continue;
+                }
+
+                String aiCat = draft.category;
+                String aiSub = draft.subCategory;
+                draft.category = pred.category;
+
+                if (subEnabled) {
+                    List<String> validSubs = CategoryManager.getSubCategories(this, pred.category);
+                    if (pred.subCategory != null && !pred.subCategory.isEmpty()
+                            && validSubs != null && validSubs.contains(pred.subCategory)) {
+                        // 向量模型对二级分类也有高置信度命中
+                        draft.subCategory = pred.subCategory;
+                    } else if (pred.category.equals(aiCat)
+                            && aiSub != null && !aiSub.isEmpty()
+                            && validSubs != null && validSubs.contains(aiSub)) {
+                        // 一级分类与 AI 一致且向量二级未达阈值时，保留 AI 细分的有效二级分类
+                        draft.subCategory = aiSub;
+                    } else {
+                        draft.subCategory = "";
+                    }
+                } else {
+                    draft.subCategory = "";
+                }
+
+                android.util.Log.i("AiChatActivity",
+                        "Screenshot vector hit for [" + queryText + "]: " + pred
+                                + " (AI was: " + aiCat + "/" + aiSub + ")");
+            } catch (Throwable t) {
+                android.util.Log.w("AiChatActivity", "Vector classify failed, keep AI category", t);
+            }
+        }
+    }
+
     private void processImageAccounting(Bitmap bitmap, byte[] imageBytes, String mimeType) {
         int statusIndex = addMessage(ChatMessage.aiText("正在识别截图..."));
         isRefreshing = true;
         notifyRefreshStateChanged();
         new Thread(() -> {
+            // 趁视觉/OCR网络请求耗时期间并行预热本地向量模型，确保返回后即可零延迟推理
+            if (com.example.budgetapp.vector.VectorConfig.isEnabled(this)) {
+                com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
+            }
+
             // ================= 优先级 1：优先使用视觉模型 =================
             if (aiConfig.isVisionReady()) {
                 runOnUiThread(() -> updateMessage(statusIndex, "正在用视觉模型识别截图..."));
                 try {
                     List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, mimeType);
+                    applyVectorCategoryFirst(drafts);
                     List<AssetAccount> assets = loadAccountingAssets();
                     runOnUiThread(() -> {
                         isRefreshing = false;
@@ -641,6 +732,7 @@ public class AiChatActivity extends AppCompatActivity {
                     if (ocrResult.hasText()) {
                         runOnUiThread(() -> updateMessage(statusIndex, "OCR 已提取文字，正在用文本模型生成账单..."));
                         List<TransactionDraft> drafts = aiClient.parseText(this, ocrResult.buildPrompt());
+                        applyVectorCategoryFirst(drafts);
                         List<AssetAccount> assets = loadAccountingAssets();
                         runOnUiThread(() -> {
                             isRefreshing = false;
