@@ -109,6 +109,15 @@ public class PhotoActionActivity extends AppCompatActivity {
     
     // ... showOptionDialog 代码保持不变 ...
     private void showOptionDialog() {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
+            com.example.budgetapp.miuix.MiuixDialogHelper.showPhotoActionDialog(
+                    this,
+                    this::launchCamera,
+                    () -> pickPhotoLauncher.launch("image/*"),
+                    this::finish
+            );
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_photo_action, null);
         builder.setView(view);

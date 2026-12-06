@@ -503,6 +503,9 @@ object MiuixWallpaperGlass {
                 ?: hostView.rootView?.findViewById<View>(R.id.root_layout)
                 ?: hostView.rootView?.findViewById<View>(R.id.ai_chat_root)
                 ?: lastWallpaperRootRef?.get()
+            if (bgHost != null && bgHost.background != null) {
+                lastWallpaperRootRef = WeakReference(bgHost)
+            }
             val bgDrawable = bgHost?.background
             if (bgHost != null && bgDrawable != null && bgHost.width > 0 && bgHost.height > 0) {
                 val blurPx = TypedValue.applyDimension(

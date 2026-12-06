@@ -67,13 +67,11 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
-import top.yukonga.miuix.kmp.extra.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // =========================================================================
@@ -511,15 +509,29 @@ object MiuixAiModelManagerEntry {
 @Composable
 fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
     val context = LocalContext.current
-    val pageTitle = when (modelType) {
-        "vision" -> "视觉模型配置"
-        "audio" -> "音频模型配置"
-        else -> "文本模型配置"
+    var selectedTab by remember(modelType) {
+        mutableIntStateOf(
+            when (modelType) {
+                "vision" -> 1
+                "audio" -> 2
+                else -> 0
+            }
+        )
+    }
+    val activeModelType = when (selectedTab) {
+        1 -> "vision"
+        2 -> "audio"
+        else -> "text"
+    }
+    val activeTypeLabel = when (selectedTab) {
+        1 -> "视觉模型"
+        2 -> "音频模型"
+        else -> "文本模型"
     }
 
     var refreshTick by remember { mutableIntStateOf(0) }
-    val profiles = remember(modelType, refreshTick) {
-        AiModelProfile.loadProfilesByType(context, modelType).toList()
+    val profiles = remember(activeModelType, refreshTick) {
+        AiModelProfile.loadProfilesByType(context, activeModelType).toList()
     }
 
     var showEditDialog by remember { mutableStateOf(false) }
@@ -541,7 +553,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
     }
 
     MiuixAdaptiveScaffold(
-        title = pageTitle,
+        title = "模型预设管理",
         onBack = onBack,
         actions = {
             MiuixTopBarCircleButton(
@@ -563,6 +575,13 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                MiuixSlidingTabRow(
+                    tabs = listOf("文本模型", "视觉模型", "音频模型"),
+                    selectedTabIndex = selectedTab,
+                    onTabSelected = { selectedTab = it }
+                )
+            }
             if (profiles.isEmpty()) {
                 item {
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
@@ -573,13 +592,13 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "暂无配置，点击 + 按钮添加",
+                                text = "暂无${activeTypeLabel}预设，点击 + 按钮添加",
                                 fontSize = 14.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             TextButton(
-                                text = "添加模型配置",
+                                text = "添加${activeTypeLabel}配置",
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
                                 onClick = { openEditor(null) }
                             )
@@ -653,7 +672,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
 
     WindowDialog(
         show = showEditDialog,
-        title = if (editingProfile == null) "添加配置" else "编辑配置",
+        title = if (editingProfile == null) "添加${activeTypeLabel}配置" else "编辑${activeTypeLabel}配置",
         onDismissRequest = { showEditDialog = false }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -682,7 +701,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
                         }
                         val target = editingProfile
                         if (target == null) {
-                            AiModelProfile.addProfile(context, AiModelProfile(name, modelName, baseUrl, apiKey, modelType))
+                            AiModelProfile.addProfile(context, AiModelProfile(name, modelName, baseUrl, apiKey, activeModelType))
                             Toast.makeText(context, "添加成功", Toast.LENGTH_SHORT).show()
                         } else {
                             target.name = name
