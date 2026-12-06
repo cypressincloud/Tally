@@ -377,7 +377,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="小米澎湃 OS 4 三指上滑小爱 AI 记账劫持模块（需 Root + LSPosed）" />
+            android:value="小米澎湃 OS 4 三指上滑小爱 AI 记账劫持模块" />
         <meta-data
             android:name="xposedminversion"
             android:value="82" />
