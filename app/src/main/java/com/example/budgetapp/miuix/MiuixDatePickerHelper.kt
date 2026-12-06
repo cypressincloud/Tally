@@ -82,6 +82,7 @@ object MiuixDatePickerHelper {
             val bsd = d as BottomSheetDialog
             bsd.behavior.isDraggable = false
             bsd.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            MiuixViewStyler.applyHyperOsGlassWindow(context, bsd.window)
             val sheet = bsd.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             sheet?.setBackgroundResource(android.R.color.transparent)
         }
@@ -118,6 +119,7 @@ object MiuixDatePickerHelper {
             val bsd = d as BottomSheetDialog
             bsd.behavior.isDraggable = false
             bsd.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            MiuixViewStyler.applyHyperOsGlassWindow(context, bsd.window)
             val sheet = bsd.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             sheet?.setBackgroundResource(android.R.color.transparent)
         }
@@ -151,17 +153,34 @@ private fun MiuixDatePickerSheetContent(
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isDark = com.example.budgetapp.util.ThemeConfig.isMiuixEffectiveDark(context)
+    val isCustomBg = remember(context) { com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context) }
+
     BudgetMiuixTheme {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MiuixTheme.colorScheme.surface)
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        val baseScheme = MiuixTheme.colorScheme
+        val effectiveScheme = if (isCustomBg) {
+            baseScheme.copy(
+                primary = baseScheme.primary.copy(alpha = 0.88f),
+                secondaryContainer = baseScheme.secondaryContainer.copy(alpha = if (isDark) 0.56f else 0.64f)
+            )
+        } else baseScheme
+        val sheetBg = if (isDark) baseScheme.surfaceContainerHigh else baseScheme.surfaceContainer
+        MiuixTheme(colors = effectiveScheme) {
+            MiuixSubPageCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                cornerRadius = 28.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!isCustomBg) Modifier.background(sheetBg) else Modifier)
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
             Text(
                 text = "选择日期",
                 fontSize = 18.sp,
@@ -186,7 +205,7 @@ private fun MiuixDatePickerSheetContent(
                     value = year,
                     onValueChange = {
                         year = it
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                     },
                     range = 2000..2050,
                     label = { "${it}年" },
@@ -199,7 +218,7 @@ private fun MiuixDatePickerSheetContent(
                     value = month,
                     onValueChange = {
                         month = it
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                     },
                     range = 1..12,
                     label = { "${it}月" },
@@ -212,7 +231,7 @@ private fun MiuixDatePickerSheetContent(
                     value = day.coerceIn(1, maxDay),
                     onValueChange = {
                         day = it
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                     },
                     range = 1..maxDay,
                     label = { "${it}日" },
@@ -228,20 +247,22 @@ private fun MiuixDatePickerSheetContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TextButton(
+                MiuixGlassTextButton(
                     text = "取消",
                     onClick = onCancel,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
+                MiuixGlassTextButton(
                     text = "确定",
                     onClick = {
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.confirm(hostView)
                         onConfirm(year, month, day.coerceIn(1, maxDay))
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
+            }
+                }
             }
         }
     }
@@ -262,17 +283,34 @@ private fun MiuixTimePickerSheetContent(
         String.format(Locale.CHINA, "%02d:%02d", hour, minute)
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isDark = com.example.budgetapp.util.ThemeConfig.isMiuixEffectiveDark(context)
+    val isCustomBg = remember(context) { com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context) }
+
     BudgetMiuixTheme {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(MiuixTheme.colorScheme.surface)
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        val baseScheme = MiuixTheme.colorScheme
+        val effectiveScheme = if (isCustomBg) {
+            baseScheme.copy(
+                primary = baseScheme.primary.copy(alpha = 0.88f),
+                secondaryContainer = baseScheme.secondaryContainer.copy(alpha = if (isDark) 0.56f else 0.64f)
+            )
+        } else baseScheme
+        val sheetBg = if (isDark) baseScheme.surfaceContainerHigh else baseScheme.surfaceContainer
+        MiuixTheme(colors = effectiveScheme) {
+            MiuixSubPageCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                cornerRadius = 28.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!isCustomBg) Modifier.background(sheetBg) else Modifier)
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
             Text(
                 text = "选择时间",
                 fontSize = 18.sp,
@@ -297,7 +335,7 @@ private fun MiuixTimePickerSheetContent(
                     value = hour,
                     onValueChange = {
                         hour = it
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                     },
                     range = 0..23,
                     label = { String.format(Locale.CHINA, "%02d 时", it) },
@@ -310,7 +348,7 @@ private fun MiuixTimePickerSheetContent(
                     value = minute,
                     onValueChange = {
                         minute = it
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                     },
                     range = 0..59,
                     label = { String.format(Locale.CHINA, "%02d 分", it) },
@@ -326,20 +364,22 @@ private fun MiuixTimePickerSheetContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TextButton(
+                MiuixGlassTextButton(
                     text = "取消",
                     onClick = onCancel,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
+                MiuixGlassTextButton(
                     text = "确定",
                     onClick = {
-                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        com.example.budgetapp.util.HapticUtils.confirm(hostView)
                         onConfirm(hour, minute)
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
+                    primary = true
                 )
+            }
+                }
             }
         }
     }

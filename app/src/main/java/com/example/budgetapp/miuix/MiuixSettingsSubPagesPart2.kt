@@ -67,8 +67,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -147,7 +145,7 @@ private fun MiuixAutoAssetScreen(onBack: () -> Unit) {
         ) {
                 item {
                     SmallTitle(text = "常规设置")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "自动资产关联",
                             summary = "无障碍自动记账时根据关键字匹配对应账户",
@@ -175,7 +173,7 @@ private fun MiuixAutoAssetScreen(onBack: () -> Unit) {
 
                 item {
                     SmallTitle(text = "自动关联规则 (${rules.size})")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         if (rules.isEmpty()) {
                             Box(
                                 modifier = Modifier
@@ -258,7 +256,7 @@ private fun MiuixAutoAssetScreen(onBack: () -> Unit) {
                     onDismissRequest = { showDialog = false }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             SuperDropdown(
                                 title = "来源应用",
                                 items = supportedApps.map { it.value },
@@ -373,7 +371,7 @@ private fun MiuixCurrencySettingsScreen(onBack: () -> Unit) {
         ) {
                 item {
                     SmallTitle(text = "多币种开关")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "启用多币种支持",
                             summary = "记账和资产账户可自由选择不同货币单位",
@@ -401,7 +399,7 @@ private fun MiuixCurrencySettingsScreen(onBack: () -> Unit) {
                 if (enableCurrency) {
                     item {
                         SmallTitle(text = "默认货币")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             SuperArrow(
                                 title = "当前默认货币",
                                 summary = "$defaultCode ($defaultSymbol)",
@@ -532,7 +530,7 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
         ) {
                 item {
                     SmallTitle(text = "分类选项")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "启用二级分类",
                             summary = "点击一级分类后可继续细分二级分类",
@@ -564,7 +562,7 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
 
                 item {
                     SmallTitle(text = "点击分类可编辑、删除或管理二级分类")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -809,33 +807,36 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
         title = "自动记账日志",
         onBack = onBack,
         actions = {
-            IconButton(onClick = {
-                if (logs.isEmpty()) {
-                    Toast.makeText(activity, "当前没有可复制的日志", Toast.LENGTH_SHORT).show()
-                } else {
-                    val text = buildString {
-                        append("--- Tally 自动记账适配日志 ---\n")
-                        append("筛选应用: ${appLabels.getOrElse(safeIndex) { activeFilter }}\n\n")
-                        logs.reversed().forEach { append("[${it.time}] ${it.message}\n") }
+            MiuixTopBarCircleButton(
+                imageVector = MiuixIcons.Regular.Copy,
+                contentDescription = "复制日志",
+                onClick = {
+                    if (logs.isEmpty()) {
+                        Toast.makeText(activity, "当前没有可复制的日志", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val text = buildString {
+                            append("--- Tally 自动记账适配日志 ---\n")
+                            append("筛选应用: ${appLabels.getOrElse(safeIndex) { activeFilter }}\n\n")
+                            logs.reversed().forEach { append("[${it.time}] ${it.message}\n") }
+                        }
+                        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("Tally_AutoTrack_Log", text))
+                        Toast.makeText(activity, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
                     }
-                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Tally_AutoTrack_Log", text))
-                    Toast.makeText(activity, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
-                }
-            }) {
-                Icon(MiuixIcons.Regular.Copy, contentDescription = "复制日志")
-            }
-            IconButton(
-                modifier = Modifier.padding(end = 8.dp),
+                },
+                modifier = Modifier.padding(end = 6.dp)
+            )
+            MiuixTopBarCircleButton(
+                imageVector = MiuixIcons.Regular.Delete,
+                contentDescription = "清空日志",
                 onClick = {
                     AutoTrackLogManager.clearLogs(activity)
                     selectedPkgIndex = 0
                     refreshTick++
                     Toast.makeText(activity, "日志已清空", Toast.LENGTH_SHORT).show()
-                }
-            ) {
-                Icon(MiuixIcons.Regular.Delete, contentDescription = "清空日志")
-            }
+                },
+                modifier = Modifier.padding(end = 14.dp)
+            )
         }
     ) { paddingValues, listState ->
         LazyColumn(
@@ -850,7 +851,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "开启日志抓取",
                             summary = "记录无障碍服务捕获的界面文本以便排查规则",
@@ -877,7 +878,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
 
                 if (logs.isEmpty()) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -894,7 +895,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                     }
                 } else {
                     items(logs) { entry ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()

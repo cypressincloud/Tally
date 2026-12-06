@@ -76,7 +76,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         // 动态创建一个日期头部 TextView
         TextView tvHeader = new TextView(context);
         tvHeader.setTextSize(13);
-        tvHeader.setTextColor(ContextCompat.getColor(context, R.color.text_secondary));
+        tvHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
         tvHeader.setPadding(dpToPx(context, 20), dpToPx(context, 16), dpToPx(context, 20), dpToPx(context, 8));
         tvHeader.setVisibility(View.GONE);
 
@@ -209,8 +209,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             }
             
             // 恢复其他文字的正常颜色
-            int textColorPrimary = ContextCompat.getColor(context, R.color.text_primary);
-            int textColorSecondary = ContextCompat.getColor(context, R.color.text_secondary);
+            int textColorPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_primary);
+            int textColorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary);
             holder.tvDate.setTextColor(textColorPrimary); // 分类
             holder.tvSubCategory.setTextColor(textColorSecondary); // 二级分类
             holder.tvNote.setTextColor(textColorSecondary); // 备注

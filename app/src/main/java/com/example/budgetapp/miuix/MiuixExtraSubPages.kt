@@ -70,8 +70,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -116,7 +114,7 @@ fun MiuixAssetCategorySettingsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "开启资产分类",
                         summary = if (enabled) "点击分类可编辑，长按可删除" else "开启后可添加、编辑资产分类",
@@ -131,7 +129,7 @@ fun MiuixAssetCategorySettingsScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "已有分类")
-                Card(
+                MiuixSubPageCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .alpha(if (enabled) 1f else 0.45f)
@@ -294,7 +292,6 @@ fun MiuixAssetCategorySettingsScreen(onBack: () -> Unit) {
             TextButton(text = "取消", onClick = { deletingCategory = null }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "删除",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     val target = deletingCategory ?: return@TextButton
                     val updated = categories.filterNot { it == target }
@@ -368,7 +365,7 @@ fun MiuixKeywordSettingScreen(onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "目标应用")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     if (appEntries.isNotEmpty()) {
                         SuperDropdown(
                             title = "选择监听应用",
@@ -383,7 +380,7 @@ fun MiuixKeywordSettingScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "添加触发关键字")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -427,7 +424,7 @@ fun MiuixKeywordSettingScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "已配置关键字（${items.size}）")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     if (items.isEmpty()) {
                         Text(
                             text = "暂无触发关键字",
@@ -485,7 +482,6 @@ fun MiuixKeywordSettingScreen(onBack: () -> Unit) {
             TextButton(text = "取消", onClick = { deletingItem = null }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "删除",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     val target = deletingItem ?: return@TextButton
                     KeywordManager.removeKeyword(context, currentPkg, target.type, target.keyword)
@@ -569,7 +565,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
         ) {
             if (profiles.isEmpty()) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -598,7 +594,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
                     } else {
                         "未设置"
                     }
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -715,7 +711,6 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
             TextButton(text = "取消", onClick = { deletingProfile = null }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "删除",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     val target = deletingProfile ?: return@TextButton
                     AiModelProfile.deleteProfile(context, target.id)
@@ -816,7 +811,7 @@ fun MiuixAiCategoryRuleScreen(onBack: () -> Unit) {
         ) {
             if (rules.isEmpty()) {
                 item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -840,7 +835,7 @@ fun MiuixAiCategoryRuleScreen(onBack: () -> Unit) {
             } else {
                 item {
                     SmallTitle(text = "已配置规则（${rules.size}，长按可删除）")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         rules.forEachIndexed { idx, rule ->
                             val typeStr = if (rule.type == 0) "支出" else "收入"
                             val catDesc = if (!rule.subCategory.isNullOrEmpty()) {
@@ -1088,7 +1083,6 @@ fun MiuixAiCategoryRuleScreen(onBack: () -> Unit) {
             TextButton(text = "取消", onClick = { deletingTarget = null }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "删除",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     val target = deletingTarget ?: return@TextButton
                     AiCategoryRuleManager.deleteRule(context, target.second)
@@ -1175,7 +1169,7 @@ fun MiuixAiPromptEditorScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1199,7 +1193,7 @@ fun MiuixAiPromptEditorScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(title = "查看规则说明", onClick = { showRulesDialog = true })
                     SuperArrow(title = "从文件导入 (.txt)", onClick = { callbacks.onImportRequest() })
                     SuperArrow(
@@ -1218,7 +1212,7 @@ fun MiuixAiPromptEditorScreen(
 
             item {
                 SmallTitle(text = "静态规则模板")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         TextField(
                             value = promptText,
@@ -1274,7 +1268,6 @@ fun MiuixAiPromptEditorScreen(
             TextButton(text = "取消", onClick = { showClearDialog = false }, modifier = Modifier.weight(1f))
             TextButton(
                 text = "清空",
-                colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     bridge.promptState.value = ""
                     Toast.makeText(context, "已清空编辑器内容", Toast.LENGTH_SHORT).show()

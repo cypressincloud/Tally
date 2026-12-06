@@ -41,7 +41,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -158,7 +157,7 @@ fun MiuixThemeSettingsScreen(
         ) {
                 item {
                     SmallTitle(text = "主题模式")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "界面主题",
                             summary = "切换传统界面或 Miuix (HyperOS) 风格界面",
@@ -185,7 +184,7 @@ fun MiuixThemeSettingsScreen(
 
                 item {
                     SmallTitle(text = "Miuix 外观配置")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "深浅色与 Monet 取色",
                             summary = colorModeItems.getOrElse(selectedColorMode) { "跟随系统" },
@@ -211,11 +210,11 @@ fun MiuixThemeSettingsScreen(
                 }
 
                 item {
-                    SmallTitle(text = "自定义背景（澎湃玻璃化）")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    SmallTitle(text = "自定义背景")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "开启自定义背景",
-                            summary = "支持分别设置日间/夜间壁纸，卡片自动澎湃玻璃化",
+                            summary = "支持分别设置日间/夜间壁纸",
                             checked = customBgEnabled,
                             onCheckedChange = { checked ->
                                 customBgEnabled = checked
@@ -285,7 +284,7 @@ fun MiuixThemeSettingsScreen(
 
                 item {
                     SmallTitle(text = "Miuix 视觉预览")
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

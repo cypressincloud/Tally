@@ -1,0 +1,562 @@
+package com.example.budgetapp.util
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import com.example.budgetapp.MainActivity
+import com.example.budgetapp.database.AppDatabase
+import com.example.budgetapp.database.AssetAccount
+import com.example.budgetapp.database.Goal
+import com.example.budgetapp.database.RecurringRule
+import com.example.budgetapp.database.RenewalItem
+import com.example.budgetapp.database.Transaction
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
+
+/**
+ * 演示数据模式管理器：
+ * - 开启时切换至独立数据库 `budget_demo_database` 并填充覆盖上月/本月/下月及全模块的固定虚拟数据；
+ * - 备份用户与数据相关的 SharedPreferences（预算、分类、自动续费、模块开关、加班薪资等），
+ *   不影响主题、壁纸、振动、WebDAV 凭据、生物识别等个性化配置；
+ * - 关闭时完整恢复用户原有偏好设置并切回真实数据库 `budget_database`，真实数据零污染。
+ */
+object DemoModeManager {
+
+    private const val APP_PREFS = "app_prefs"
+    private const val CATEGORY_PREFS = "category_prefs"
+    private const val BACKUP_APP_PREFS = "demo_backup_app_prefs"
+    private const val BACKUP_CATEGORY_PREFS = "demo_backup_category_prefs"
+    private const val KEY_DEMO_MODE = "demo_mode_enabled"
+    private const val DEMO_DB_NAME = "budget_demo_database"
+    private const val ABSENT_MARKER = "__DEMO_KEY_ABSENT__"
+
+    private val MANAGED_APP_KEYS = listOf(
+        "is_budget_enabled",
+        "is_detailed_budget_enabled",
+        "monthly_budget",
+        "budget_start_time",
+        "last_budget_tab",
+        "key_enable_assets_module",
+        "enable_details_module",
+        "key_default_asset_id",
+        "key_renewal_list_json",
+        "weekday_overtime_rate",
+        "holiday_overtime_rate",
+        "monthly_base_salary"
+    )
+
+    @JvmStatic
+    fun isDemoMode(context: Context): Boolean {
+        return context.applicationContext
+            .getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DEMO_MODE, false)
+    }
+
+    @JvmStatic
+    fun enableDemoMode(context: Context, onComplete: Runnable?) {
+        val appContext = context.applicationContext
+        AppDatabase.databaseWriteExecutor.execute {
+            try {
+                if (!isDemoMode(appContext)) {
+                    backupUserPrefs(appContext)
+                }
+
+                // 1. 先标记演示模式并重置数据库单例，使后续 getDatabase() 指向独立演示库
+                appContext.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_DEMO_MODE, true)
+                    .commit()
+
+                AppDatabase.resetInstance()
+                appContext.deleteDatabase(DEMO_DB_NAME)
+
+                // 2. 填充固定演示数据
+                val db = AppDatabase.getDatabase(appContext)
+                val defaultAssetId = seedDemoDatabase(db)
+
+                // 3. 写入与演示数据匹配的预算、分类、续费、加班薪资及模块开关配置
+                applyDemoPrefs(appContext, defaultAssetId)
+            } finally {
+                if (onComplete != null) {
+                    Handler(Looper.getMainLooper()).post(onComplete)
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun disableDemoMode(context: Context, onComplete: Runnable?) {
+        val appContext = context.applicationContext
+        AppDatabase.databaseWriteExecutor.execute {
+            try {
+                // 1. 恢复用户原有的 SharedPreferences
+                restoreUserPrefs(appContext)
+
+                // 2. 关闭演示模式标志并切回真实数据库
+                appContext.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_DEMO_MODE, false)
+                    .commit()
+
+                AppDatabase.resetInstance()
+                appContext.deleteDatabase(DEMO_DB_NAME)
+            } finally {
+                if (onComplete != null) {
+                    Handler(Looper.getMainLooper()).post(onComplete)
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun restartToMain(context: Context) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    // =========================================================================
+    // 偏好设置快照与恢复
+    // =========================================================================
+
+    private fun backupUserPrefs(context: Context) {
+        val appPrefs = context.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+        val backupApp = context.getSharedPreferences(BACKUP_APP_PREFS, Context.MODE_PRIVATE)
+        val appAll = appPrefs.all
+
+        val keysToBackup = LinkedHashSet<String>(MANAGED_APP_KEYS)
+        for (key in appAll.keys) {
+            if (key.startsWith("budget_")) {
+                keysToBackup.add(key)
+            }
+        }
+
+        val appEditor = backupApp.edit().clear()
+        appEditor.putStringSet("__backed_up_keys__", keysToBackup)
+        for (key in keysToBackup) {
+            putPrefValue(appEditor, key, appAll[key])
+        }
+        appEditor.commit()
+
+        // 完整备份分类配置（category_prefs 仅存放分类及二级分类）
+        val catPrefs = context.getSharedPreferences(CATEGORY_PREFS, Context.MODE_PRIVATE)
+        val backupCat = context.getSharedPreferences(BACKUP_CATEGORY_PREFS, Context.MODE_PRIVATE)
+        val catEditor = backupCat.edit().clear()
+        for ((key, value) in catPrefs.all) {
+            putPrefValue(catEditor, key, value)
+        }
+        catEditor.commit()
+    }
+
+    private fun restoreUserPrefs(context: Context) {
+        val appPrefs = context.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+        val backupApp = context.getSharedPreferences(BACKUP_APP_PREFS, Context.MODE_PRIVATE)
+        val appEditor = appPrefs.edit()
+
+        // 先移除演示模式写入的所有 budget_* 键
+        for (key in appPrefs.all.keys) {
+            if (key.startsWith("budget_")) {
+                appEditor.remove(key)
+            }
+        }
+
+        val backedUpKeys = backupApp.getStringSet("__backed_up_keys__", emptySet()) ?: emptySet()
+        val backupAll = backupApp.all
+        for (key in backedUpKeys) {
+            val value = backupAll[key]
+            if (value == null || value == ABSENT_MARKER) {
+                appEditor.remove(key)
+            } else {
+                putPrefValue(appEditor, key, value)
+            }
+        }
+        appEditor.commit()
+        backupApp.edit().clear().commit()
+
+        // 恢复分类配置
+        val catPrefs = context.getSharedPreferences(CATEGORY_PREFS, Context.MODE_PRIVATE)
+        val backupCat = context.getSharedPreferences(BACKUP_CATEGORY_PREFS, Context.MODE_PRIVATE)
+        val catEditor = catPrefs.edit().clear()
+        for ((key, value) in backupCat.all) {
+            putPrefValue(catEditor, key, value)
+        }
+        catEditor.commit()
+        backupCat.edit().clear().commit()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun putPrefValue(editor: SharedPreferences.Editor, key: String, value: Any?) {
+        when (value) {
+            null -> editor.putString(key, ABSENT_MARKER)
+            is Boolean -> editor.putBoolean(key, value)
+            is Int -> editor.putInt(key, value)
+            is Float -> editor.putFloat(key, value)
+            is Long -> editor.putLong(key, value)
+            is String -> editor.putString(key, value)
+            is Set<*> -> editor.putStringSet(key, HashSet(value as Set<String>))
+        }
+    }
+
+    private fun applyDemoPrefs(context: Context, defaultAssetId: Int) {
+        val today = LocalDate.now()
+        val lastMonth = YearMonth.from(today).minusMonths(1)
+        val currMonth = YearMonth.from(today)
+        val nextMonth = YearMonth.from(today).plusMonths(1)
+        val budgetStartMs = today.minusMonths(2).withDayOfMonth(1)
+            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        val appPrefs = context.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE)
+        val editor = appPrefs.edit()
+        // 清理旧的 budget_cat_* 避免残留
+        for (key in appPrefs.all.keys) {
+            if (key.startsWith("budget_")) {
+                editor.remove(key)
+            }
+        }
+        editor.putBoolean("is_budget_enabled", true)
+        editor.putBoolean("is_detailed_budget_enabled", true)
+        editor.putFloat("monthly_budget", 5200f)
+        editor.putLong("budget_start_time", budgetStartMs)
+        editor.putFloat("budget_${lastMonth.year}_${lastMonth.monthValue}", 5200f)
+        editor.putFloat("budget_${currMonth.year}_${currMonth.monthValue}", 5200f)
+        editor.putFloat("budget_${nextMonth.year}_${nextMonth.monthValue}", 5200f)
+
+        // 详细分类预算（合计 5200）
+        editor.putFloat("budget_cat_餐饮", 1400f)
+        editor.putFloat("budget_cat_交通", 350f)
+        editor.putFloat("budget_cat_购物", 900f)
+        editor.putFloat("budget_cat_娱乐", 450f)
+        editor.putFloat("budget_cat_居家", 1600f)
+        editor.putFloat("budget_cat_医疗", 250f)
+        editor.putFloat("budget_cat_教育", 250f)
+
+        // 开启资产与明细模块，设置默认资产与薪资标准
+        editor.putBoolean("key_enable_assets_module", true)
+        editor.putBoolean("enable_details_module", true)
+        editor.putInt("key_default_asset_id", defaultAssetId)
+        editor.putFloat("weekday_overtime_rate", 65f)
+        editor.putFloat("holiday_overtime_rate", 130f)
+        editor.putFloat("monthly_base_salary", 12500f)
+        editor.commit()
+
+        // 演示分类与二级分类
+        val catPrefs = context.getSharedPreferences(CATEGORY_PREFS, Context.MODE_PRIVATE)
+        catPrefs.edit()
+            .putString("key_expense_categories", "餐饮,交通,购物,娱乐,医疗,教育,居家,自定义")
+            .putString("key_income_categories", "工资,奖金,投资,兼职,礼金,自定义")
+            .putBoolean("enable_sub_category", true)
+            .putString("sub_cat_餐饮", "早餐,午餐,晚餐,咖啡饮品,零食水果,聚餐")
+            .putString("sub_cat_交通", "地铁公交,打车,加油停车,高铁机票")
+            .putString("sub_cat_购物", "日用百货,服饰鞋包,数码配件,美妆护肤")
+            .putString("sub_cat_娱乐", "电影演出,游戏会员,运动健身,旅行")
+            .putString("sub_cat_医疗", "门诊挂号,药品保健,体检")
+            .putString("sub_cat_教育", "书籍资料,在线课程,考试培训")
+            .putString("sub_cat_居家", "房租,水电煤,物业宽带,家政维修")
+            .putString("sub_cat_工资", "基本工资,补贴津贴")
+            .putString("sub_cat_奖金", "绩效奖金,项目奖金")
+            .putString("sub_cat_投资", "基金收益,定期利息,股票分红")
+            .putString("sub_cat_兼职", "设计咨询,稿费")
+            .commit()
+
+        // 演示自动续费项目
+        val renewals = listOf(
+            RenewalItem().apply {
+                period = "Month"
+                year = today.year
+                month = today.monthValue
+                day = 5
+                `object` = "Apple Music 个人版"
+                amount = 11.0f
+            },
+            RenewalItem().apply {
+                period = "Month"
+                year = today.year
+                month = today.monthValue
+                day = 12
+                `object` = "iCloud+ 200GB 存储"
+                amount = 21.0f
+            },
+            RenewalItem().apply {
+                period = "Year"
+                year = today.year
+                month = 10
+                day = 18
+                `object` = "B站年度大会员"
+                amount = 148.0f
+            },
+            RenewalItem().apply {
+                period = "Year"
+                year = today.year
+                month = 6
+                day = 1
+                `object` = "WPS 超级会员"
+                amount = 178.0f
+            }
+        )
+        AssistantConfig(context).saveRenewalList(renewals)
+    }
+
+    // =========================================================================
+    // 演示数据库填充：资产 / 目标 / 周期规则 / 上月+本月+下月账单
+    // =========================================================================
+
+    private fun seedDemoDatabase(db: AppDatabase): Int {
+        val today = LocalDate.now()
+        val lastMonth = YearMonth.from(today).minusMonths(1)
+        val currMonth = YearMonth.from(today)
+        val nextMonth = YearMonth.from(today).plusMonths(1)
+        val nowMs = System.currentTimeMillis()
+
+        // 1. 资产账户（覆盖全部 5 种类型：资产、理财、负债、分期、借出）
+        val assetDao = db.assetAccountDao()
+        val demoAssets = listOf(
+            AssetAccount("招商银行储蓄卡", 28650.00, 0).apply {
+                assetCategory = "银行卡"
+                updateTime = nowMs - 1000L
+            },
+            AssetAccount("支付宝余额宝", 12480.50, 0).apply {
+                assetCategory = "线上钱包"
+                updateTime = nowMs - 2000L
+            },
+            AssetAccount("微信零钱", 3260.80, 0).apply {
+                assetCategory = "线上钱包"
+                updateTime = nowMs - 3000L
+            },
+            AssetAccount("交通银行工资卡", 15800.00, 0).apply {
+                assetCategory = "银行卡"
+                updateTime = nowMs - 4000L
+            },
+            AssetAccount("现金钱包", 850.00, 0).apply {
+                assetCategory = "现金"
+                updateTime = nowMs - 5000L
+            },
+            // 理财 (type = 3)
+            AssetAccount("招商一年定期存款", 50000.00, 3).apply {
+                isFixedTerm = true
+                durationMonths = 12
+                interestRate = 2.35
+                expectedReturn = 51175.00
+                depositDate = ts(lastMonth.minusMonths(2), 1, 10, 0)
+                isCompoundInterest = false
+                updateTime = nowMs - 6000L
+            },
+            AssetAccount("沪深300指数基金", 22600.00, 3).apply {
+                isFixedTerm = false
+                durationMonths = 0
+                interestRate = 4.20
+                expectedReturn = 23549.20
+                depositDate = ts(lastMonth.minusMonths(5), 15, 14, 30)
+                isCompoundInterest = true
+                updateTime = nowMs - 7000L
+            },
+            // 负债 (type = 1)
+            AssetAccount("招商银行信用卡", 2480.00, 1).apply {
+                updateTime = nowMs - 8000L
+            },
+            AssetAccount("支付宝花呗", 690.50, 1).apply {
+                updateTime = nowMs - 9000L
+            },
+            // 分期 (type = 4)
+            AssetAccount("MacBook Pro 14寸分期", 14388.00, 4).apply {
+                totalInstallments = 12
+                installmentAmount = 1199.00
+                paidInstallments = "[1,2,3,4,5]"
+                updateTime = nowMs - 10000L
+            },
+            // 借出 (type = 2)
+            AssetAccount("借给小林", 1500.00, 2).apply {
+                updateTime = nowMs - 11000L
+            }
+        )
+        demoAssets.forEach { assetDao.insert(it) }
+
+        val savedAssets = assetDao.getAllAssetsSync()
+        fun assetIdOf(name: String): Int = savedAssets.firstOrNull { it.name == name }?.id ?: 0
+
+        val idCmb = assetIdOf("招商银行储蓄卡")
+        val idAlipay = assetIdOf("支付宝余额宝")
+        val idWechat = assetIdOf("微信零钱")
+        val idBocom = assetIdOf("交通银行工资卡")
+        val idCredit = assetIdOf("招商银行信用卡")
+
+        // 2. 储蓄目标（包含优先目标、进行中目标与已完成目标）
+        val goalDao = db.goalDao()
+        goalDao.insertAll(
+            listOf(
+                Goal("欧洲秋季旅行基金", 25000.0, 14800.0, true, ts(lastMonth.minusMonths(1), 5, 9, 0)),
+                Goal("索尼微单相机", 12000.0, 6500.0, false, ts(lastMonth.minusMonths(1), 12, 18, 0)),
+                Goal("家庭应急备用金", 50000.0, 32000.0, false, ts(lastMonth.minusMonths(2), 1, 10, 0)),
+                Goal("降噪耳机心愿", 2299.0, 2299.0, false, ts(lastMonth.minusMonths(1), 2, 12, 0)).apply {
+                    isFinished = true
+                    finishedDate = ts(lastMonth, 18, 20, 15)
+                }
+            )
+        )
+
+        // 3. 周期记账规则
+        val ruleDao = db.recurringRuleDao()
+        val rentRuleId = ruleDao.insert(
+            RecurringRule().apply {
+                type = 0
+                amount = 1400.0
+                currencySymbol = "¥"
+                category = "居家"
+                subCategory = "房租"
+                assetId = idCmb
+                periodUnit = "MONTH"
+                periodInterval = 1
+                startDate = ts(lastMonth, 5, 0, 0)
+                triggerTime = "08:00"
+                note = "合租主卧月租"
+                isEnabled = true
+            }
+        ).toInt()
+        val salaryRuleId = ruleDao.insert(
+            RecurringRule().apply {
+                type = 1
+                amount = 12500.0
+                currencySymbol = "¥"
+                category = "工资"
+                subCategory = "基本工资"
+                assetId = idBocom
+                periodUnit = "MONTH"
+                periodInterval = 1
+                startDate = ts(lastMonth, 10, 0, 0)
+                triggerTime = "09:30"
+                note = "月度基本薪资"
+                isEnabled = true
+            }
+        ).toInt()
+        val gymRuleId = ruleDao.insert(
+            RecurringRule().apply {
+                type = 0
+                amount = 199.0
+                currencySymbol = "¥"
+                category = "娱乐"
+                subCategory = "运动健身"
+                assetId = idAlipay
+                periodUnit = "MONTH"
+                periodInterval = 1
+                startDate = ts(lastMonth, 1, 0, 0)
+                triggerTime = "10:00"
+                note = "健身房月卡"
+                isEnabled = true
+            }
+        ).toInt()
+
+        // 4. 交易记录：上月 + 本月 + 下月
+        val txs = mutableListOf<Transaction>()
+
+        // ---------------- 上月 ----------------
+        txs += makeTx(ts(lastMonth, 1, 10, 0), 0, "娱乐", "运动健身", 199.0, "健身房月卡", "自动续扣", idAlipay, recurringId = gymRuleId)
+        txs += makeTx(ts(lastMonth, 2, 8, 25), 0, "餐饮", "早餐", 18.5, "豆浆油条鸡蛋", "", idWechat)
+        txs += makeTx(ts(lastMonth, 3, 12, 15), 0, "餐饮", "午餐", 42.0, "轻食沙拉套餐", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 4, 19, 10), 0, "交通", "地铁公交", 80.0, "交通卡充值", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 5, 8, 0), 0, "居家", "房租", 1400.0, "合租主卧月租", "按月转账", idCmb, recurringId = rentRuleId)
+        txs += makeTx(ts(lastMonth, 6, 15, 20), 0, "餐饮", "咖啡饮品", 32.0, "冰美式 + 拿铁", "", idWechat)
+        txs += makeTx(ts(lastMonth, 8, 20, 40), 0, "购物", "日用百货", 168.0, "纸巾洗衣液囤货", "京东自营", idCredit)
+        txs += makeTx(ts(lastMonth, 10, 9, 30), 1, "工资", "基本工资", 12500.0, "上月工资入账", "", idBocom, recurringId = salaryRuleId)
+        txs += makeTx(ts(lastMonth, 11, 10, 15), 2, "资产互转", "", 3000.0, "招商银行储蓄卡 -> 支付宝余额宝", "月度定投划转", idCmb, excludeBudget = true)
+        txs += makeTx(ts(lastMonth, 12, 21, 30), 1, "加班", "", 195.0, "工作日加班 3.0 小时", "版本上线联调", idBocom)
+        txs += makeTx(ts(lastMonth, 13, 18, 45), 0, "餐饮", "聚餐", 268.0, "部门火锅聚餐", "", idWechat)
+        txs += makeTx(ts(lastMonth, 14, 14, 10), 0, "教育", "书籍资料", 126.0, "设计心理学与架构书", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 15, 16, 0), 1, "奖金", "绩效奖金", 1800.0, "季度绩效发放", "", idBocom)
+        txs += makeTx(ts(lastMonth, 16, 11, 30), 0, "医疗", "药品保健", 95.0, "维生素与常备药", "", idWechat)
+        txs += makeTx(ts(lastMonth, 18, 19, 50), 0, "购物", "服饰鞋包", 459.0, "秋季通勤外套", "", idCredit)
+        txs += makeTx(ts(lastMonth, 19, 13, 20), 0, "餐饮", "午餐", 56.0, "日式豚骨拉面", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 20, 17, 30), 1, "加班", "", 520.0, "周末加班 4.0 小时", "大促保障值班", idBocom)
+        txs += makeTx(ts(lastMonth, 21, 20, 15), 0, "娱乐", "电影演出", 118.0, "IMAX 电影票两张", "", idWechat)
+        txs += makeTx(ts(lastMonth, 22, 15, 0), 1, "投资", "基金收益", 420.5, "指数基金阶段分红", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 23, 9, 40), 0, "居家", "水电煤", 164.5, "水电燃气账单", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 25, 18, 10), 0, "餐饮", "零食水果", 88.0, "阳光玫瑰与车厘子", "", idWechat)
+        txs += makeTx(ts(lastMonth, 26, 22, 5), 0, "交通", "打车", 64.0, "晚归网约车", "", idAlipay)
+        txs += makeTx(ts(lastMonth, 27, 12, 40), 0, "餐饮", "晚餐", 136.0, "粤式茶餐厅", "", idWechat)
+        txs += makeTx(ts(lastMonth, 28, 16, 30), 0, "购物", "数码配件", 229.0, "氮化镓 65W 充电器", "", idCredit)
+
+        // ---------------- 本月 ----------------
+        txs += makeTx(ts(currMonth, 1, 10, 0), 0, "娱乐", "运动健身", 199.0, "健身房月卡", "自动续扣", idAlipay, recurringId = gymRuleId)
+        txs += makeTx(ts(currMonth, 2, 8, 30), 0, "餐饮", "早餐", 22.0, "生煎包 + 鲜奶", "", idWechat)
+        txs += makeTx(ts(currMonth, 3, 12, 20), 0, "餐饮", "午餐", 48.0, "牛肉拌饭套餐", "", idAlipay)
+        txs += makeTx(ts(currMonth, 4, 18, 50), 0, "交通", "地铁公交", 100.0, "本月地铁充值", "", idAlipay)
+        txs += makeTx(ts(currMonth, 5, 8, 0), 0, "居家", "房租", 1400.0, "合租主卧月租", "按月转账", idCmb, recurringId = rentRuleId)
+        txs += makeTx(ts(currMonth, 5, 11, 15), 0, "娱乐", "游戏会员", 11.0, "Apple Music 自动续费", "", idAlipay)
+        txs += makeTx(ts(currMonth, 6, 21, 0), 1, "加班", "", 130.0, "工作日加班 2.0 小时", "需求评审整理", idBocom)
+        txs += makeTx(ts(currMonth, 7, 19, 30), 0, "餐饮", "聚餐", 312.0, "朋友聚会烤肉", "", idWechat)
+        txs += makeTx(ts(currMonth, 8, 15, 10), 0, "购物", "日用百货", 185.0, "洗护用品补货", "", idCredit)
+        txs += makeTx(ts(currMonth, 9, 13, 0), 0, "餐饮", "咖啡饮品", 36.0, "燕麦拿铁", "", idWechat)
+        txs += makeTx(ts(currMonth, 10, 9, 30), 1, "工资", "基本工资", 12500.0, "本月工资入账", "", idBocom, recurringId = salaryRuleId)
+        txs += makeTx(ts(currMonth, 11, 17, 20), 0, "医疗", "门诊挂号", 142.0, "口腔洁牙护理", "", idWechat)
+        txs += makeTx(ts(currMonth, 12, 10, 0), 2, "资产互转", "", 2000.0, "招商银行储蓄卡 -> 微信零钱", "日常零用划转", idCmb, excludeBudget = true)
+        txs += makeTx(ts(currMonth, 12, 14, 15), 0, "娱乐", "游戏会员", 21.0, "iCloud+ 200GB 续费", "", idAlipay)
+        txs += makeTx(ts(currMonth, 13, 20, 40), 0, "购物", "数码配件", 389.0, "磁吸充电宝", "", idCredit)
+        txs += makeTx(ts(currMonth, 14, 16, 0), 1, "兼职", "设计咨询", 1200.0, "UI 走查与原型建议", "", idAlipay)
+        txs += makeTx(ts(currMonth, 15, 22, 10), 1, "加班", "", 260.0, "工作日加班 4.0 小时", "性能调优专项", idBocom)
+        txs += makeTx(ts(currMonth, 16, 12, 30), 0, "餐饮", "午餐", 64.0, "湘菜馆双人餐", "", idWechat)
+        txs += makeTx(ts(currMonth, 17, 19, 15), 0, "教育", "在线课程", 199.0, "英语口语实战课", "", idAlipay)
+        txs += makeTx(ts(currMonth, 18, 15, 30), 1, "投资", "定期利息", 368.0, "理财收益到账", "", idAlipay)
+        txs += makeTx(ts(currMonth, 19, 18, 45), 0, "餐饮", "零食水果", 96.5, "山姆鲜果烘焙", "", idWechat)
+        txs += makeTx(ts(currMonth, 20, 21, 0), 0, "娱乐", "电影演出", 248.0, "Livehouse 演出票", "超预算示例", idCredit)
+        txs += makeTx(ts(currMonth, 21, 16, 30), 1, "加班", "", 390.0, "周末加班 3.0 小时", "季度复盘材料", idBocom)
+        txs += makeTx(ts(currMonth, 22, 9, 15), 0, "居家", "水电煤", 158.0, "本月水电宽带", "", idAlipay)
+        txs += makeTx(ts(currMonth, 24, 21, 45), 0, "交通", "打车", 58.0, "机场快线打车", "", idAlipay)
+        txs += makeTx(ts(currMonth, 25, 19, 0), 0, "餐饮", "晚餐", 178.0, "日式烧鸟居酒屋", "", idWechat)
+        txs += makeTx(ts(currMonth, 26, 14, 50), 0, "购物", "美妆护肤", 215.0, "防晒霜与洁面", "", idCredit)
+        txs += makeTx(ts(currMonth, 28, 12, 10), 0, "餐饮", "午餐", 45.0, "手工牛肉面", "", idWechat)
+
+        // ---------------- 下月 ----------------
+        txs += makeTx(ts(nextMonth, 1, 10, 0), 0, "娱乐", "运动健身", 199.0, "健身房月卡计划", "", idAlipay, recurringId = gymRuleId)
+        txs += makeTx(ts(nextMonth, 3, 9, 10), 0, "餐饮", "咖啡饮品", 38.0, "精品手冲咖啡", "", idWechat)
+        txs += makeTx(ts(nextMonth, 5, 8, 0), 0, "居家", "房租", 1400.0, "下月合租房租", "", idCmb, recurringId = rentRuleId)
+        txs += makeTx(ts(nextMonth, 7, 19, 0), 0, "餐饮", "聚餐", 246.0, "好友生日聚餐预订", "", idWechat)
+        txs += makeTx(ts(nextMonth, 9, 8, 45), 0, "交通", "地铁公交", 100.0, "下月交通卡充值", "", idAlipay)
+        txs += makeTx(ts(nextMonth, 10, 9, 30), 1, "工资", "基本工资", 12500.0, "下月预计工资", "", idBocom, recurringId = salaryRuleId)
+        txs += makeTx(ts(nextMonth, 12, 15, 20), 0, "购物", "数码配件", 329.0, "预购机械键盘键帽", "", idCredit)
+        txs += makeTx(ts(nextMonth, 15, 20, 0), 0, "教育", "在线课程", 199.0, "年度技术专栏订阅", "", idAlipay)
+        txs += makeTx(ts(nextMonth, 18, 14, 0), 1, "投资", "基金收益", 385.0, "预计理财收益", "", idAlipay)
+        txs += makeTx(ts(nextMonth, 20, 10, 30), 0, "居家", "水电煤", 165.0, "下月预计水电费", "", idAlipay)
+        txs += makeTx(ts(nextMonth, 23, 18, 20), 0, "餐饮", "零食水果", 112.0, "周末超市采购计划", "", idWechat)
+        txs += makeTx(ts(nextMonth, 26, 20, 0), 0, "娱乐", "电影演出", 98.0, "新片预售电影票", "待生效周期示例", idAlipay, settled = false)
+
+        db.transactionDao().insertAll(txs)
+        return idCmb
+    }
+
+    private fun ts(ym: YearMonth, day: Int, hour: Int, minute: Int): Long {
+        val safeDay = day.coerceIn(1, ym.lengthOfMonth())
+        return LocalDateTime.of(ym.year, ym.monthValue, safeDay, hour, minute)
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    private fun makeTx(
+        dateMs: Long,
+        type: Int,
+        category: String,
+        subCategory: String,
+        amount: Double,
+        note: String,
+        remark: String,
+        assetId: Int,
+        excludeBudget: Boolean = false,
+        settled: Boolean = true,
+        recurringId: Int = 0
+    ): Transaction {
+        return Transaction(dateMs, type, category, amount, note, remark).apply {
+            this.subCategory = subCategory
+            this.assetId = assetId
+            this.currencySymbol = "¥"
+            this.excludeFromBudget = excludeBudget
+            this.isSettled = settled
+            this.recurringRuleId = recurringId
+            if (!settled) {
+                this.scheduledExecuteTime = dateMs
+            }
+        }
+    }
+}

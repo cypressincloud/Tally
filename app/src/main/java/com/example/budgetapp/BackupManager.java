@@ -2456,6 +2456,9 @@ public class BackupManager {
      * @param context 上下文
      */
     public static void triggerAutoUploadIfEnabled(Context context) {
+        if (com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) {
+            return; // 演示模式下禁止自动上传，避免覆盖云端真实备份
+        }
         SharedPreferences prefs = context.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE);
         boolean autoSyncEnabled = prefs.getBoolean("webdav_auto_sync", false);
         

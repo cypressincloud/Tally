@@ -65,8 +65,8 @@ public class BudgetFragment extends Fragment {
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
-        View view = inflater.inflate(R.layout.fragment_budget, container, false);
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+        View view = inflater.inflate(R.layout.fragment_budget, container, false);
 
         tvTotalSurplus = view.findViewById(R.id.tv_total_surplus);
         tvHeaderMonthlyBudget = view.findViewById(R.id.tv_header_monthly_budget);
@@ -401,11 +401,11 @@ public class BudgetFragment extends Fragment {
 
             // 超出预算变红，否则为绿色
             if (item.spent > item.limit) {
-                holder.pb.setProgressTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.budget_progress_exceed)));
-                holder.tvProgress.setTextColor(ContextCompat.getColor(requireContext(), R.color.budget_progress_exceed));
+                holder.pb.setProgressTintList(ColorStateList.valueOf(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.budget_progress_exceed)));
+                holder.tvProgress.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.budget_progress_exceed));
             } else {
-                holder.pb.setProgressTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.budget_progress_safe)));
-                holder.tvProgress.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary));
+                holder.pb.setProgressTintList(ColorStateList.valueOf(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.budget_progress_safe)));
+                holder.tvProgress.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary));
             }
 
             // 【新增】：给详细预算子卡片增加 90% 透明度
@@ -441,7 +441,7 @@ public class BudgetFragment extends Fragment {
     // ================= 以下为原封不动保留的代码 =================
 
     private void calculateMonthHeader(List<Transaction> transactions) {
-        if (getContext() == null) return;
+        if (getContext() == null || tvHeaderMonthlyBudget == null) return;
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         LocalDate today = LocalDate.now();
 
@@ -543,7 +543,9 @@ public class BudgetFragment extends Fragment {
                 }
                 if (viewModel.getAllTransactions().getValue() != null) {
                     calculateMonthHeader(viewModel.getAllTransactions().getValue());
-                    goalAdapter.setTransactions(viewModel.getAllTransactions().getValue());
+                    if (goalAdapter != null) {
+                        goalAdapter.setTransactions(viewModel.getAllTransactions().getValue());
+                    }
                 }
                 dialog.dismiss();
             } catch (Exception e) {
@@ -874,7 +876,7 @@ public class BudgetFragment extends Fragment {
 
             // 3. 添加按钮 (黄底白字)：90%透明度
             if (btnAddGoal != null) {
-                int fabColor = ContextCompat.getColor(requireContext(), R.color.app_blue);
+                int fabColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
                 int translucentFab = androidx.core.graphics.ColorUtils.setAlphaComponent(fabColor, 230);
                 btnAddGoal.setBackgroundTintList(ColorStateList.valueOf(translucentFab));
             }
@@ -904,7 +906,7 @@ public class BudgetFragment extends Fragment {
                 cardMonthSummary.setCardBackgroundColor(ContextCompat.getColor(requireContext(), R.color.white));
             }
             if (btnAddGoal != null) {
-                btnAddGoal.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.app_blue)));
+                btnAddGoal.setBackgroundTintList(ColorStateList.valueOf(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue)));
             }
             if (btnHistory != null) {
                 btnHistory.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(requireContext(), R.color.white)));

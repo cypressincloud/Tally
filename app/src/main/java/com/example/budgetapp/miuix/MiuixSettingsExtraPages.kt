@@ -24,8 +24,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -57,7 +55,7 @@ fun MiuixOvertimeSettingsPage(onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "薪资标准")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -145,7 +143,7 @@ fun MiuixBackupRestorePage(
         ) {
             item {
                 SmallTitle(text = "本应用数据")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(title = "导出数据 (Zip)", onClick = { onAction("export_zip") })
                     SuperArrow(title = "导入数据 (Zip)", onClick = { onAction("import_zip") })
                     SuperArrow(title = "导出账单 (Excel)", onClick = { onAction("export_excel") })
@@ -155,7 +153,7 @@ fun MiuixBackupRestorePage(
 
             item {
                 SmallTitle(text = "分类预设")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(title = "导出分类预设 (JSON)", onClick = { onAction("export_category") })
                     SuperArrow(title = "导入分类预设 (JSON)", onClick = { onAction("import_category") })
                 }
@@ -163,7 +161,7 @@ fun MiuixBackupRestorePage(
 
             item {
                 SmallTitle(text = "从其他记账应用导入")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(title = "钱迹 (JSON)", onClick = { onAction("import_external") })
                     SuperArrow(title = "蜜蜂记账 (CSV)", onClick = { onAction("import_beecount") })
                     SuperArrow(title = "一木记账 (xls)", onClick = { onAction("import_yimu") })
@@ -176,7 +174,7 @@ fun MiuixBackupRestorePage(
 
             item {
                 SmallTitle(text = "从支付平台导入")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(title = "小米钱包 (xls)", onClick = { onAction("import_xiaomi") })
                     SuperArrow(title = "微信账单 (xlsx)", onClick = { onAction("import_wechat") })
                     SuperArrow(title = "支付宝账单 (CSV)", onClick = { onAction("import_alipay") })

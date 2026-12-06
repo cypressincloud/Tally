@@ -47,13 +47,47 @@ object MiuixWallpaperGlass {
     @Volatile
     private var lastWallpaperRootRef: WeakReference<View>? = null
 
+    @Volatile
+    private var cachedWallpaperUri: String? = null
+
+    @Volatile
+    private var cachedWallpaperBitmap: Bitmap? = null
+
     @JvmStatic
     fun loadActiveWallpaperDrawable(context: Context): Drawable? {
         val uriStr = ThemeConfig.resolveActiveMiuixCustomBgUri(context) ?: return null
+        val cachedBmp = cachedWallpaperBitmap
+        if (uriStr == cachedWallpaperUri && cachedBmp != null && !cachedBmp.isRecycled) {
+            return android.graphics.drawable.BitmapDrawable(context.resources, cachedBmp)
+        }
         return try {
             val uri = Uri.parse(uriStr)
+            val dm = context.resources.displayMetrics
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                Drawable.createFromStream(stream, uri.toString())
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+            var sample = 1
+            val reqW = dm.widthPixels.coerceAtLeast(1080)
+            val reqH = dm.heightPixels.coerceAtLeast(1920)
+            while (opts.outWidth / (sample * 2) >= reqW && opts.outHeight / (sample * 2) >= reqH) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+            if (bmp != null) {
+                cachedWallpaperUri = uriStr
+                cachedWallpaperBitmap = bmp
+                android.graphics.drawable.BitmapDrawable(context.resources, bmp)
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    Drawable.createFromStream(stream, uri.toString())
+                }
             }
         } catch (_: Exception) {
             null
@@ -64,6 +98,8 @@ object MiuixWallpaperGlass {
     fun clearCache() {
         cachedKey = null
         cachedBlurredBitmap = null
+        cachedWallpaperUri = null
+        cachedWallpaperBitmap = null
     }
 
     @JvmStatic
@@ -126,7 +162,14 @@ object MiuixWallpaperGlass {
         card.setCardBackgroundColor(Color.TRANSPARENT)
         card.foreground = null
 
-        val target: View = if (card.childCount > 0) card.getChildAt(0) else card
+        var target: View = if (card.childCount > 0) card.getChildAt(0) else card
+        while (target is CardView && target.childCount > 0) {
+            target.radius = radiusPx
+            target.cardElevation = 0f
+            target.setCardBackgroundColor(Color.TRANSPARENT)
+            target.foreground = null
+            target = target.getChildAt(0)
+        }
         val radii = FloatArray(8) { radiusPx }
         val tintAlpha = customTintAlpha ?: if (palette.isDark) 128 else 148
         val tint = ColorUtils.setAlphaComponent(palette.cardSurface, tintAlpha)
@@ -316,7 +359,8 @@ object MiuixWallpaperGlass {
 
         private fun findWallpaperHost(view: View): View? {
             val root = view.rootView
-            val mainRoot = root?.findViewById<View>(R.id.root_layout)
+            val mainRoot = root?.findViewWithTag<View>("miuix_wallpaper_host")
+                ?: root?.findViewById<View>(R.id.root_layout)
                 ?: root?.findViewById<View>(R.id.ai_chat_root)
             if (mainRoot != null && mainRoot.background != null) {
                 lastWallpaperRootRef = WeakReference(mainRoot)
@@ -420,6 +464,112 @@ object MiuixWallpaperGlass {
 
         @Deprecated("Deprecated in Java")
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Draw a live GPU frosted glass rounded rectangle directly onto a Compose [Canvas]
+     * (via `drawContext.canvas.nativeCanvas`) aligned to exact screen coordinates.
+     */
+    @JvmStatic
+    fun drawLiveGlassOnCanvas(
+        canvas: Canvas,
+        hostView: View,
+        renderNode: RenderNode?,
+        widthPx: Float,
+        heightPx: Float,
+        screenX: Float,
+        screenY: Float,
+        radiusPx: Float,
+        tintColor: Int,
+        borderColor: Int,
+        blurRadiusDp: Float = 24f
+    ) {
+        val w = widthPx.toInt()
+        val h = heightPx.toInt()
+        if (w <= 0 || h <= 0) return
+
+        val rectF = RectF(0f, 0f, widthPx, heightPx)
+        val clipPath = Path().apply { addRoundRect(rectF, radiusPx, radiusPx, Path.Direction.CW) }
+
+        val save = canvas.save()
+        canvas.clipPath(clipPath)
+
+        var drewLive = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            canvas.isHardwareAccelerated &&
+            renderNode != null
+        ) {
+            val bgHost = hostView.rootView?.findViewWithTag<View>("miuix_wallpaper_host")
+                ?: hostView.rootView?.findViewById<View>(R.id.root_layout)
+                ?: hostView.rootView?.findViewById<View>(R.id.ai_chat_root)
+                ?: lastWallpaperRootRef?.get()
+            val bgDrawable = bgHost?.background
+            if (bgHost != null && bgDrawable != null && bgHost.width > 0 && bgHost.height > 0) {
+                val blurPx = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, blurRadiusDp, hostView.resources.displayMetrics
+                )
+                val pad = blurPx.toInt().coerceAtMost(64)
+                val nodeW = w + pad * 2
+                val nodeH = h + pad * 2
+                val bgLoc = IntArray(2)
+                bgHost.getLocationOnScreen(bgLoc)
+                val dx = bgLoc[0] - screenX + pad
+                val dy = bgLoc[1] - screenY + pad
+
+                try {
+                    renderNode.setPosition(0, 0, nodeW, nodeH)
+                    renderNode.setRenderEffect(
+                        RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                    )
+                    val rec = renderNode.beginRecording(nodeW, nodeH)
+                    try {
+                        rec.translate(dx, dy)
+                        bgDrawable.setBounds(0, 0, bgHost.width, bgHost.height)
+                        bgDrawable.draw(rec)
+                    } finally {
+                        renderNode.endRecording()
+                    }
+                    canvas.save()
+                    canvas.translate(-pad.toFloat(), -pad.toFloat())
+                    canvas.drawRenderNode(renderNode)
+                    canvas.restore()
+                    drewLive = true
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        if (!drewLive) {
+            val blurred = getBlurredWallpaper(hostView.context)
+            if (blurred != null && !blurred.isRecycled) {
+                val dm = hostView.resources.displayMetrics
+                val dst = Rect(
+                    -screenX.toInt(),
+                    -screenY.toInt(),
+                    -screenX.toInt() + dm.widthPixels.coerceAtLeast(1),
+                    -screenY.toInt() + dm.heightPixels.coerceAtLeast(1)
+                )
+                canvas.drawBitmap(blurred, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            }
+        }
+
+        val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = tintColor
+        }
+        canvas.drawRect(rectF, tintPaint)
+        canvas.restoreToCount(save)
+
+        val strokePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 1f, hostView.resources.displayMetrics
+        ).coerceAtLeast(1f)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = borderColor
+            strokeWidth = strokePx
+        }
+        rectF.inset(strokePx * 0.5f, strokePx * 0.5f)
+        canvas.drawRoundRect(rectF, radiusPx, radiusPx, borderPaint)
     }
 
     /**

@@ -56,7 +56,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -83,7 +82,7 @@ private fun MiuixArticleCard(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SmallTitle(text = title)
-        Card(modifier = Modifier.fillMaxWidth()) {
+        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
             @OptIn(ExperimentalFoundationApi::class)
             val mod = if (onTitleLongClick != null) {
                 Modifier
@@ -286,7 +285,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "相关链接（点击复制）")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(
                         title = "GitHub 项目地址",
                         summary = "https://github.com/cypressincloud/Tally",
@@ -345,7 +344,7 @@ fun MiuixPrivacyPolicyScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                         Text(
                             text = "Tally 个人信息保护政策",
@@ -552,7 +551,7 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "感谢以下开源项目（点击访问主页）")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     items.forEach { lib ->
                         SuperArrow(
                             title = lib.name,
@@ -638,7 +637,7 @@ fun MiuixAiGuideScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "💡 使用提醒",
@@ -669,7 +668,7 @@ fun MiuixAiGuideScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "步骤 1：获取接口地址（以通义千问为例）")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -708,7 +707,7 @@ fun MiuixAiGuideScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "步骤 2：创建 API Key")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -730,7 +729,7 @@ fun MiuixAiGuideScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "步骤 3：选择模型")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -861,7 +860,7 @@ fun MiuixDonateScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -943,7 +942,7 @@ fun MiuixDonateScreen(onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "开源仓库")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(
                         title = "GitHub 项目地址",
                         summary = "https://github.com/cypressincloud/Tally（点击复制）",

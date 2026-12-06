@@ -132,4 +132,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation(libs.miuix)
     implementation(libs.miuix.icons)
+    implementation("dev.chrisbanes.haze:haze:1.5.2")
 }

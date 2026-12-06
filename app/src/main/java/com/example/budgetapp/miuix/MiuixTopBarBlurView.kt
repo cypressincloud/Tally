@@ -5,23 +5,29 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.util.AttributeSet
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 import com.example.budgetapp.R
 
 /**
- * Miuix / HyperOS silky progressive gradient blur header backdrop.
+ * Miuix / Haze style progressive top-bar blur.
  *
- * Uses Android's hardware GPU Gaussian blur ([RenderEffect.createBlurEffect]) chained with an
- * AGSL vertical feather shader on Android 13+ for ultra-smooth, zero-banding frosted glass,
- * dynamically fading in with [blurSourceView]'s scrollY so top content is never obscured at rest.
+ * Mirrors `Modifier.hazeEffect { blurRadius = 25.dp; progressive = verticalGradient(1f -> 0f) }`
+ * + `HazeTint(background, alpha)` used by the Miuix Compose TopAppBar:
+ *  1. content behind the bar is captured and blurred by the GPU (25dp),
+ *  2. tinted with the background colour,
+ *  3. revealed through a vertical gradient mask (fully blurred at the top, sharp at the bottom),
+ *  4. all of it faded in with the scroll progress.
  */
 class MiuixTopBarBlurView @JvmOverloads constructor(
     context: Context,
@@ -29,7 +35,7 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private var blurSourceView: View? = null
-    private var blurRadiusPx: Float = 48f
+    private var blurRadiusPx: Float = 25f
     private var fadeScrollDistancePx: Float = 48f
     private var baseSurfaceColor: Int = Color.parseColor("#F7F7F7")
     private var customBgMode: Boolean = false
@@ -40,10 +46,14 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
     private val bgLocation = IntArray(2)
 
     private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tintPaint = Paint()
+    private val maskPaint = Paint().apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
 
     private val renderNode: RenderNode? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            RenderNode("MiuixSilkyTopBarBlur")
+            RenderNode("MiuixHazeTopBarBlur")
         } else {
             null
         }
@@ -62,7 +72,7 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
     fun bind(
         source: View,
         surfaceColor: Int,
-        blurRadiusDp: Float = 22f,
+        blurRadiusDp: Float = 25f,
         customBgMode: Boolean = false,
         scrollProgressProvider: (() -> Float)? = null
     ) {
@@ -80,61 +90,60 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
             }
         }
         attachListener()
-        updateEffectsAndShaders(width, height)
+        updateEffects(width, height)
         invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        updateEffectsAndShaders(w, h)
+        updateEffects(w, h)
     }
 
-    private fun updateEffectsAndShaders(w: Int, h: Int) {
-        if (w <= 0 || h <= 0) return
+    private fun resolveTintAlpha(): Float {
+        if (!customBgMode) return 0.67f
+        val isDark = androidx.core.graphics.ColorUtils.calculateLuminance(baseSurfaceColor) < 0.5
+        return if (isDark) 0.30f else 0.36f
+    }
 
-        // Seamless status-bar tint: opaque-feathered in standard mode, sheer frosted in custom-bg mode
+    private fun updateEffects(w: Int, h: Int) {
+        if (w <= 0 || h <= 0) return
         val rgb = baseSurfaceColor and 0x00FFFFFF
-        val c0 = ((if (customBgMode) 0x5A else 0xFF) shl 24) or rgb
-        val c1 = ((if (customBgMode) 0x36 else 0xB8) shl 24) or rgb
-        val c2 = ((if (customBgMode) 0x10 else 0x44) shl 24) or rgb
-        val c3 = 0x00000000
+
+        // Vertical gradient mask: 1f (top) -> 0f (bottom), eased like Haze's verticalGradient
+        maskPaint.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(
+                0xFF000000.toInt(),
+                0xFF000000.toInt(),
+                0xE6000000.toInt(),
+                0x8C000000.toInt(),
+                0x33000000.toInt(),
+                0x00000000
+            ),
+            floatArrayOf(0f, 0.45f, 0.65f, 0.82f, 0.93f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        tintPaint.color = (((resolveTintAlpha() * 255f).toInt().coerceIn(0, 255)) shl 24) or rgb
+
+        // Fallback scrim for devices without RenderEffect (API < 31)
+        val topA = (resolveTintAlpha() * 255f).toInt().coerceIn(0, 255)
         scrimPaint.shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
-            intArrayOf(c0, c1, c2, c3),
-            floatArrayOf(0f, 0.28f, 0.72f, 1f),
+            intArrayOf((topA shl 24) or rgb, ((topA * 0.6f).toInt() shl 24) or rgb, 0x00000000),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            applySilkyFeatheredBlur(h.toFloat())
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            renderNode?.setRenderEffect(
-                RenderEffect.createBlurEffect(
-                    blurRadiusPx,
-                    blurRadiusPx,
-                    Shader.TileMode.CLAMP
-                )
-            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            applyBlurEffect()
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun applySilkyFeatheredBlur(heightPx: Float) {
-        val node = renderNode ?: return
-        val gpuBlur = RenderEffect.createBlurEffect(
-            blurRadiusPx,
-            blurRadiusPx,
-            Shader.TileMode.CLAMP
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun applyBlurEffect() {
+        renderNode?.setRenderEffect(
+            RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
         )
-        try {
-            val featherShader = RuntimeShader(FEATHER_MASK_AGSL).apply {
-                setFloatUniform("uHeight", heightPx)
-            }
-            val featherEffect = RenderEffect.createRuntimeShaderEffect(featherShader, "uInput")
-            node.setRenderEffect(RenderEffect.createChainEffect(featherEffect, gpuBlur))
-        } catch (_: Throwable) {
-            node.setRenderEffect(gpuBlur)
-        }
     }
 
     override fun onAttachedToWindow() {
@@ -166,12 +175,9 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         val source = blurSourceView ?: return
 
-        // Fade smoothly based on scroll position: completely clear when scrolled back to top
         val scrollProgress = (scrollProgressProvider?.invoke()
             ?: (source.scrollY / fadeScrollDistancePx)).coerceIn(0f, 1f)
-        if (scrollProgress <= 0.005f) {
-            return
-        }
+        if (scrollProgress <= 0.005f) return
 
         val node = renderNode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -181,76 +187,70 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
         ) {
             isCapturing = true
             try {
+                val drawTarget: View = if (
+                    (source is android.widget.ScrollView || source is androidx.core.widget.NestedScrollView) &&
+                    source is android.view.ViewGroup &&
+                    source.childCount > 0
+                ) {
+                    source.getChildAt(0)
+                } else {
+                    source
+                }
+
                 getLocationInWindow(myLocation)
-                source.getLocationInWindow(sourceLocation)
-                val dx = (sourceLocation[0] - myLocation[0] - source.scrollX).toFloat()
-                val dy = (sourceLocation[1] - myLocation[1] - source.scrollY).toFloat()
+                drawTarget.getLocationInWindow(sourceLocation)
+                val dx = (sourceLocation[0] - myLocation[0]).toFloat()
+                val dy = (sourceLocation[1] - myLocation[1]).toFloat()
 
                 node.setPosition(0, 0, width, height)
-                node.alpha = scrollProgress
-                val recordingCanvas = node.beginRecording(width, height)
+                val rec = node.beginRecording(width, height)
                 try {
+                    var bgDrawn = false
                     if (customBgMode) {
-                        val bgHost = rootView?.findViewById<View>(R.id.root_layout)
+                        val bgHost = rootView?.findViewWithTag<View>("miuix_wallpaper_host")
+                            ?: rootView?.findViewById<View>(R.id.root_layout)
+                            ?: rootView?.findViewById<View>(R.id.ai_chat_root)
                         val bgDrawable = bgHost?.background
                         if (bgHost != null && bgDrawable != null && bgHost.width > 0 && bgHost.height > 0) {
                             bgHost.getLocationInWindow(bgLocation)
-                            val bgSave = recordingCanvas.save()
-                            recordingCanvas.translate(
+                            val save = rec.save()
+                            rec.translate(
                                 (bgLocation[0] - myLocation[0]).toFloat(),
                                 (bgLocation[1] - myLocation[1]).toFloat()
                             )
                             bgDrawable.setBounds(0, 0, bgHost.width, bgHost.height)
-                            bgDrawable.draw(recordingCanvas)
-                            recordingCanvas.restoreToCount(bgSave)
-                        } else {
-                            recordingCanvas.drawColor(baseSurfaceColor)
+                            bgDrawable.draw(rec)
+                            rec.restoreToCount(save)
+                            bgDrawn = true
                         }
-                    } else {
-                        recordingCanvas.drawColor(baseSurfaceColor)
                     }
-                    recordingCanvas.translate(dx, dy)
-                    source.draw(recordingCanvas)
+                    if (!bgDrawn) rec.drawColor(baseSurfaceColor)
+                    rec.translate(dx, dy)
+                    drawTarget.draw(rec)
                 } finally {
                     node.endRecording()
                 }
 
+                // Blurred content + background tint, revealed through the progressive gradient mask,
+                // faded in with scroll progress (Haze: alpha = scrollProgress).
+                val layer = canvas.saveLayerAlpha(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    (scrollProgress * 255f).toInt().coerceIn(0, 255)
+                )
                 canvas.drawRenderNode(node)
-            } catch (_: Throwable) {
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), tintPaint)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), maskPaint)
+                canvas.restoreToCount(layer)
+            } catch (t: Throwable) {
+                Log.e("TopBarBlur", "draw failed", t)
             } finally {
                 isCapturing = false
             }
+            return
         }
 
         scrimPaint.alpha = (scrollProgress * 255f).toInt().coerceIn(0, 255)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-    }
-
-    companion object {
-        // Smooth vertical feathering applied AFTER Skia's multi-pass GPU Gaussian blur
-        private const val FEATHER_MASK_AGSL = """
-            uniform shader uInput;
-            uniform float uHeight;
-
-            half4 main(float2 coord) {
-                half4 c = uInput.eval(coord);
-                float t = clamp(coord.y / max(uHeight, 1.0), 0.0, 1.0);
-                float alpha = 1.0 - smoothstep(0.48, 1.0, t);
-                return c * half(alpha);
-            }
-        """
-
-        private const val STATUS_BAR_FEATHER_AGSL = """
-            uniform shader uInput;
-            uniform float uHeight;
-
-            half4 main(float2 coord) {
-                half4 c = uInput.eval(coord);
-                float t = clamp(coord.y / max(uHeight, 1.0), 0.0, 1.0);
-                float alpha = 1.0 - smoothstep(0.28, 1.0, t);
-                return c * half(alpha);
-            }
-        """
     }
 }
 
@@ -364,6 +364,15 @@ class MiuixStatusBarBlurView @JvmOverloads constructor(
         }
     }
 
+    private fun isDescendantOf(ancestor: View): Boolean {
+        var p = parent
+        while (p is View) {
+            if (p === ancestor) return true
+            p = p.parent
+        }
+        return false
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
         val host = wallpaperHost ?: return
@@ -386,7 +395,14 @@ class MiuixStatusBarBlurView @JvmOverloads constructor(
                 val rec = node.beginRecording(width, height)
                 try {
                     rec.translate(dx, dy)
-                    host.draw(rec)
+                    if (this === host || isDescendantOf(host)) {
+                        host.background?.let { bg ->
+                            bg.setBounds(0, 0, host.width, host.height)
+                            bg.draw(rec)
+                        }
+                    } else {
+                        host.draw(rec)
+                    }
                 } finally {
                     node.endRecording()
                 }

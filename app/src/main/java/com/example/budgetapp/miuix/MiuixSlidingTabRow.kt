@@ -59,21 +59,58 @@ fun MiuixSlidingTabRow(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
     var userInteracted by remember { mutableStateOf(false) }
     val count = tabs.size.coerceAtLeast(1)
     val shape = RoundedCornerShape(16.dp)
-    val trackBg = if (useHostGlassBackground) {
-        Color.Transparent
+    val useInternalGlass = isCustomBg && !useHostGlassBackground
+    val trackBg = when {
+        useHostGlassBackground || useInternalGlass -> Color.Transparent
+        isDark -> MiuixTheme.colorScheme.surfaceContainer
+        else -> MiuixTheme.colorScheme.secondaryContainer
+    }
+    val trackBorderModifier = if (!useHostGlassBackground && !useInternalGlass && isDark) {
+        Modifier.border(0.6.dp, Color.White.copy(alpha = 0.08f), shape)
     } else {
-        MiuixTheme.colorScheme.secondaryContainer
+        Modifier
+    }
+    val pillBg = when {
+        isDark -> MiuixTheme.colorScheme.primary.copy(alpha = if (isCustomBg) 0.28f else 0.24f)
+        isCustomBg -> MiuixTheme.colorScheme.primary.copy(alpha = 0.88f)
+        else -> MiuixTheme.colorScheme.primary
+    }
+    val pillBorderModifier = if (isDark) {
+        Modifier.border(
+            0.8.dp,
+            MiuixTheme.colorScheme.primary.copy(alpha = if (isCustomBg) 0.42f else 0.34f),
+            RoundedCornerShape(13.dp)
+        )
+    } else {
+        Modifier
+    }
+    val selectedTextColor = if (isDark) {
+        MiuixTheme.colorScheme.primary
+    } else {
+        MiuixTheme.colorScheme.onPrimary
+    }
+    val unselectedTextColor = if (isDark) {
+        MiuixTheme.colorScheme.onSurfaceVariantSummary
+    } else {
+        MiuixTheme.colorScheme.onSecondaryContainer
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
+            .then(
+                if (useInternalGlass) Modifier.miuixLiveGlass(cornerRadius = 16.dp, blurRadiusDp = 22f)
+                else Modifier
+            )
             .clip(shape)
             .background(trackBg)
+            .then(trackBorderModifier)
             .padding(3.dp)
     ) {
         val tabWidth = maxWidth / count
@@ -91,7 +128,8 @@ fun MiuixSlidingTabRow(
                 .width(tabWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(13.dp))
-                .background(MiuixTheme.colorScheme.primary)
+                .background(pillBg)
+                .then(pillBorderModifier)
         )
 
         Row(
@@ -111,7 +149,7 @@ fun MiuixSlidingTabRow(
                         ) {
                             if (index != selectedTabIndex) {
                                 userInteracted = true
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                com.example.budgetapp.util.HapticUtils.tap(view)
                                 onTabSelected(index)
                             }
                         },
@@ -120,8 +158,8 @@ fun MiuixSlidingTabRow(
                     Text(
                         text = label,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSecondaryContainer
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) selectedTextColor else unselectedTextColor
                     )
                 }
             }

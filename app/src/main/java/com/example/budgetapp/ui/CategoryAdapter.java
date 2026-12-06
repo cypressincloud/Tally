@@ -54,10 +54,10 @@ public class CategoryAdapter extends RecyclerView.Adapter<CategoryAdapter.ViewHo
             this.unselectedColor = palette.getSecondaryContainer();
             this.unselectedTextColor = palette.getOnSecondaryContainer();
         } else {
-            this.selectedColor = ContextCompat.getColor(context, R.color.app_blue);
-            this.selectedTextColor = ContextCompat.getColor(context, R.color.cat_selected_text);
-            this.unselectedColor = ContextCompat.getColor(context, R.color.cat_unselected_bg);
-            this.unselectedTextColor = ContextCompat.getColor(context, R.color.cat_unselected_text);
+            this.selectedColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
+            this.selectedTextColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.cat_selected_text);
+            this.unselectedColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.cat_unselected_bg);
+            this.unselectedTextColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.cat_unselected_text);
         }
 
         // 【新增】初始化时读取开关状态

@@ -144,12 +144,16 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
         holder.tvDay.setText(String.valueOf(date.getDayOfMonth()));
 
         // 基础颜色
-        int colorPrimaryText = getThemeColor(context, android.R.attr.textColorPrimary);
-        int colorSecondaryText = getThemeColor(context, android.R.attr.textColorSecondary);
-        int themeColor = context.getColor(R.color.app_blue);
+        int colorPrimaryText = com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)
+                ? com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_primary)
+                : getThemeColor(context, android.R.attr.textColorPrimary);
+        int colorSecondaryText = com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)
+                ? com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary)
+                : getThemeColor(context, android.R.attr.textColorSecondary);
+        int themeColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
 
-        int incomeRed = context.getColor(R.color.income_red);
-        int expenseGreen = context.getColor(R.color.expense_green);
+        int incomeRed = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.income_red);
+        int expenseGreen = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.expense_green);
 
         boolean isCurrentMonth = currentMonth != null &&
                 date.getYear() == currentMonth.getYear() &&
@@ -238,7 +242,14 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
                 netText = String.format("%.1fh", dailyHours); // 显示工时，例如 2.0h
                 defaultNetColor = Color.parseColor("#2196F3"); // 给工时换个颜色 (蓝色) 用来区分
             } else {
-                netText = String.format("%.2f", dailySum);
+                netText = String.format(java.util.Locale.US, "%.2f", dailySum);
+                // 包含小数点、小数和符号在内超过 6 位时，不显示小数点及后面的数
+                if (netText.length() > 6) {
+                    int dotIdx = netText.indexOf('.');
+                    if (dotIdx >= 0) {
+                        netText = netText.substring(0, dotIdx);
+                    }
+                }
                 if (filterMode == 2) {
                     defaultNetColor = expenseGreen;
                 } else if (filterMode == 3) {
@@ -283,7 +294,7 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
                 }
 
                 // 【修改这里】：动态获取系统当前模式下的颜色 (日间#666666，夜间#6b6d6d)
-                defaultNetColor = context.getColor(R.color.calendar_lunar_text);
+                defaultNetColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.calendar_lunar_text);
 
             } catch (Exception e) {
                 e.printStackTrace();
@@ -501,7 +512,7 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
 
         holder.itemView.setOnClickListener(v -> {
             // 修改为 KEYBOARD_TAP (模拟键盘敲击的清脆感)
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             listener.onDateClick(date);
         });
     }

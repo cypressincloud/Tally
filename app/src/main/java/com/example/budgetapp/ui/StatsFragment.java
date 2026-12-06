@@ -180,6 +180,11 @@ public class StatsFragment extends Fragment {
     // 【修改】showCategoryDetailDialog 方法
     private void showCategoryDetailDialog(String category, int type) {
         if (allTransactions == null) return;
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixCategoryListActivity.start(
+                    requireContext(), category, type, currentMode, selectedDate);
+            return;
+        }
 
         // 记录状态以便后续即时刷新
         currentDetailCategory = category;
@@ -341,10 +346,10 @@ public class StatsFragment extends Fragment {
                 currentDetailHsvSubCategories.setVisibility(View.VISIBLE);
                 currentDetailChipGroup.removeAllViews();
 
-                int bgDefault = ContextCompat.getColor(requireContext(), R.color.cat_unselected_bg);
-                int bgChecked = ContextCompat.getColor(requireContext(), R.color.app_blue);
-                int textDefault = ContextCompat.getColor(requireContext(), R.color.text_primary);
-                int textChecked = ContextCompat.getColor(requireContext(), R.color.cat_selected_text);
+                int bgDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.cat_unselected_bg);
+                int bgChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
+                int textDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
+                int textChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.cat_selected_text);
                 int[][] states = new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}};
                 ColorStateList bgStateList = new ColorStateList(states, new int[]{bgChecked, bgDefault});
                 ColorStateList textStateList = new ColorStateList(states, new int[]{textChecked, textDefault});
@@ -414,9 +419,9 @@ public class StatsFragment extends Fragment {
                 
                 SpannableStringBuilder ssb = new SpannableStringBuilder();
                 int colorMain = (currentDetailType == 0) 
-                    ? ContextCompat.getColor(requireContext(), R.color.expense_green)
-                    : ContextCompat.getColor(requireContext(), R.color.income_red);
-                int colorSecondary = ContextCompat.getColor(requireContext(), R.color.text_secondary);
+                    ? com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green)
+                    : com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
+                int colorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
                 
                 if (!isCurrencyEnabled) {
                     // ===== 单一币种模式 =====
@@ -534,6 +539,14 @@ public class StatsFragment extends Fragment {
     }
     private void showAddOrEditDialog(Transaction existingTransaction, LocalDate date) {
         if (getContext() == null) return;
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            if (existingTransaction != null) {
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForEdit(requireContext(), existingTransaction.id);
+            } else {
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForNew(requireContext(), date != null ? date : LocalDate.now());
+            }
+            return;
+        }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_transaction, null);
@@ -633,10 +646,10 @@ public class StatsFragment extends Fragment {
                     tvEmpty.setVisibility(View.GONE);
 
                     String currentSelectedSub = selectedSubCategory[0];
-                    int bgDefault = ContextCompat.getColor(getContext(), R.color.cat_unselected_bg);
-                    int bgChecked = ContextCompat.getColor(getContext(), R.color.app_blue);
-                    int textDefault = ContextCompat.getColor(getContext(), R.color.text_primary);
-                    int textChecked = ContextCompat.getColor(getContext(), R.color.cat_selected_text);
+                    int bgDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.cat_unselected_bg);
+                    int bgChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.app_blue);
+                    int textDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_primary);
+                    int textChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.cat_selected_text);
 
                     int[][] states = new int[][] { new int[] { android.R.attr.state_checked }, new int[] { } };
                     ColorStateList bgStateList = new ColorStateList(states, new int[] { bgChecked, bgDefault });
@@ -1086,17 +1099,17 @@ public class StatsFragment extends Fragment {
         });
 
         btnPrev.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); // 增加震动反馈
+            com.example.budgetapp.util.HapticUtils.tap(v); // 增加震动反馈
             changeDate(-1);
         });
 
         btnNext.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); // 增加震动反馈
+            com.example.budgetapp.util.HapticUtils.tap(v); // 增加震动反馈
             changeDate(1);
         });
         tvDateRange.setOnClickListener(v -> {
             // 添加 CLOCK_TICK 清脆振动反馈
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             showCustomDatePicker();
         });
     }
@@ -1193,7 +1206,7 @@ public class StatsFragment extends Fragment {
             ssb.append(subtitle);
 
             if (getContext() != null) {
-                int secondaryColor = ContextCompat.getColor(requireContext(), R.color.text_secondary);
+                int secondaryColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
                 ssb.setSpan(new ForegroundColorSpan(secondaryColor), startSubtitle, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.setSpan(new AbsoluteSizeSpan(13, true), startSubtitle, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
@@ -1247,7 +1260,7 @@ public class StatsFragment extends Fragment {
         npDay.setValue(curDay);
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
             // 新增：在数值发生变化（即滚动）时触发清脆的滴答振动
-            picker.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(picker);
 
             int y = npYear.getValue();
             int m = npMonth.getValue();
@@ -1472,8 +1485,8 @@ public class StatsFragment extends Fragment {
         PieDataSet pieSet = new PieDataSet(finalEntries, "");
         pieSet.setColors(finalColors);
 
-        int primaryTextColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
-        int secondaryLineColor = ContextCompat.getColor(requireContext(), R.color.text_secondary);
+        int primaryTextColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
+        int secondaryLineColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
 
         pieSet.setYValuePosition(PieDataSet.ValuePosition.OUTSIDE_SLICE);
         pieSet.setXValuePosition(PieDataSet.ValuePosition.OUTSIDE_SLICE);
@@ -1571,9 +1584,9 @@ public class StatsFragment extends Fragment {
             SpannableStringBuilder ssb = new SpannableStringBuilder();
             String[] prefixes = {"最多是", "其次是", "然后是"};
 
-            int yellowColor = ContextCompat.getColor(requireContext(), R.color.app_blue);
-            int greenColor = ContextCompat.getColor(requireContext(), R.color.expense_green);
-            int redColor = ContextCompat.getColor(requireContext(), R.color.income_red);
+            int yellowColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
+            int greenColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green);
+            int redColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
 
             int count = Math.min(sortedEntries.size(), 3);
             for (int i = 0; i < count; i++) {
@@ -1655,9 +1668,9 @@ public class StatsFragment extends Fragment {
                 SpannableStringBuilder incomeSsb = new SpannableStringBuilder();
                 String[] prefixes = {"最多是", "其次是", "然后是"};
 
-                int yellowColor = ContextCompat.getColor(requireContext(), R.color.app_blue);
-                int greenColor = ContextCompat.getColor(requireContext(), R.color.expense_green);
-                int redColor = ContextCompat.getColor(requireContext(), R.color.income_red);
+                int yellowColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
+                int greenColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green);
+                int redColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
 
                 int count = Math.min(sortedIncome.size(), 3);
                 for (int i = 0; i < count; i++) {
@@ -1778,8 +1791,8 @@ public class StatsFragment extends Fragment {
         }
 
         SpannableStringBuilder ssb = new SpannableStringBuilder();
-        int redColor = ContextCompat.getColor(requireContext(), R.color.income_red);
-        int primaryColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
+        int redColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
+        int primaryColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
 
         String title = scopeStr + "加班";
         int startTitle = ssb.length();
@@ -1887,6 +1900,9 @@ public class StatsFragment extends Fragment {
     private LineDataSet createLineDataSet(List<Entry> entries, String label, int colorResId) {
         LineDataSet set = new LineDataSet(entries, label);
         boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
+        int themeHighlightColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
+        set.setHighLightColor(themeHighlightColor);
+        set.setHighlightLineWidth(1.2f);
         int color = ContextCompat.getColor(requireContext(), colorResId);
         if (isMiuix) {
             com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
@@ -1928,7 +1944,7 @@ public class StatsFragment extends Fragment {
 
     private void setupLineChart() {
         boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
-        int textColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
+        int textColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
         if (isMiuix) {
             com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
                     com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(requireContext());
@@ -1970,7 +1986,7 @@ public class StatsFragment extends Fragment {
     private void initPieChartStyle(PieChart chart, int type) {
         if (chart == null) return;
         boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext());
-        int textColor = ContextCompat.getColor(requireContext(), R.color.text_primary);
+        int textColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_primary);
         chart.getDescription().setEnabled(false);
         if (isMiuix) {
             chart.setHoleRadius(58f);

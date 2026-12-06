@@ -336,7 +336,7 @@ public class DetailsFragment extends Fragment {
         tvDateRange = view.findViewById(R.id.tv_current_date_range);
 
         tvDateRange.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             showCustomDatePicker();
         });
 
@@ -423,7 +423,7 @@ public class DetailsFragment extends Fragment {
 
             // 点击事件（完全照搬RecordFragment）
             btnQuickRecord.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                com.example.budgetapp.util.HapticUtils.tap(v);
                 int quickMode = appPrefs.getInt("quick_record_mode", 0);
                 if (quickMode == 1) {
                     showAddOrEditDialog(null, LocalDate.now());
@@ -522,7 +522,7 @@ public class DetailsFragment extends Fragment {
             SpannableStringBuilder ssb = new SpannableStringBuilder(title + "\n" + subtitle);
             int startSub = title.length() + 1;
             if (getContext() != null) {
-                ssb.setSpan(new ForegroundColorSpan(ContextCompat.getColor(requireContext(), R.color.text_secondary)), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ssb.setSpan(new ForegroundColorSpan(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary)), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.setSpan(new AbsoluteSizeSpan(12, true), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             tvDateRange.setText(ssb);
@@ -585,7 +585,7 @@ public class DetailsFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            picker.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(picker);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = java.time.YearMonth.of(y, m).lengthOfMonth();
@@ -605,7 +605,7 @@ public class DetailsFragment extends Fragment {
         btnCancel.setOnClickListener(v -> dialog.dismiss());
 
         btnConfirm.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             int year = npYear.getValue();
             int month = npMonth.getValue();
             int day = npDay.getValue();
@@ -688,7 +688,7 @@ public class DetailsFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            picker.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(picker);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = java.time.YearMonth.of(y, m).lengthOfMonth();
@@ -707,7 +707,7 @@ public class DetailsFragment extends Fragment {
         btnCancel.setOnClickListener(v -> dialog.dismiss());
 
         btnConfirm.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             calendar.set(java.util.Calendar.YEAR, npYear.getValue());
             calendar.set(java.util.Calendar.MONTH, npMonth.getValue() - 1);
             calendar.set(java.util.Calendar.DAY_OF_MONTH, npDay.getValue());
@@ -776,18 +776,18 @@ public class DetailsFragment extends Fragment {
         updateTimePreview.run();
 
         npHour.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            picker.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(picker);
             updateTimePreview.run();
         });
         npMinute.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            picker.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(picker);
             updateTimePreview.run();
         });
 
         btnCancel.setOnClickListener(v -> dialog.dismiss());
 
         btnConfirm.setOnClickListener(v -> {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            com.example.budgetapp.util.HapticUtils.tap(v);
             calendar.set(java.util.Calendar.HOUR_OF_DAY, npHour.getValue());
             calendar.set(java.util.Calendar.MINUTE, npMinute.getValue());
             calendar.set(java.util.Calendar.SECOND, 0);
@@ -906,12 +906,12 @@ public class DetailsFragment extends Fragment {
 
         // 使用 SpannableStringBuilder 实现不同颜色
         SpannableStringBuilder ssb = new SpannableStringBuilder();
-        int colorSecondary = ContextCompat.getColor(requireContext(), R.color.text_secondary);
-        int colorExpense = ContextCompat.getColor(requireContext(), R.color.expense_green);
-        int colorIncome = ContextCompat.getColor(requireContext(), R.color.income_red);
+        int colorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
+        int colorExpense = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green);
+        int colorIncome = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
         int colorBalance = balance >= 0 
-            ? ContextCompat.getColor(requireContext(), R.color.income_red) 
-            : ContextCompat.getColor(requireContext(), R.color.expense_green);
+            ? com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red) 
+            : com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green);
 
         // 账单条数
         String countStr = String.format(Locale.CHINA, "账单 %d 条  ", count);
@@ -942,6 +942,14 @@ public class DetailsFragment extends Fragment {
 
     private void showAddOrEditDialog(Transaction existingTransaction, LocalDate date) {
         if (getContext() == null) return;
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            if (existingTransaction != null) {
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForEdit(requireContext(), existingTransaction.id);
+            } else {
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForNew(requireContext(), date != null ? date : LocalDate.now());
+            }
+            return;
+        }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View dialogView = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_transaction, null);
@@ -987,7 +995,7 @@ public class DetailsFragment extends Fragment {
             ivExcludeBudget.setVisibility(View.VISIBLE);
             Runnable updateDotUi = () -> {
                 if (isExcludedFromBudget[0]) {
-                    ivExcludeBudget.setColorFilter(ContextCompat.getColor(getContext(), R.color.app_blue));
+                    ivExcludeBudget.setColorFilter(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.app_blue));
                     ivExcludeBudget.setImageResource(R.drawable.ic_dot_filled);
                 } else {
                     ivExcludeBudget.setColorFilter(android.graphics.Color.parseColor("#888888"));
@@ -997,7 +1005,7 @@ public class DetailsFragment extends Fragment {
             updateDotUi.run();
 
             ivExcludeBudget.setOnClickListener(v -> {
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                com.example.budgetapp.util.HapticUtils.tap(v);
                 isExcludedFromBudget[0] = !isExcludedFromBudget[0];
                 updateDotUi.run();
                 Toast.makeText(getContext(), isExcludedFromBudget[0] ? "该笔账单将不计入预算" : "该笔账单正常计入预算", Toast.LENGTH_SHORT).show();
@@ -1155,10 +1163,10 @@ public class DetailsFragment extends Fragment {
                     tvEmpty.setVisibility(View.GONE);
 
                     String currentSelectedSub = selectedSubCategory[0];
-                    int bgDefault = ContextCompat.getColor(getContext(), R.color.cat_unselected_bg);
-                    int bgChecked = ContextCompat.getColor(getContext(), R.color.app_blue);
-                    int textDefault = ContextCompat.getColor(getContext(), R.color.text_primary);
-                    int textChecked = ContextCompat.getColor(getContext(), R.color.cat_selected_text);
+                    int bgDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.cat_unselected_bg);
+                    int bgChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.app_blue);
+                    int textDefault = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.text_primary);
+                    int textChecked = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.cat_selected_text);
 
                     int[][] states = new int[][] { new int[] { android.R.attr.state_checked }, new int[] { } };
                     ColorStateList bgStateList = new ColorStateList(states, new int[] { bgChecked, bgDefault });
@@ -1846,7 +1854,7 @@ public class DetailsFragment extends Fragment {
 
             // 4. 快捷记账按钮：90% 透明度 (230) + 去除阴影
             if (btnQuickRecord != null) {
-                int fabColor = ContextCompat.getColor(requireContext(), R.color.app_blue);
+                int fabColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
                 int translucentFab = androidx.core.graphics.ColorUtils.setAlphaComponent(fabColor, 230);
                 btnQuickRecord.setBackgroundTintList(ColorStateList.valueOf(translucentFab));
                 btnQuickRecord.setCompatElevation(0f);
@@ -1925,7 +1933,7 @@ public class DetailsFragment extends Fragment {
 
             // 恢复快捷记账按钮：100% 不透明 + 去除阴影（统一去阴影风格）
             if (btnQuickRecord != null) {
-                int fabColor = ContextCompat.getColor(requireContext(), R.color.app_blue);
+                int fabColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.app_blue);
                 btnQuickRecord.setBackgroundTintList(ColorStateList.valueOf(fabColor));
                 btnQuickRecord.setCompatElevation(0f);
             }
@@ -2183,9 +2191,9 @@ public class DetailsFragment extends Fragment {
                     currentDetailSummaryTextView.setVisibility(View.VISIBLE);
                     double dayBalance = dayIncome - dayExpense;
 
-                    int colorExpense = ContextCompat.getColor(getContext(), R.color.expense_green);
-                    int colorIncome = ContextCompat.getColor(getContext(), R.color.income_red);
-                    int colorBalance = ContextCompat.getColor(getContext(), R.color.app_blue);
+                    int colorExpense = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.expense_green);
+                    int colorIncome = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.income_red);
+                    int colorBalance = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), R.color.app_blue);
 
                     android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder();
 

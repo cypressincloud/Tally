@@ -283,9 +283,7 @@ private fun MiuixFloatingNavOverlay(
         val primaryColor = MiuixTheme.colorScheme.primary
         val surfaceBase = MiuixTheme.colorScheme.surfaceContainer
         val glassTint = when {
-            isDark && supportsLiveBlur -> surfaceBase.copy(alpha = 0.68f)
-            isDark -> surfaceBase.copy(alpha = 0.94f)
-            supportsLiveBlur -> surfaceBase.copy(alpha = 0.72f)
+            supportsLiveBlur -> surfaceBase.copy(alpha = 0.67f)
             else -> surfaceBase.copy(alpha = 0.94f)
         }
         val outlineColor = MiuixTheme.colorScheme.outline
@@ -332,7 +330,7 @@ private fun MiuixFloatingNavOverlay(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             MiuixGlassBackdropView(ctx).apply {
-                                bindBlurSource(blurSourceView, blurRadiusDp = 22f)
+                                bindBlurSource(blurSourceView, blurRadiusDp = 25f)
                             }
                         },
                         update = { view ->
@@ -398,7 +396,7 @@ private fun MiuixFloatingNavOverlay(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = {
-                                        hostView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                        com.example.budgetapp.util.HapticUtils.tap(hostView)
                                         onSelect(tab.destinationId)
                                     },
                                     onLongClick = {
@@ -411,7 +409,7 @@ private fun MiuixFloatingNavOverlay(
                                                 false
                                             }
                                             if (isMinimalist) {
-                                                hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                com.example.budgetapp.util.HapticUtils.longPress(hostView)
                                                 ctx.startActivity(Intent(ctx, SettingsActivity::class.java))
                                             }
                                         }

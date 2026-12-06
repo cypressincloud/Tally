@@ -422,7 +422,7 @@ public class InstallmentDetailActivity extends AppCompatActivity {
 
             holder.itemView.setOnClickListener(v -> {
                 // 添加触摸振动反馈
-                v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+                com.example.budgetapp.util.HapticUtils.tap(v);
                 listener.onPeriodClick(period);
             });
         }

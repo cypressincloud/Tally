@@ -3,10 +3,25 @@ package com.example.budgetapp.miuix
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,9 +30,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
@@ -56,8 +88,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -122,7 +152,7 @@ private fun MiuixDefaultPageScreen(onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "启动默认页面")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperDropdown(
                         title = "打开应用时进入",
                         summary = pageLabels[selectedPage],
@@ -138,7 +168,7 @@ private fun MiuixDefaultPageScreen(onBack: () -> Unit) {
             }
             item {
                 SmallTitle(text = "界面显示开关")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "明细模块快捷记账按钮",
                         summary = "在明细页面右下角显示快速记一笔按钮",
@@ -208,69 +238,326 @@ private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
         }
     }
 
-    MiuixSubPageScaffold(title = "关于", onBack = onBack) { paddingValues, listState ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = paddingValues.calculateTopPadding() + 12.dp,
-                bottom = paddingValues.calculateBottomPadding() + 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    val infiniteTransition = rememberInfiniteTransition(label = "aboutHyperOsMesh")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "meshPhase"
+    )
+    val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val heroHeightDp = 230.dp
+    val heroHeightPx = with(density) { heroHeightDp.toPx() }
+
+    // Official Miuix About two-state smooth collapse (0f = expanded colorful hero, 1f = collapsed clean list with "关于" title)
+    var isCollapsed by remember { mutableStateOf(false) }
+    var dragAccumPx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val collapseProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isCollapsed) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.88f,
+            stiffness = 240f
+        ),
+        label = "aboutCollapseProgress"
+    )
+    val aboutListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    val aboutNestedScroll = remember(aboutListState) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): Offset {
+                val dy = available.y
+                if (!isCollapsed && dy < 0f) {
+                    dragAccumPx += dy
+                    if (dragAccumPx < -24f) {
+                        isCollapsed = true
+                        dragAccumPx = 0f
+                    }
+                    return Offset(0f, dy)
+                }
+                if (isCollapsed && dy > 0f &&
+                    aboutListState.firstVisibleItemIndex == 0 &&
+                    aboutListState.firstVisibleItemScrollOffset == 0
+                ) {
+                    dragAccumPx += dy
+                    if (dragAccumPx > 28f) {
+                        isCollapsed = false
+                        dragAccumPx = 0f
+                    }
+                    return Offset(0f, dy)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (!isCollapsed && available.y < -120f) {
+                    isCollapsed = true
+                    dragAccumPx = 0f
+                    return available
+                }
+                if (isCollapsed && available.y > 120f &&
+                    aboutListState.firstVisibleItemIndex == 0 &&
+                    aboutListState.firstVisibleItemScrollOffset == 0
+                ) {
+                    isCollapsed = false
+                    dragAccumPx = 0f
+                    return available
+                }
+                dragAccumPx = 0f
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
+
+    BudgetMiuixTheme {
+        val pageBg = MiuixTheme.colorScheme.background
+        val cardBg = if (isDark) {
+            MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f + 0.12f * collapseProgress)
+        } else {
+            Color.White.copy(alpha = 0.88f + 0.12f * collapseProgress)
+        }
+        val titleBrush = if (isDark) {
+            Brush.horizontalGradient(
+                listOf(Color(0xFFA6B8FF), Color(0xFFD6B2FF), Color(0xFFFFB2CE))
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(Color(0xFF4D28A8), Color(0xFF7B3788), Color(0xFF9F4872))
+            )
+        }
+        val versionColor = if (isDark) Color(0xFFB8B3C8) else Color(0xFF5A5468)
+        val milestoneColor = if (isDark) Color(0xFF9A94AC) else Color(0xFF716A80)
+        val backIconTint = MiuixTheme.colorScheme.onSurface
+        val gradientAlpha = (1f - collapseProgress).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pageBg)
+                .then(
+                    Modifier.pointerInput(Unit) {
+                        var totalDrag = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalDrag = 0f },
+                            onDragEnd = {
+                                if (!isCollapsed && totalDrag < -20f) {
+                                    isCollapsed = true
+                                } else if (isCollapsed && totalDrag > 24f &&
+                                    aboutListState.firstVisibleItemIndex == 0 &&
+                                    aboutListState.firstVisibleItemScrollOffset == 0
+                                ) {
+                                    isCollapsed = false
+                                }
+                                totalDrag = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                totalDrag += dragAmount
+                                if (!isCollapsed && totalDrag < -36f) {
+                                    isCollapsed = true
+                                    totalDrag = 0f
+                                } else if (isCollapsed && totalDrag > 36f &&
+                                    aboutListState.firstVisibleItemIndex == 0 &&
+                                    aboutListState.firstVisibleItemScrollOffset == 0
+                                ) {
+                                    isCollapsed = false
+                                    totalDrag = 0f
+                                }
+                            }
+                        )
+                    }
+                )
+                .drawBehind {
+                    if (gradientAlpha <= 0.005f) return@drawBehind
+                    val w = size.width
+                    val h = size.height
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = if (isDark) {
+                                listOf(
+                                    Color(0xFF21142B).copy(alpha = gradientAlpha),
+                                    Color(0xFF151730).copy(alpha = gradientAlpha),
+                                    Color(0xFF111322).copy(alpha = gradientAlpha),
+                                    Color(0xFF0A0B12).copy(alpha = gradientAlpha)
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFFF6D6EA).copy(alpha = gradientAlpha),
+                                    Color(0xFFF8EBF3).copy(alpha = gradientAlpha),
+                                    Color(0xFFE0E2FF).copy(alpha = gradientAlpha),
+                                    Color(0xFFF3F3FA).copy(alpha = gradientAlpha)
+                                )
+                            },
+                            start = Offset(0f, 0f),
+                            end = Offset(w, h)
+                        )
+                    )
+                    val orb1 = Offset(
+                        x = w * (0.14f + 0.08f * kotlin.math.cos(phase)),
+                        y = h * (0.08f + 0.04f * kotlin.math.sin(phase))
+                    )
+                    val orb2 = Offset(
+                        x = w * (0.12f + 0.10f * kotlin.math.sin(phase * 0.85f)),
+                        y = h * (0.44f + 0.06f * kotlin.math.cos(phase * 0.9f))
+                    )
+                    val orb3 = Offset(
+                        x = w * (0.88f + 0.08f * kotlin.math.cos(phase * 0.9f + 1.2f)),
+                        y = h * (0.28f + 0.06f * kotlin.math.sin(phase * 1.1f))
+                    )
+                    val orb4 = Offset(
+                        x = w * (0.78f + 0.08f * kotlin.math.sin(phase * 1.1f + 2.0f)),
+                        y = h * (0.68f + 0.05f * kotlin.math.cos(phase * 0.8f))
+                    )
+                    if (isDark) {
+                        drawRect(Brush.radialGradient(listOf(Color(0xFF6B2864).copy(alpha = 0.52f * gradientAlpha), Color.Transparent), center = orb1, radius = w * 1.05f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFF2B3FA8).copy(alpha = 0.56f * gradientAlpha), Color.Transparent), center = orb2, radius = w * 1.15f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFF562B7A).copy(alpha = 0.42f * gradientAlpha), Color.Transparent), center = orb3, radius = w * 0.95f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFF1F2D6B).copy(alpha = 0.36f * gradientAlpha), Color.Transparent), center = orb4, radius = w * 0.95f))
+                    } else {
+                        drawRect(Brush.radialGradient(listOf(Color(0xFFF3C3E1).copy(alpha = 0.88f * gradientAlpha), Color.Transparent), center = orb1, radius = w * 1.05f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFFA1AEFF).copy(alpha = 0.82f * gradientAlpha), Color.Transparent), center = orb2, radius = w * 1.15f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFFFFE9F1).copy(alpha = 0.90f * gradientAlpha), Color.Transparent), center = orb3, radius = w * 0.95f))
+                        drawRect(Brush.radialGradient(listOf(Color(0xFFCED4FF).copy(alpha = 0.52f * gradientAlpha), Color.Transparent), center = orb4, radius = w * 0.95f))
+                    }
+                }
         ) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+            // Hero Layer: Tally gradient title + Version + Milestone (scales & fades out smoothly on collapse)
+            val heroAlpha = (1f - collapseProgress * 1.35f).coerceIn(0f, 1f)
+            val heroScale = 1f - 0.16f * collapseProgress
+            if (heroAlpha > 0.01f) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = statusTopDp + 108.dp)
+                        .graphicsLayer {
+                            alpha = heroAlpha
+                            scaleX = heroScale
+                            scaleY = heroScale
+                            translationY = -heroHeightPx * 0.25f * collapseProgress
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    androidx.compose.foundation.text.BasicText(
+                        text = "Tally",
+                        style = TextStyle(
+                            brush = titleBrush,
+                            fontSize = 42.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = versionName.trimStart('v', 'V'),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = versionColor
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = statsInfo,
+                        fontSize = 13.sp,
+                        color = milestoneColor
+                    )
+                }
+            }
+
+            // Cards List: glides smoothly upward from below hero to right beneath the top bar
+            val cardsTopPadding = statusTopDp + 62.dp + heroHeightDp * (1f - collapseProgress)
+            LazyColumn(
+                state = aboutListState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(aboutNestedScroll),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = cardsTopPadding,
+                    bottom = navBottomDp + 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(cardBg)
                     ) {
-                        Text(
-                            text = "Tally",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface
+                        SuperArrow(
+                            title = "用户须知",
+                            summary = "功能说明与默认配置",
+                            onClick = { context.startActivity(Intent(context, UserNoticeActivity::class.java)) }
                         )
-                        Text(
-                            text = "当前版本 $versionName",
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        SuperArrow(
+                            title = "AI 记账使用指南",
+                            summary = "API 配置与使用技巧",
+                            onClick = { context.startActivity(Intent(context, AiGuideActivity::class.java)) }
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = statsInfo,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.primary
+                    }
+                }
+
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(cardBg)
+                    ) {
+                        SuperArrow(
+                            title = "隐私政策",
+                            summary = "本地存储与数据安全说明",
+                            onClick = { context.startActivity(Intent(context, PrivacyPolicyActivity::class.java)) }
+                        )
+                        SuperArrow(
+                            title = "开源许可",
+                            summary = "Miuix、Room、MPAndroidChart 等",
+                            onClick = { context.startActivity(Intent(context, OpenSourceLicenseActivity::class.java)) }
+                        )
+                        SuperArrow(
+                            title = "赞赏与支持",
+                            summary = "请开发者喝杯咖啡",
+                            onClick = { context.startActivity(Intent(context, DonateActivity::class.java)) }
                         )
                     }
                 }
             }
-            item {
-                SmallTitle(text = "说明与支持")
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SuperArrow(
-                        title = "用户须知",
-                        onClick = { context.startActivity(Intent(context, UserNoticeActivity::class.java)) }
+
+            // Top bar: minimalist back chevron + centered "关于" title fading in smoothly as cards glide up
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTopDp + 6.dp, start = 12.dp, end = 12.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Regular.ChevronBackward,
+                        contentDescription = "返回",
+                        tint = backIconTint,
+                        modifier = Modifier.size(26.dp)
                     )
-                    SuperArrow(
-                        title = "隐私政策",
-                        onClick = { context.startActivity(Intent(context, PrivacyPolicyActivity::class.java)) }
-                    )
-                    SuperArrow(
-                        title = "AI 记账使用指南",
-                        onClick = { context.startActivity(Intent(context, AiGuideActivity::class.java)) }
-                    )
-                    SuperArrow(
-                        title = "开源许可",
-                        onClick = { context.startActivity(Intent(context, OpenSourceLicenseActivity::class.java)) }
-                    )
-                    SuperArrow(
-                        title = "赞赏与支持",
-                        onClick = { context.startActivity(Intent(context, DonateActivity::class.java)) }
+                }
+                val titleAlpha = ((collapseProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                if (titleAlpha > 0.01f) {
+                    Text(
+                        text = "关于",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = backIconTint.copy(alpha = titleAlpha),
+                        modifier = Modifier.align(Alignment.Center)
                     )
                 }
             }
@@ -344,7 +631,7 @@ private fun MiuixPhotoBackupScreen(
         ) {
             item {
                 SmallTitle(text = "照片存储配置")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "启用照片备注备份",
                         summary = "记账时附带的照片将自动保存到指定目录",
@@ -423,7 +710,7 @@ private fun MiuixSecurityScreen(
         ) {
             item {
                 SmallTitle(text = "应用锁")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(
                         title = if (hasPassword) "修改应用密码" else "设置应用密码",
                         summary = if (hasPassword) "已设置密码保护" else "未设置密码",
@@ -569,7 +856,7 @@ private fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "预算开关")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "启用预算模块",
                         summary = "在底栏显示预算页并跟踪月度支出",
@@ -609,7 +896,7 @@ private fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
                             "月度总预算 · 日均 ¥${String.format(Locale.US, "%.2f", dailyAvg)}"
                         }
                     )
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -727,7 +1014,7 @@ private fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) {
         ) {
             item {
                 SmallTitle(text = "服务器配置")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -780,7 +1067,7 @@ private fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "同步选项")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "自动同步",
                         summary = "记账或资产变动后静默上传到 WebDAV",
@@ -800,7 +1087,7 @@ private fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) {
 
             item {
                 SmallTitle(text = "手动操作")
-                Card(modifier = Modifier.fillMaxWidth()) {
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

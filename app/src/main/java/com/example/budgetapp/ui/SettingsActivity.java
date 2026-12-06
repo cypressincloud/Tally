@@ -528,10 +528,43 @@ public class SettingsActivity extends AppCompatActivity {
             startActivity(new Intent(this, SecuritySettingsActivity.class));
         });
 
+        // 演示数据开关逻辑
+        SwitchCompat switchDemoMode = findViewById(R.id.switch_demo_mode);
+        if (switchDemoMode != null) {
+            switchDemoMode.setChecked(com.example.budgetapp.util.DemoModeManager.isDemoMode(this));
+            switchDemoMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                buttonView.setEnabled(false);
+                com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
+                if (isChecked) {
+                    com.example.budgetapp.util.DemoModeManager.enableDemoMode(this, () -> {
+                        Toast.makeText(this, "已切换至演示数据", Toast.LENGTH_SHORT).show();
+                        com.example.budgetapp.util.DemoModeManager.restartToMain(this);
+                    });
+                } else {
+                    com.example.budgetapp.util.DemoModeManager.disableDemoMode(this, () -> {
+                        Toast.makeText(this, "已恢复原有数据", Toast.LENGTH_SHORT).show();
+                        com.example.budgetapp.util.DemoModeManager.restartToMain(this);
+                    });
+                }
+            });
+        }
+
         // 新增：点击进入关于页面
         findViewById(R.id.btn_about).setOnClickListener(v -> {
             startActivity(new Intent(this, AboutActivity.class));
         });
+
+        // 振动开关逻辑
+        SwitchCompat switchHaptic = findViewById(R.id.switch_haptic);
+        if (switchHaptic != null) {
+            switchHaptic.setChecked(com.example.budgetapp.util.HapticUtils.isEnabled(this));
+            switchHaptic.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                com.example.budgetapp.util.HapticUtils.setEnabled(this, isChecked);
+                if (isChecked) {
+                    com.example.budgetapp.util.HapticUtils.toggle(buttonView, true);
+                }
+            });
+        }
 
         // 极简模式逻辑
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
@@ -539,6 +572,7 @@ public class SettingsActivity extends AppCompatActivity {
         boolean isMinimalist = prefs.getBoolean("minimalist_mode", false);
         switchMinimalist.setChecked(isMinimalist);
         switchMinimalist.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
             prefs.edit().putBoolean("minimalist_mode", isChecked).apply();
             Toast.makeText(this, isChecked ? "极简模式已开启" : "极简模式已关闭", Toast.LENGTH_SHORT).show();
         });
