@@ -206,4 +206,144 @@ object MiuixDialogHelper {
             )
         )
     }
+
+    @JvmStatic
+    fun showPhotoActionDialog(
+        activity: Activity,
+        onCamera: Runnable,
+        onGallery: Runnable,
+        onCancel: Runnable
+    ) {
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val isCustomBg = ThemeConfig.isMiuixCustomBgActive(activity)
+        val isDark = ThemeConfig.isMiuixEffectiveDark(activity)
+        var show by mutableStateOf(false)
+        var cleanedUp = false
+
+        lateinit var composeView: ComposeView
+        fun dismissAndRemove(afterDismiss: (() -> Unit)? = null) {
+            if (!show && cleanedUp) return
+            show = false
+            if (!cleanedUp) {
+                cleanedUp = true
+                composeView.postDelayed({
+                    (composeView.parent as? ViewGroup)?.removeView(composeView)
+                    afterDismiss?.invoke()
+                }, 200L)
+            }
+        }
+
+        composeView = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                BudgetMiuixTheme {
+                    LaunchedEffect(Unit) { show = true }
+                    BackHandler(enabled = show) {
+                        dismissAndRemove { onCancel.run() }
+                    }
+
+                    AnimatedVisibility(
+                        visible = show,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(150))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = if (isDark) 0.48f else 0.30f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { dismissAndRemove { onCancel.run() } }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedVisibility(
+                                visible = show,
+                                enter = scaleIn(tween(200), initialScale = 0.94f) + fadeIn(tween(180)),
+                                exit = scaleOut(tween(150), targetScale = 0.96f) + fadeOut(tween(150))
+                            ) {
+                                val shape = RoundedCornerShape(28.dp)
+                                val surfaceModifier = if (isCustomBg) {
+                                    Modifier.miuixLiveGlass(
+                                        cornerRadius = 28.dp,
+                                        tintAlpha = if (isDark) 156 else 188,
+                                        blurRadiusDp = 28f
+                                    )
+                                } else {
+                                    val solidBg = if (isDark) {
+                                        MiuixTheme.colorScheme.surfaceContainer
+                                    } else {
+                                        Color(0xFFF4F4F4)
+                                    }
+                                    Modifier.background(solidBg)
+                                }
+                                val neutralBtnColors = if (!isCustomBg && !isDark) {
+                                    ButtonDefaults.textButtonColors(
+                                        color = Color(0xFFE6E6E6),
+                                        textColor = MiuixTheme.colorScheme.onSurface
+                                    )
+                                } else {
+                                    ButtonDefaults.textButtonColors()
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .padding(horizontal = 24.dp)
+                                        .fillMaxWidth()
+                                        .widthIn(max = 420.dp)
+                                        .clip(shape)
+                                        .then(surfaceModifier)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {}
+                                        )
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "添加照片备注",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    TextButton(
+                                        text = "拍照",
+                                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                                        onClick = { dismissAndRemove { onCamera.run() } },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    TextButton(
+                                        text = "从相册选择",
+                                        colors = neutralBtnColors,
+                                        onClick = { dismissAndRemove { onGallery.run() } },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    TextButton(
+                                        text = "取消",
+                                        colors = neutralBtnColors,
+                                        onClick = { dismissAndRemove { onCancel.run() } },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        contentRoot.addView(
+            composeView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
 }

@@ -2,13 +2,22 @@ package com.example.budgetapp.miuix
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,11 +41,15 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -44,13 +59,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModelProvider
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.Transaction
+import com.example.budgetapp.ui.PhotoActionActivity
 import com.example.budgetapp.util.AssistantConfig
 import com.example.budgetapp.util.CategoryManager
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -59,7 +78,7 @@ import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.extra.WindowDialog
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Calendar
@@ -149,7 +168,10 @@ private fun MiuixRecordEditorScreen(
     val isAssetEnabled = remember { assistantConfig.isAssetsEnabled }
     val isBudgetFeatureEnabled = remember { prefs.getBoolean("is_budget_enabled", false) }
     val isCurrencyEnabled = remember { prefs.getBoolean("enable_currency", false) }
+    val isPhotoBackupEnabled = remember { prefs.getBoolean("enable_photo_backup", false) }
     val isSubCategoryEnabled = remember { CategoryManager.isSubCategoryEnabled(context) }
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
 
     val selectableAssets = remember(allAssets) {
         buildList {
@@ -170,6 +192,7 @@ private fun MiuixRecordEditorScreen(
     var customCategoryText by remember { mutableStateOf("") }
     var targetObjectText by remember { mutableStateOf("") }
     var remarkText by remember { mutableStateOf("") }
+    var photoPath by remember { mutableStateOf("") }
     var excludeFromBudget by remember { mutableStateOf(false) }
     var currencySymbol by remember {
         mutableStateOf(prefs.getString("default_currency_symbol", "¥") ?: "¥")
@@ -184,11 +207,13 @@ private fun MiuixRecordEditorScreen(
         mutableLongStateOf(cal.timeInMillis)
     }
 
-    // Sub-category picker state
+    // Sub-category picker & dialog states
     var subCatPickerParent by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showRevokeConfirm by remember { mutableStateOf(false) }
     var showCurrencyDialog by remember { mutableStateOf(false) }
+    var showPhotoActionDialog by remember { mutableStateOf(false) }
+    var showFullPhotoPreview by remember { mutableStateOf(false) }
 
     // Pre-fill default asset for new transaction
     LaunchedEffect(selectableAssets, isEditMode) {
@@ -214,6 +239,7 @@ private fun MiuixRecordEditorScreen(
         amountText = String.format(Locale.US, "%.2f", tx.amount)
         timestampMillis = tx.date
         remarkText = tx.remark ?: ""
+        photoPath = tx.photoPath ?: ""
         targetObjectText = tx.targetObject ?: ""
         excludeFromBudget = tx.excludeFromBudget
         if (!tx.currencySymbol.isNullOrEmpty()) {
@@ -297,9 +323,9 @@ private fun MiuixRecordEditorScreen(
             this.subCategory = if (txType == 0 || txType == 1) selectedSubCategory else ""
             this.targetObject = finalTarget
             this.excludeFromBudget = if (txType == 0) excludeFromBudget else false
+            this.photoPath = photoPath
             if (existingTx != null) {
                 this.id = existingTx.id
-                this.photoPath = existingTx.photoPath ?: ""
                 this.isSettled = existingTx.isSettled
                 this.recurringRuleId = existingTx.recurringRuleId
                 this.scheduledExecuteTime = existingTx.scheduledExecuteTime
@@ -317,10 +343,63 @@ private fun MiuixRecordEditorScreen(
         onFinish()
     }
 
+    fun launchPhotoAction(actionType: Int) {
+        val intent = Intent(context, PhotoActionActivity::class.java).apply {
+            putExtra(PhotoActionActivity.EXTRA_ACTION_TYPE, actionType)
+            putExtra(
+                PhotoActionActivity.EXTRA_RECEIVER,
+                object : ResultReceiver(Handler(Looper.getMainLooper())) {
+                    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                        if (resultCode == 1 && resultData != null) {
+                            val uri = resultData.getString(PhotoActionActivity.KEY_RESULT_URI) ?: ""
+                            if (uri.isNotEmpty()) {
+                                photoPath = uri
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        context.startActivity(intent)
+    }
+
+    fun launchPhotoPicker() {
+        showPhotoActionDialog = true
+    }
+
+    fun removeCurrentPhoto() {
+        val path = photoPath
+        if (path.isNotEmpty()) {
+            try {
+                if (path.startsWith("content://")) {
+                    val doc = DocumentFile.fromSingleUri(context, Uri.parse(path))
+                    if (doc != null && doc.exists()) doc.delete()
+                } else {
+                    val f = File(path)
+                    if (f.exists()) f.delete()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        photoPath = ""
+        Toast.makeText(context, "已移除照片备注", Toast.LENGTH_SHORT).show()
+    }
+
+    val photoBitmap by produceState<Bitmap?>(initialValue = null, key1 = photoPath) {
+        value = if (photoPath.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                loadBitmapFromPathOrUri(context, photoPath)
+            }
+        }
+    }
+
     MiuixAdaptiveScaffold(
         title = if (isEditMode) "编辑账单" else "记一笔",
         onBack = onFinish
     ) { paddingValues, listState ->
+        Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -334,7 +413,6 @@ private fun MiuixRecordEditorScreen(
         ) {
             // 1. Type Segmented Selector
             item {
-                val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
                 MiuixSlidingTabRow(
                     tabs = listOf("支出", "收入", "负债", "借出"),
                     selectedTabIndex = typeTabIndex,
@@ -544,6 +622,74 @@ private fun MiuixRecordEditorScreen(
                             singleLine = true
                         )
                     }
+                    if (isPhotoBackupEnabled || photoPath.isNotEmpty()) {
+                        if (photoPath.isEmpty()) {
+                            SuperArrow(
+                                title = "照片备注",
+                                summary = "拍照或从相册添加凭证照片",
+                                onClick = { launchPhotoPicker() }
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "照片备注",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(68.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MiuixTheme.colorScheme.secondaryContainer)
+                                            .clickable { showFullPhotoPreview = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val bmp = photoBitmap
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = "照片备注预览",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "查看",
+                                                fontSize = 12.sp,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        MiuixGlassTextButton(
+                                            text = "更换照片",
+                                            onClick = { launchPhotoPicker() },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MiuixGlassTextButton(
+                                            text = "删除",
+                                            onClick = { removeCurrentPhoto() },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (isBudgetFeatureEnabled && typeTabIndex == 0) {
                         SuperSwitch(
                             title = "不计入本月预算",
@@ -584,146 +730,309 @@ private fun MiuixRecordEditorScreen(
                 }
             }
         }
-    }
 
-    // Sub-category picker dialog
-    val parentForSub = subCatPickerParent
-    if (parentForSub != null) {
-        val subs = remember(parentForSub) { CategoryManager.getSubCategories(context, parentForSub) }
-        WindowDialog(
-            show = true,
-            title = "$parentForSub · 二级分类",
-            summary = "选择细分分类（可跳过）",
-            onDismissRequest = { subCatPickerParent = null }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                subs.chunked(3).forEach { rowSubs ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowSubs.forEach { sub ->
-                            TextButton(
-                                text = sub,
-                                onClick = {
-                                    selectedSubCategory = sub
-                                    subCatPickerParent = null
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+        // Sub-category picker dialog (in-window glassmorphic)
+        val parentForSub = subCatPickerParent
+        if (parentForSub != null) {
+            BackHandler { subCatPickerParent = null }
+            val subs = remember(parentForSub) { CategoryManager.getSubCategories(context, parentForSub) }
+            MiuixEditorGlassDialog(
+                title = "$parentForSub · 二级分类",
+                summary = "选择细分分类（可跳过）",
+                isCustomBg = isCustomBg,
+                isDark = isDark,
+                onDismiss = { subCatPickerParent = null }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    subs.chunked(3).forEach { rowSubs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSubs.forEach { sub ->
+                                TextButton(
+                                    text = sub,
+                                    colors = if (sub == selectedSubCategory) {
+                                        ButtonDefaults.textButtonColorsPrimary()
+                                    } else {
+                                        ButtonDefaults.textButtonColors()
+                                    },
+                                    onClick = {
+                                        selectedSubCategory = sub
+                                        subCatPickerParent = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(3 - rowSubs.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
-                        repeat(3 - rowSubs.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        text = "不选二级分类",
+                        onClick = {
+                            selectedSubCategory = ""
+                            subCatPickerParent = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Currency Picker Dialog (in-window glassmorphic)
+        if (showCurrencyDialog) {
+            BackHandler { showCurrencyDialog = false }
+            val symbols = remember { listOf("¥", "$", "€", "£", "HK$", "NT$", "₩", "₽") }
+            MiuixEditorGlassDialog(
+                title = "选择货币单位",
+                summary = null,
+                isCustomBg = isCustomBg,
+                isDark = isDark,
+                onDismiss = { showCurrencyDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    symbols.chunked(4).forEach { rowSyms ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowSyms.forEach { sym ->
+                                TextButton(
+                                    text = sym,
+                                    colors = if (sym == currencySymbol) {
+                                        ButtonDefaults.textButtonColorsPrimary()
+                                    } else {
+                                        ButtonDefaults.textButtonColors()
+                                    },
+                                    onClick = {
+                                        currencySymbol = sym
+                                        showCurrencyDialog = false
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    text = "不选二级分类",
-                    onClick = {
-                        selectedSubCategory = ""
-                        subCatPickerParent = null
-                    },
+            }
+        }
+
+        // Delete Confirmation Dialog (in-window glassmorphic)
+        if (showDeleteConfirm && existingTx != null) {
+            BackHandler { showDeleteConfirm = false }
+            MiuixEditorGlassDialog(
+                title = "删除账单",
+                summary = "确定要删除这条记录吗？删除后将无法恢复。",
+                isCustomBg = isCustomBg,
+                isDark = isDark,
+                onDismiss = { showDeleteConfirm = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showDeleteConfirm = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "删除",
+                        colors = ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.errorContainer,
+                            textColor = MiuixTheme.colorScheme.onErrorContainer
+                        ),
+                        onClick = {
+                            viewModel.deleteTransaction(existingTx)
+                            showDeleteConfirm = false
+                            Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
+                            onFinish()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Revoke Confirmation Dialog (in-window glassmorphic)
+        if (showRevokeConfirm && existingTx != null) {
+            BackHandler { showRevokeConfirm = false }
+            MiuixEditorGlassDialog(
+                title = "撤回账单",
+                summary = "确定要撤回这条记录并还原关联资产余额吗？",
+                isCustomBg = isCustomBg,
+                isDark = isDark,
+                onDismiss = { showRevokeConfirm = false }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showRevokeConfirm = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "撤回",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            viewModel.revokeTransaction(existingTx, existingTx.assetId)
+                            showRevokeConfirm = false
+                            Toast.makeText(context, "已撤回并还原资产", Toast.LENGTH_SHORT).show()
+                            onFinish()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Photo Action Dialog (in-window glassmorphic)
+        if (showPhotoActionDialog) {
+            BackHandler { showPhotoActionDialog = false }
+            MiuixEditorGlassDialog(
+                title = "添加照片备注",
+                summary = null,
+                isCustomBg = isCustomBg,
+                isDark = isDark,
+                onDismiss = { showPhotoActionDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextButton(
+                        text = "拍照",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            showPhotoActionDialog = false
+                            launchPhotoAction(PhotoActionActivity.ACTION_CAMERA)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        text = "从相册选择",
+                        onClick = {
+                            showPhotoActionDialog = false
+                            launchPhotoAction(PhotoActionActivity.ACTION_GALLERY)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        text = "取消",
+                        onClick = { showPhotoActionDialog = false },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Full-screen photo preview overlay
+        if (showFullPhotoPreview && photoBitmap != null) {
+            BackHandler { showFullPhotoPreview = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.88f))
+                    .clickable { showFullPhotoPreview = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = photoBitmap!!.asImageBitmap(),
+                    contentDescription = "照片备注大图",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(20.dp)
+                )
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun MiuixEditorGlassDialog(
+    title: String,
+    summary: String?,
+    isCustomBg: Boolean,
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (isDark) 0.48f else 0.30f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        val shape = RoundedCornerShape(28.dp)
+        val surfaceMod = if (isCustomBg) {
+            Modifier.miuixLiveGlass(
+                cornerRadius = 28.dp,
+                tintAlpha = if (isDark) 156 else 188,
+                blurRadiusDp = 28f
+            )
+        } else {
+            val solidBg = if (isDark) MiuixTheme.colorScheme.surfaceContainer else Color(0xFFF4F4F4)
+            Modifier.background(solidBg)
+        }
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .clip(shape)
+                .then(surfaceMod)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (!summary.isNullOrEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = summary,
+                    fontSize = 13.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            Spacer(modifier = Modifier.height(18.dp))
+            content()
         }
     }
+}
 
-    // Currency Picker Dialog
-    if (showCurrencyDialog) {
-        val symbols = remember { listOf("¥", "$", "€", "£", "HK$", "NT$", "₩", "₽") }
-        WindowDialog(
-            show = true,
-            title = "选择货币单位",
-            onDismissRequest = { showCurrencyDialog = false }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                symbols.chunked(4).forEach { rowSyms ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowSyms.forEach { sym ->
-                            TextButton(
-                                text = sym,
-                                colors = if (sym == currencySymbol) {
-                                    ButtonDefaults.textButtonColorsPrimary()
-                                } else {
-                                    ButtonDefaults.textButtonColors()
-                                },
-                                onClick = {
-                                    currencySymbol = sym
-                                    showCurrencyDialog = false
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+private fun loadBitmapFromPathOrUri(context: Context, pathOrUri: String): Bitmap? {
+    return try {
+        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+        if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
+            context.contentResolver.openInputStream(Uri.parse(pathOrUri))?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
             }
+        } else {
+            BitmapFactory.decodeFile(pathOrUri, opts)
         }
-    }
-
-    // Delete Confirmation Dialog
-    if (showDeleteConfirm && existingTx != null) {
-        WindowDialog(
-            show = true,
-            title = "删除账单",
-            summary = "确定要删除这条记录吗？删除后将无法恢复。",
-            onDismissRequest = { showDeleteConfirm = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showDeleteConfirm = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "删除",
-                    onClick = {
-                        viewModel.deleteTransaction(existingTx)
-                        showDeleteConfirm = false
-                        Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
-                        onFinish()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-
-    // Revoke Confirmation Dialog
-    if (showRevokeConfirm && existingTx != null) {
-        WindowDialog(
-            show = true,
-            title = "撤回账单",
-            summary = "确定要撤回这条记录并还原关联资产余额吗？",
-            onDismissRequest = { showRevokeConfirm = false }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showRevokeConfirm = false },
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = "撤回",
-                    onClick = {
-                        viewModel.revokeTransaction(existingTx, existingTx.assetId)
-                        showRevokeConfirm = false
-                        Toast.makeText(context, "已撤回并还原资产", Toast.LENGTH_SHORT).show()
-                        onFinish()
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+    } catch (_: Exception) {
+        null
     }
 }
