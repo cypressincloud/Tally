@@ -429,7 +429,7 @@ object MiuixViewStyler {
                 .setDuration(200L)
                 .setInterpolator(DecelerateInterpolator(2f))
                 .start()
-        } else if (palette.isCustomBgActive) {
+        } else if (palette.isCustomBgActive && root !is com.google.android.material.chip.ChipGroup) {
             // Non-CardView dialogs (e.g. AlertDialog / LinearLayout / ScrollView root)
             val existingBg = root.background
             if (existingBg !is MiuixWallpaperGlass.MiuixFrostedGlassDrawable) {
@@ -1449,6 +1449,33 @@ object MiuixViewStyler {
             is EditText -> {
                 styleMiuixEditText(view, palette)
             }
+            is com.google.android.material.chip.Chip -> {
+                view.setEnsureMinTouchTargetSize(false)
+                view.chipCornerRadius = dpToPx(view.context, 13f)
+                view.chipMinHeight = dpToPx(view.context, 36f)
+                view.chipStartPadding = dpToPx(view.context, 10f)
+                view.chipEndPadding = dpToPx(view.context, 10f)
+                view.textSize = 14f
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                if (palette.isCustomBgActive) {
+                    val checkedBg = ColorUtils.setAlphaComponent(
+                        palette.primary,
+                        if (palette.isDark) 216 else 226
+                    )
+                    val defaultBg = ColorUtils.setAlphaComponent(
+                        palette.onSurface,
+                        if (palette.isDark) 28 else 16
+                    )
+                    view.chipBackgroundColor = ColorStateList(states, intArrayOf(checkedBg, defaultBg))
+                    view.setTextColor(ColorStateList(states, intArrayOf(palette.onPrimary, palette.onSurface)))
+                    view.chipStrokeColor = ColorStateList.valueOf(palette.glassBorderColor)
+                    view.chipStrokeWidth = dpToPx(view.context, 0.8f)
+                } else {
+                    view.chipBackgroundColor = ColorStateList(states, intArrayOf(palette.primary, palette.secondaryContainer))
+                    view.setTextColor(ColorStateList(states, intArrayOf(palette.onPrimary, palette.onSurface)))
+                    view.chipStrokeWidth = 0f
+                }
+            }
             is Spinner -> {
                 styleMiuixSpinner(view, palette)
             }
@@ -2142,29 +2169,19 @@ object MiuixViewStyler {
         button.setTextColor(fgColor)
         button.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
-        if (button is MaterialButton) {
+        if (button is MaterialButton && !palette.isCustomBgActive) {
             button.cornerRadius = radiusPx.toInt()
-            if (palette.isCustomBgActive) {
-                val glassAlpha = if (isPrimary) 216 else if (palette.isDark) 136 else 156
-                button.backgroundTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(bgColor, glassAlpha))
-                button.strokeWidth = dpToPx(button.context, 1f).toInt().coerceAtLeast(1)
-                button.strokeColor = ColorStateList.valueOf(
-                    if (isPrimary) ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 170)
-                    else palette.glassBorderColor
-                )
-            } else {
-                button.strokeWidth = 0
-                button.backgroundTintList = ColorStateList.valueOf(bgColor)
-            }
+            button.strokeWidth = 0
+            button.backgroundTintList = ColorStateList.valueOf(bgColor)
             button.rippleColor = ColorStateList.valueOf(rippleColor)
             if (button.icon != null) {
                 button.iconTint = ColorStateList.valueOf(fgColor)
             }
         } else {
             val bgDrawable: Drawable = if (palette.isCustomBgActive) {
-                val glassAlpha = if (isPrimary) 216 else if (palette.isDark) 128 else 150
+                val glassAlpha = if (isPrimary) 172 else if (palette.isDark) 120 else 144
                 val borderCol = if (isPrimary) {
-                    ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 72 else 170)
+                    ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 82 else 180)
                 } else {
                     palette.glassBorderColor
                 }
@@ -2190,6 +2207,9 @@ object MiuixViewStyler {
             }
             button.backgroundTintList = null
             button.background = RippleDrawable(ColorStateList.valueOf(rippleColor), bgDrawable, maskDrawable)
+            if (button is MaterialButton && button.icon != null) {
+                button.iconTint = ColorStateList.valueOf(fgColor)
+            }
         }
     }
 
@@ -2213,11 +2233,22 @@ object MiuixViewStyler {
         } else {
             palette.secondaryContainer
         }
-        val focusedBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(inputFill)
-            setStroke(strokePx, palette.primary)
+        val focusedBg: Drawable = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.createTintedGlassDrawable(
+                hostView = editText,
+                baseColor = palette.secondaryContainer,
+                tintAlpha = if (palette.isDark) 120 else 144,
+                borderColor = palette.primary,
+                radiusDp = 16f,
+                drawBorder = true
+            )
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(inputFill)
+                setStroke(strokePx, palette.primary)
+            }
         }
         val normalBg: Drawable = if (palette.isCustomBgActive) {
             MiuixWallpaperGlass.createTintedGlassDrawable(
@@ -2257,18 +2288,34 @@ object MiuixViewStyler {
         val padB = spinner.paddingBottom
 
         spinner.backgroundTintList = null
-        spinner.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radiusPx
-            setColor(palette.secondaryContainer)
+        spinner.background = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.createTintedGlassDrawable(
+                hostView = spinner,
+                baseColor = palette.secondaryContainer,
+                tintAlpha = if (palette.isDark) 118 else 142,
+                borderColor = palette.glassBorderColor,
+                radiusDp = 16f,
+                drawBorder = true
+            )
+        } else {
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(palette.secondaryContainer)
+            }
         }
         spinner.setPadding(padL, padT, padR, padB)
         spinner.setPopupBackgroundDrawable(
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = radiusPx
-                setColor(palette.cardSurface)
-                setStroke(dpToPx(ctx, 0.8f).toInt().coerceAtLeast(1), palette.outline)
+                if (palette.isCustomBgActive) {
+                    setColor(ColorUtils.setAlphaComponent(palette.cardSurface, if (palette.isDark) 216 else 234))
+                    setStroke(dpToPx(ctx, 1f).toInt().coerceAtLeast(1), palette.glassBorderColor)
+                } else {
+                    setColor(palette.cardSurface)
+                    setStroke(dpToPx(ctx, 0.8f).toInt().coerceAtLeast(1), palette.outline)
+                }
             }
         )
     }
@@ -2278,12 +2325,22 @@ object MiuixViewStyler {
         trackColor: Int,
         pillColor: Int,
         private val trackRadiusPx: Float,
-        private val pillRadiusPx: Float
+        private val pillRadiusPx: Float,
+        borderColor: Int = Color.TRANSPARENT,
+        borderWidthPx: Float = 0f,
+        private val trackUnderlay: Drawable? = null
     ) : Drawable() {
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = trackColor
         }
+        private val borderPaint = if (borderWidthPx > 0f && Color.alpha(borderColor) > 0) {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = borderWidthPx
+                color = borderColor
+            }
+        } else null
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = pillColor
@@ -2369,8 +2426,18 @@ object MiuixViewStyler {
         override fun draw(canvas: Canvas) {
             val b = bounds
             if (b.isEmpty) return
-            trackRect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
-            canvas.drawRoundRect(trackRect, trackRadiusPx, trackRadiusPx, trackPaint)
+            if (trackUnderlay != null) {
+                trackUnderlay.bounds = b
+                trackUnderlay.draw(canvas)
+            } else {
+                trackRect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+                canvas.drawRoundRect(trackRect, trackRadiusPx, trackRadiusPx, trackPaint)
+                borderPaint?.let { bp ->
+                    val inset = bp.strokeWidth * 0.5f
+                    trackRect.inset(inset, inset)
+                    canvas.drawRoundRect(trackRect, trackRadiusPx, trackRadiusPx, bp)
+                }
+            }
             if (initialized && pillRect.width() > 0f && pillRect.height() > 0f) {
                 canvas.drawRoundRect(pillRect, pillRadiusPx, pillRadiusPx, pillPaint)
             }
@@ -2430,12 +2497,35 @@ object MiuixViewStyler {
 
         val ctx = group.context
         val pad = dpToPx(ctx, 3.5f).toInt()
+        val trackCol = if (palette.isCustomBgActive) {
+            ColorUtils.setAlphaComponent(palette.secondaryContainer, if (palette.isDark) 108 else 132)
+        } else {
+            palette.secondaryContainer
+        }
+        val pillCol = if (palette.isCustomBgActive) {
+            ColorUtils.setAlphaComponent(palette.primary, if (palette.isDark) 176 else 204)
+        } else {
+            palette.primary
+        }
+        val trackUnderlay: Drawable? = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.createTintedGlassDrawable(
+                hostView = group,
+                baseColor = palette.secondaryContainer,
+                tintAlpha = if (palette.isDark) 120 else 144,
+                borderColor = palette.glassBorderColor,
+                radiusDp = 15f,
+                drawBorder = true
+            )
+        } else null
         val trackDrawable = MiuixSlidingSegmentTrackDrawable(
             group = group,
-            trackColor = palette.secondaryContainer,
-            pillColor = palette.primary,
+            trackColor = trackCol,
+            pillColor = pillCol,
             trackRadiusPx = dpToPx(ctx, 15f),
-            pillRadiusPx = dpToPx(ctx, 12f)
+            pillRadiusPx = dpToPx(ctx, 12f),
+            borderColor = if (palette.isCustomBgActive) palette.glassBorderColor else Color.TRANSPARENT,
+            borderWidthPx = if (palette.isCustomBgActive) dpToPx(ctx, 0.9f) else 0f,
+            trackUnderlay = trackUnderlay
         )
         group.tag = "miuix_segment_track"
         group.background = trackDrawable

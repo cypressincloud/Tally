@@ -564,6 +564,8 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                 }
 
                 item {
+                    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+                    val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
                     SmallTitle(text = "点击分类可编辑、删除或管理二级分类")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         FlowRow(
@@ -575,21 +577,33 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                         ) {
                             currentList.forEach { cat ->
                                 val isFixed = cat == "自定义"
+                                val chipBgMod = if (isCustomBg) {
+                                    Modifier.miuixLiveGlass(
+                                        cornerRadius = 12.dp,
+                                        tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
+                                        tintAlpha = if (isDark) (if (isFixed) 64 else 112) else (if (isFixed) 86 else 138),
+                                        blurRadiusDp = 18f
+                                    )
+                                } else {
+                                    Modifier.background(
+                                        MiuixTheme.colorScheme.secondaryContainer.copy(
+                                            alpha = if (isFixed) 0.5f else 1f
+                                        )
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            MiuixTheme.colorScheme.secondaryContainer.copy(
-                                                alpha = if (isFixed) 0.5f else 1f
-                                            )
-                                        )
+                                        .then(chipBgMod)
                                         .clickable(enabled = !isFixed) { editingCategory = cat }
                                         .padding(horizontal = 14.dp, vertical = 9.dp)
                                 ) {
                                     Text(
                                         text = cat,
                                         fontSize = 14.sp,
-                                        color = MiuixTheme.colorScheme.onSecondaryContainer
+                                        color = MiuixTheme.colorScheme.onSecondaryContainer.copy(
+                                            alpha = if (isFixed) 0.6f else 1f
+                                        )
                                     )
                                 }
                             }
@@ -673,15 +687,27 @@ private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                             if (subList.isNotEmpty()) {
+                                val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+                                val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     subList.forEach { sub ->
+                                        val subChipMod = if (isCustomBg) {
+                                            Modifier.miuixLiveGlass(
+                                                cornerRadius = 10.dp,
+                                                tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
+                                                tintAlpha = if (isDark) 118 else 144,
+                                                blurRadiusDp = 16f
+                                            )
+                                        } else {
+                                            Modifier.background(MiuixTheme.colorScheme.secondaryContainer)
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .background(MiuixTheme.colorScheme.secondaryContainer)
+                                                .then(subChipMod)
                                                 .clickable {
                                                     val next = subList.filter { it != sub }
                                                     CategoryManager.saveSubCategories(context, targetCat, next)

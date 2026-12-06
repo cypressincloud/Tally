@@ -12,11 +12,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="选择细分"
-        android:textSize="20sp"
+        android:textSize="18sp"
         android:textStyle="bold"
         android:textColor="?android:attr/textColorPrimary"
         android:gravity="center"
-        android:layout_marginBottom="24dp"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"/>
@@ -25,23 +24,26 @@
         android:id="@+id/nsv_container"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:minHeight="60dp"
+        android:minHeight="48dp"
+        android:layout_marginTop="18dp"
+        android:layout_marginBottom="20dp"
+        android:overScrollMode="never"
         app:layout_constrainedHeight="true"
-        app:layout_constraintHeight_max="350dp"
+        app:layout_constraintHeight_max="320dp"
         app:layout_constraintTop_toBottomOf="@id/tv_title"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintBottom_toTopOf="@id/btn_cancel"
-        android:layout_marginBottom="24dp">
+        app:layout_constraintBottom_toTopOf="@id/btn_cancel">
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/cg_sub_categories"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:chipSpacingHorizontal="12dp"
-            app:chipSpacingVertical="8dp"
+            app:chipSpacingHorizontal="10dp"
+            app:chipSpacingVertical="10dp"
             app:singleSelection="true"
-            android:paddingBottom="8dp">
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
         </com.google.android.material.chip.ChipGroup>
 
     </androidx.core.widget.NestedScrollView>
@@ -62,9 +64,9 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_cancel"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:text="取 消"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/text_primary"
         android:backgroundTint="@color/input_bg"
         app:cornerRadius="16dp"
         android:stateListAnimator="@null"

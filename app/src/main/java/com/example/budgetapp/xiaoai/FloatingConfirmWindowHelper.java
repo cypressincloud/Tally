@@ -522,6 +522,7 @@ public final class FloatingConfirmWindowHelper {
                 });
                 cg.addView(chip);
             }
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(themeCtx, cg);
         }
         btnCancel.setOnClickListener(v -> dialog.dismiss());
         dialog.show();
