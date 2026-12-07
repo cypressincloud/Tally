@@ -62,10 +62,21 @@ class MiuixHazeScrollHost(
                     if (!customBg) {
                         Box(modifier = Modifier.fillMaxSize().background(bg))
                     } else {
-                        // Custom wallpaper: include an aligned mirror of the live wallpaper in the Haze source
+                        // Custom wallpaper: mirror ONLY inside the top blur strip when blur is active
+                        // so the underlying root_layout wallpaper never shifts on ViewPager2 swipes.
                         AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx -> MiuixWallpaperMirrorView(ctx) }
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(barDp)
+                                .align(Alignment.TopCenter),
+                            factory = { ctx ->
+                                MiuixWallpaperMirrorView(ctx).apply {
+                                    mirrorEnabled = p > 0.01f
+                                }
+                            },
+                            update = { mirror ->
+                                mirror.mirrorEnabled = p > 0.01f
+                            }
                         )
                     }
                     AndroidView(

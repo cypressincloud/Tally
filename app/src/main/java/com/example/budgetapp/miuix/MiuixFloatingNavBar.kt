@@ -6,6 +6,8 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -280,7 +282,10 @@ private fun MiuixFloatingNavOverlay(
     val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurSourceView != null
 
     BudgetMiuixTheme(miuixColorMode = colorMode) {
-        val primaryColor = MiuixTheme.colorScheme.primary
+        val onSurfaceColor = MiuixTheme.colorScheme.onSurface
+        val activeColor = onSurfaceColor
+        val inactiveColor = onSurfaceColor
+        val activePillColor = onSurfaceColor.copy(alpha = if (isDark) 0.14f else 0.075f)
         val surfaceBase = MiuixTheme.colorScheme.surfaceContainer
         val glassTint = when {
             supportsLiveBlur -> surfaceBase.copy(alpha = 0.67f)
@@ -302,8 +307,6 @@ private fun MiuixFloatingNavOverlay(
                 )
             )
         }
-        val inactiveColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -357,10 +360,10 @@ private fun MiuixFloatingNavOverlay(
                     val tabWidth = maxWidth / tabCount
                     val selectedIndex = tabs.indexOfFirst { it.destinationId == selectedDestinationId }
                     if (selectedIndex >= 0) {
-                        val pillOffset by androidx.compose.animation.core.animateDpAsState(
+                        val pillOffset by animateDpAsState(
                             targetValue = tabWidth * selectedIndex,
-                            animationSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.72f,
+                            animationSpec = spring(
+                                dampingRatio = 0.78f,
                                 stiffness = 420f
                             ),
                             label = "navPillSlide"
@@ -371,7 +374,7 @@ private fun MiuixFloatingNavOverlay(
                                 .width(tabWidth)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
-                                .background(primaryColor.copy(alpha = if (isDark) 0.22f else 0.13f))
+                                .background(activePillColor)
                         )
                     }
                 Row(
@@ -382,8 +385,8 @@ private fun MiuixFloatingNavOverlay(
                     tabs.forEach { tab ->
                         val isSelected = tab.destinationId == selectedDestinationId
                         val itemTint by animateColorAsState(
-                            targetValue = if (isSelected) primaryColor else inactiveColor,
-                            animationSpec = tween(durationMillis = 180),
+                            targetValue = if (isSelected) activeColor else inactiveColor,
+                            animationSpec = tween(durationMillis = 160),
                             label = "navItemTint"
                         )
 
@@ -396,7 +399,10 @@ private fun MiuixFloatingNavOverlay(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = {
-                                        com.example.budgetapp.util.HapticUtils.tap(hostView)
+                                        com.example.budgetapp.util.HapticUtils.tap(
+                                            hostView,
+                                            com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
+                                        )
                                         onSelect(tab.destinationId)
                                     },
                                     onLongClick = {

@@ -19,6 +19,7 @@ import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.util.AssistantConfig;
 import com.example.budgetapp.util.AutoAssetManager;
 import com.example.budgetapp.util.AutoTrackLogManager;
+import com.example.budgetapp.util.BookkeepingToastHelper;
 
 import org.json.JSONObject;
 
@@ -54,6 +55,11 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
 
         if (!XiaoAiHookConfig.isEnabled(context)) {
             Log.d(TAG, "XiaoAi hijack disabled in settings, ignoring action=" + action);
+            return;
+        }
+        boolean fromAutoBookkeeping = intent.getBooleanExtra(XiaoAiHookConfig.EXTRA_SOURCE_AUTO_BOOKKEEPING, false);
+        if (fromAutoBookkeeping && !XiaoAiHookConfig.isAutoBookkeepingEnabled(context)) {
+            Log.d(TAG, "XiaoAi auto-bookkeeping hijack disabled in settings, ignoring");
             return;
         }
 
@@ -144,15 +150,14 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
             wakeWalletToFetchDetail(context, billId, timestamp);
         }
 
-        showQuickToast(context, String.format(Locale.CHINA,
-                "小爱AI记账已同步：%s ¥%.2f [%s]",
-                txType == 1 ? "收入" : "支出", amount, formatCatLabel(tx.category, tx.subCategory)));
+        BookkeepingToastHelper.show(context, "小爱AI记账", txType, amount, tx.category, tx.subCategory, rawCategory);
     }
 
     /**
      * 第二段：小米钱包完整账单明细（含准确 note 备注与二级分类，原地补全或新建）
      */
     private void handleDetailBill(Context context, Intent intent) throws Exception {
+        boolean fromAutoBookkeeping = intent.getBooleanExtra(XiaoAiHookConfig.EXTRA_SOURCE_AUTO_BOOKKEEPING, false);
         String detailJsonStr = intent.getStringExtra(XiaoAiHookConfig.EXTRA_DETAIL_JSON);
         if (TextUtils.isEmpty(detailJsonStr)) return;
 
@@ -160,6 +165,12 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         String billId = item.optString("id", "");
         if (TextUtils.isEmpty(billId)) {
             billId = intent.getStringExtra(XiaoAiHookConfig.EXTRA_BILL_ID);
+        }
+
+        // 若是自动记账接管且该 billId 已入账，直接跳过避免重复覆盖或重复提醒
+        if (fromAutoBookkeeping && !TextUtils.isEmpty(billId) && XiaoAiBillStore.getLocalTxId(context, billId) > 0) {
+            logTrack(context, "[小爱自动记账] billId=" + billId + " 已入账，跳过重复写入");
+            return;
         }
 
         long amountCents = item.optLong("amount", 0L);
@@ -218,14 +229,13 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                         billId, existingTxId, txType == 1 ? "收入" : "支出", amount,
                         existing.category, existing.subCategory, existing.note, fast.source));
 
-                showQuickToast(context, String.format(Locale.CHINA,
-                        "已同步小爱账单：[%s] %s",
-                        formatCatLabel(existing.category, existing.subCategory), cleanRemark));
+                BookkeepingToastHelper.show(context, fromAutoBookkeeping ? "小爱自动记账" : "小爱AI记账",
+                        txType, amount, existing.category, existing.subCategory, cleanRemark);
             } else {
-                targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast);
+                targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast, fromAutoBookkeeping);
             }
         } else {
-            targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast);
+            targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast, fromAutoBookkeeping);
         }
 
         // 第 2 步（后台异步云端 AI 精排，绝不阻塞完整备注显示）
@@ -236,7 +246,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
 
     private int insertDetailTransaction(Context context, AppDatabase db, String billId, long timestamp, int txType,
                                         double amount, String sourcePkg, String rawNote,
-                                        XiaoAiCategoryMatcher.MatchResult matched) {
+                                        XiaoAiCategoryMatcher.MatchResult matched, boolean fromAutoBookkeeping) {
         int assetId = resolveAssetId(context, sourcePkg, rawNote);
         String cleanRemark = !TextUtils.isEmpty(matched.remark) ? matched.remark : rawNote;
         String finalNote = formatNoteWithTime(timestamp, cleanRemark);
@@ -255,15 +265,13 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         applyAssetBalanceDelta(db, assetId, txType, amount);
         BackupManager.triggerAutoUploadIfEnabled(context);
 
+        String sourceTag = fromAutoBookkeeping ? "小爱自动记账" : "小爱AI记账";
         logTrack(context, String.format(Locale.CHINA,
-                "[小爱详情直入] billId=%s txId=%d %s ¥%.2f 分类=%s/%s 备注=%s (src=%s)",
-                billId, localId, txType == 1 ? "收入" : "支出", amount,
+                "[%s] billId=%s txId=%d %s ¥%.2f 分类=%s/%s 备注=%s (src=%s)",
+                sourceTag, billId, localId, txType == 1 ? "收入" : "支出", amount,
                 tx.category, tx.subCategory, tx.note, matched.source));
 
-        showQuickToast(context, String.format(Locale.CHINA,
-                "小爱AI记账已同步：%s ¥%.2f [%s] %s",
-                txType == 1 ? "收入" : "支出", amount,
-                formatCatLabel(tx.category, tx.subCategory), cleanRemark));
+        BookkeepingToastHelper.show(context, sourceTag, txType, amount, tx.category, tx.subCategory, cleanRemark);
         return localId;
     }
 
@@ -636,7 +644,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
     }
 
     private void showQuickToast(Context context, String msg) {
-        MAIN_HANDLER.post(() -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show());
+        BookkeepingToastHelper.showMessage(context, msg);
     }
 
     private void logTrack(Context context, String msg) {

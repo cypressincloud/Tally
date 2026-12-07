@@ -554,7 +554,7 @@ public class SettingsActivity extends AppCompatActivity {
             startActivity(new Intent(this, AboutActivity.class));
         });
 
-        // 振动开关逻辑
+        // 振动开关逻辑（点击整行可细分控制各类控件振动）
         SwitchCompat switchHaptic = findViewById(R.id.switch_haptic);
         if (switchHaptic != null) {
             switchHaptic.setChecked(com.example.budgetapp.util.HapticUtils.isEnabled(this));
@@ -564,6 +564,9 @@ public class SettingsActivity extends AppCompatActivity {
                     com.example.budgetapp.util.HapticUtils.toggle(buttonView, true);
                 }
             });
+            if (switchHaptic.getParent() instanceof View) {
+                ((View) switchHaptic.getParent()).setOnClickListener(v -> showHapticScopeDialog(v));
+            }
         }
 
         // 极简模式逻辑
@@ -582,6 +585,30 @@ public class SettingsActivity extends AppCompatActivity {
         if (!isActivated) {
             showActivationDialog(prefs);
         }
+    }
+
+    private void showHapticScopeDialog(View anchor) {
+        if (!com.example.budgetapp.util.HapticUtils.isEnabled(this)) {
+            Toast.makeText(this, "请先开启总振动开关", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        com.example.budgetapp.util.HapticUtils.Scope[] scopes = com.example.budgetapp.util.HapticUtils.Scope.values();
+        String[] labels = new String[scopes.length];
+        boolean[] checked = new boolean[scopes.length];
+        for (int i = 0; i < scopes.length; i++) {
+            labels[i] = scopes[i].getTitle();
+            checked[i] = com.example.budgetapp.util.HapticUtils.isScopeFlagEnabled(this, scopes[i]);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("振动控件细分")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    com.example.budgetapp.util.HapticUtils.setScopeEnabled(this, scopes[which], isChecked);
+                    if (isChecked) {
+                        com.example.budgetapp.util.HapticUtils.preview(anchor, scopes[which]);
+                    }
+                })
+                .setPositiveButton("完成", null)
+                .show();
     }
 
     @Override

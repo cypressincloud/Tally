@@ -512,7 +512,7 @@ public class CalendarAdapter extends RecyclerView.Adapter<CalendarAdapter.ViewHo
 
         holder.itemView.setOnClickListener(v -> {
             // 修改为 KEYBOARD_TAP (模拟键盘敲击的清脆感)
-            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             listener.onDateClick(date);
         });
     }

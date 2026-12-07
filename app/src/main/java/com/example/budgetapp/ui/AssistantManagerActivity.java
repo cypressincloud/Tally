@@ -84,6 +84,8 @@ public class AssistantManagerActivity extends AppCompatActivity {
 
     // ===== 澎湃 OS 4 小爱 AI 记账劫持 =====
     private SwitchCompat switchXiaoAiHijack;
+    private SwitchCompat switchXiaoAiAutoBk;
+    private View layoutXiaoAiAutoBk;
     private TextView tvXiaoAiHijackStatus;
     private boolean attachedMiuixMode = false;
 
@@ -238,13 +240,23 @@ public class AssistantManagerActivity extends AppCompatActivity {
         switchAutoTrack.setOnCheckedChangeListener((buttonView, isChecked) -> {
             config.setEnabled(isChecked);
             if (isChecked) {
+                boolean disabledXiaoAiAutoBk = false;
+                if (XiaoAiHookConfig.isAutoBookkeepingEnabled(this)) {
+                    XiaoAiHookConfig.setAutoBookkeepingEnabled(this, false);
+                    if (switchXiaoAiAutoBk != null) {
+                        switchXiaoAiAutoBk.setChecked(false);
+                    }
+                    disabledXiaoAiAutoBk = true;
+                }
                 // 如果开启了 Shizuku 自动保活且拥有权限，则静默拉起；否则执行原系统弹窗逻辑
                 if (sp.getBoolean(KEY_SHIZUKU_ENABLED, false) && ShizukuManager.hasShizukuPermission()) {
                     enableKeepAliveAndAccessibility();
                 } else {
                     checkAccessibilityPermission();
                 }
-                Toast.makeText(this, "已开启屏幕自动记账", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,
+                        disabledXiaoAiAutoBk ? "已开启屏幕自动记账，并自动停用小爱自动记账接管" : "已开启屏幕自动记账",
+                        Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -464,13 +476,22 @@ public class AssistantManagerActivity extends AppCompatActivity {
 
     private void initXiaoAiHijackCard() {
         switchXiaoAiHijack = findViewById(R.id.switchXiaoAiHijack);
+        switchXiaoAiAutoBk = findViewById(R.id.switchXiaoAiAutoBk);
+        layoutXiaoAiAutoBk = findViewById(R.id.layoutXiaoAiAutoBk);
         tvXiaoAiHijackStatus = findViewById(R.id.tvXiaoAiHijackStatus);
 
         if (switchXiaoAiHijack != null) {
-            switchXiaoAiHijack.setChecked(XiaoAiHookConfig.isEnabled(this));
+            boolean enabled = XiaoAiHookConfig.isEnabled(this);
+            switchXiaoAiHijack.setChecked(enabled);
+            if (layoutXiaoAiAutoBk != null) {
+                layoutXiaoAiAutoBk.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            }
             switchXiaoAiHijack.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (!buttonView.isPressed()) return;
                 XiaoAiHookConfig.setEnabled(this, isChecked);
+                if (layoutXiaoAiAutoBk != null) {
+                    layoutXiaoAiAutoBk.setVisibility(isChecked ? View.VISIBLE : View.GONE);
+                }
                 refreshXiaoAiHijackStatus();
                 if (isChecked) {
                     if (!XiaoAiHookConfig.isXiaomiHyperOs4() || !XiaoAiHookConfig.isModuleActive()) {
@@ -480,6 +501,25 @@ public class AssistantManagerActivity extends AppCompatActivity {
                     }
                 } else {
                     Toast.makeText(this, "已关闭小爱 AI 记账劫持", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        if (switchXiaoAiAutoBk != null) {
+            switchXiaoAiAutoBk.setChecked(XiaoAiHookConfig.isAutoBookkeepingEnabled(this));
+            switchXiaoAiAutoBk.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed()) return;
+                XiaoAiHookConfig.setAutoBookkeepingEnabled(this, isChecked);
+                if (isChecked && config.isEnabled()) {
+                    config.setEnabled(false);
+                    if (switchAutoTrack != null) {
+                        switchAutoTrack.setChecked(false);
+                    }
+                    Toast.makeText(this, "已开启小爱自动记账接管，并自动停用本应用无障碍自动记账", Toast.LENGTH_SHORT).show();
+                } else if (isChecked) {
+                    Toast.makeText(this, "已开启小爱自动记账接管", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "已关闭小爱自动记账接管", Toast.LENGTH_SHORT).show();
                 }
             });
         }

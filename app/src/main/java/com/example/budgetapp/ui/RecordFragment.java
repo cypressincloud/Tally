@@ -454,7 +454,7 @@ public class RecordFragment extends Fragment {
         });
 
         tvMonthTitle.setOnClickListener(v -> {
-            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             showCustomDatePicker();
         });
 
@@ -1002,7 +1002,8 @@ public class RecordFragment extends Fragment {
                 }
             });
         }
-        Toast.makeText(getContext(), "已自动扣除: " + object, Toast.LENGTH_SHORT).show();
+        com.example.budgetapp.util.BookkeepingToastHelper.show(
+                getContext(), "自动续费记账", 0, amount, "自动续费", "", object);
     }
 
     private void showCustomDatePicker() {
@@ -1063,7 +1064,7 @@ public class RecordFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = YearMonth.of(y, m).lengthOfMonth();
@@ -1501,6 +1502,8 @@ public class RecordFragment extends Fragment {
                 transaction.note = String.format("时长: %s小时, 时薪: %s", durationStr, rateStr);
 
                 viewModel.addTransaction(transaction);
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                        getContext(), "加班记账", 1, totalAmount, "加班", "", transaction.note);
                 dialog.dismiss();
             }
         });
@@ -1916,7 +1919,7 @@ public class RecordFragment extends Fragment {
         // 【修改】RadioGroup 切换监听逻辑，加入震动反馈与动态显示隐藏
         rgType.setOnCheckedChangeListener((g, id) -> {
             // 触发清脆震动反馈
-            com.example.budgetapp.util.HapticUtils.tap(g);
+            com.example.budgetapp.util.HapticUtils.tap(g, com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER);
 
             if (id == R.id.rb_liability || id == R.id.rb_lend) {
                 // 选择负债或借出时，显示对象输入框，隐藏分类选择
@@ -2153,6 +2156,8 @@ public class RecordFragment extends Fragment {
                         db.runInTransaction(() -> {
                             // a. 插入流水
                             db.transactionDao().insert(t);
+                            com.example.budgetapp.util.BookkeepingToastHelper.show(
+                                    getContext(), "手动记账", finalType, amount, t.category, t.subCategory, t.remark);
 
                             // b. 更新原资产金额 (例如：微信/支付宝)
                             if (finalAssetId != 0) {
@@ -2349,7 +2354,7 @@ public class RecordFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = java.time.YearMonth.of(y, m).lengthOfMonth();
@@ -2448,11 +2453,11 @@ public class RecordFragment extends Fragment {
         updateTimePreview.run();
 
         npHour.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             updateTimePreview.run();
         });
         npMinute.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             updateTimePreview.run();
         });
 

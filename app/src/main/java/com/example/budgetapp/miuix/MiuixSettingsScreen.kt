@@ -4,14 +4,33 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
@@ -43,12 +62,13 @@ import com.example.budgetapp.ui.SecuritySettingsActivity
 import com.example.budgetapp.ui.ThemeSettingsActivity
 import com.example.budgetapp.ui.WebdavSettingsActivity
 import com.example.budgetapp.util.ThemeConfig
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -81,6 +101,11 @@ fun MiuixSettingsScreen(
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
     var hapticEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
+    var hapticScopeVersion by remember { mutableIntStateOf(0) }
+    val hapticScopes = remember { com.example.budgetapp.util.HapticUtils.Scope.values().toList() }
+    val enabledHapticScopeCount = remember(hapticScopeVersion, hapticEnabled) {
+        com.example.budgetapp.util.HapticUtils.getEnabledScopeCount(context)
+    }
     var demoMode by remember { mutableStateOf(com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) }
     var demoSwitching by remember { mutableStateOf(false) }
     val hostView = androidx.compose.ui.platform.LocalView.current
@@ -107,12 +132,32 @@ fun MiuixSettingsScreen(
 
     val colorModeLabel = ThemeConfig.MIUIX_COLOR_MODE_LABELS.getOrElse(colorMode) { "跟随系统" }
 
-    var subPage by remember { mutableIntStateOf(0) } // 0=主设置, 1=加班薪资标准, 2=数据备份与恢复
-    androidx.activity.compose.BackHandler(enabled = subPage != 0) { subPage = 0 }
+    var subPage by remember { mutableIntStateOf(0) } // 0=主设置, 1=加班薪资标准, 2=数据备份与恢复, 3=振动控件细分
+    var renderedSubPage by remember { mutableIntStateOf(0) }
+    if (subPage != 0) {
+        renderedSubPage = subPage
+    }
+    val mainParallax by animateFloatAsState(
+        targetValue = if (subPage != 0) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "settingsSubPageParallax"
+    )
+    BackHandler(enabled = subPage != 0) {
+        hapticEnabled = com.example.budgetapp.util.HapticUtils.isEnabled(context)
+        hapticScopeVersion++
+        subPage = 0
+    }
 
     // 主设置页始终保持在组合树中，退出子页时完整保留滚动位置与标题栏折叠状态
     Box(modifier = Modifier.fillMaxSize()) {
-        MiuixAdaptiveScaffold(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = -size.width * 0.12f * mainParallax
+                }
+        ) {
+            MiuixAdaptiveScaffold(
             title = "设置",
             onBack = onBack,
             colorMode = colorMode
@@ -174,6 +219,13 @@ fun MiuixSettingsScreen(
                                 }
                             }
                         )
+                        if (hapticEnabled) {
+                            SuperArrow(
+                                title = "振动控件细分",
+                                summary = "已开启 $enabledHapticScopeCount/${hapticScopes.size} 项（导航栏、日历、选择器等）",
+                                onClick = { subPage = 3 }
+                            )
+                        }
                         SuperSwitch(
                             title = "极简模式",
                             summary = "精简主界面视觉元素",
@@ -302,14 +354,132 @@ fun MiuixSettingsScreen(
                 }
             }
         }
+        }
 
-        if (subPage == 1) {
-            MiuixOvertimeSettingsPage(onBack = { subPage = 0 })
-        } else if (subPage == 2) {
-            MiuixBackupRestorePage(
-                onBack = { subPage = 0 },
-                onAction = { key -> callbacks.onBackupAction(key) }
+        if (mainParallax > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.14f * mainParallax))
             )
+        }
+
+        AnimatedVisibility(
+            visible = subPage != 0,
+            enter = slideInHorizontally(
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> fullWidth }
+            ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+            exit = slideOutHorizontally(
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> fullWidth }
+            ) + fadeOut(animationSpec = tween(durationMillis = 180))
+        ) {
+            when (renderedSubPage) {
+                1 -> MiuixOvertimeSettingsPage(onBack = { subPage = 0 })
+                2 -> MiuixBackupRestorePage(
+                    onBack = { subPage = 0 },
+                    onAction = { key -> callbacks.onBackupAction(key) }
+                )
+                3 -> MiuixHapticSettingsPage(
+                    onBack = {
+                        hapticEnabled = com.example.budgetapp.util.HapticUtils.isEnabled(context)
+                        hapticScopeVersion++
+                        subPage = 0
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    var globalEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
+    var scopeVersion by remember { mutableIntStateOf(0) }
+    val scopes = remember { com.example.budgetapp.util.HapticUtils.Scope.values().toList() }
+    val enabledCount = remember(scopeVersion, globalEnabled) {
+        com.example.budgetapp.util.HapticUtils.getEnabledScopeCount(context)
+    }
+
+    MiuixAdaptiveScaffold(
+        title = "振动控件细分",
+        onBack = onBack
+    ) { paddingValues, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = paddingValues.calculateTopPadding() + 10.dp,
+                bottom = paddingValues.calculateBottomPadding() + 20.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SmallTitle(text = "总开关")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = "开启振动反馈",
+                        summary = if (globalEnabled) "已开启 $enabledCount/${scopes.size} 类控件触感反馈" else "已关闭全部触感反馈",
+                        checked = globalEnabled,
+                        onCheckedChange = { checked ->
+                            globalEnabled = checked
+                            com.example.budgetapp.util.HapticUtils.setEnabled(context, checked)
+                            if (checked) {
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, true)
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (globalEnabled) {
+                item {
+                    SmallTitle(text = "按控件细分")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        scopes.forEach { scope ->
+                            val checked = remember(scopeVersion, scope) {
+                                com.example.budgetapp.util.HapticUtils.isScopeFlagEnabled(context, scope)
+                            }
+                            SuperSwitch(
+                                title = scope.title,
+                                summary = scope.summary,
+                                checked = checked,
+                                onCheckedChange = { enabled ->
+                                    com.example.budgetapp.util.HapticUtils.setScopeEnabled(context, scope, enabled)
+                                    scopeVersion++
+                                    if (enabled) {
+                                        com.example.budgetapp.util.HapticUtils.preview(hostView, scope)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    TextButton(
+                        text = if (enabledCount == scopes.size) "全部关闭" else "全部开启",
+                        onClick = {
+                            val target = enabledCount != scopes.size
+                            scopes.forEach { s ->
+                                com.example.budgetapp.util.HapticUtils.setScopeEnabled(context, s, target)
+                            }
+                            scopeVersion++
+                            if (target) {
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, true)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+            }
         }
     }
 }

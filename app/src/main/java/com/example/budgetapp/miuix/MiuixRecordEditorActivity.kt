@@ -76,7 +76,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
@@ -342,7 +341,9 @@ private fun MiuixRecordEditorScreen(
             Toast.makeText(context, "已更新账单", Toast.LENGTH_SHORT).show()
         } else {
             viewModel.addTransactionWithAssetSync(newTx)
-            Toast.makeText(context, "已保存账单", Toast.LENGTH_SHORT).show()
+            com.example.budgetapp.util.BookkeepingToastHelper.show(
+                context, "手动记账", newTx.type, newTx.amount, newTx.category, newTx.subCategory, newTx.remark
+            )
         }
         onFinish()
     }
