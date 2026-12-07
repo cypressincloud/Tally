@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.budgetapp.R;
@@ -34,6 +35,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
 
     private final SimpleDateFormat displayFormat = new SimpleDateFormat("MM月dd日 EEEE", Locale.CHINA);
     private final SimpleDateFormat compareFormat = new SimpleDateFormat("yyyyMMdd", Locale.CHINA);
+    private final SimpleDateFormat noteTimeFormat = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
 
     public interface OnTransactionClickListener {
         void onTransactionClick(Transaction transaction);
@@ -43,10 +45,55 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         this.listener = listener;
     }
 
-    // 🌟 新增：用于接收常规的 List 数据并刷新
+    // 使用 DiffUtil 增量刷新，避免大数据量下 notifyDataSetChanged 整屏重建
     public void setTransactions(List<Transaction> newList) {
-        this.transactions = newList == null ? new ArrayList<>() : newList;
-        notifyDataSetChanged();
+        final List<Transaction> oldItems = this.transactions;
+        final List<Transaction> nextItems = newList == null ? new ArrayList<>() : new ArrayList<>(newList);
+        if (oldItems.isEmpty() || nextItems.isEmpty() || oldItems.size() > 800 || nextItems.size() > 800) {
+            this.transactions = nextItems;
+            notifyDataSetChanged();
+            return;
+        }
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return oldItems.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return nextItems.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(int oldPos, int newPos) {
+                return oldItems.get(oldPos).id == nextItems.get(newPos).id;
+            }
+
+            @Override
+            public boolean areContentsTheSame(int oldPos, int newPos) {
+                Transaction o = oldItems.get(oldPos);
+                Transaction n = nextItems.get(newPos);
+                // 同组首尾位置变化也需要刷新圆角与日期头
+                boolean oTop = (oldPos == 0 || !compareFormat.format(new Date(o.date)).equals(compareFormat.format(new Date(oldItems.get(oldPos - 1).date))));
+                boolean nTop = (newPos == 0 || !compareFormat.format(new Date(n.date)).equals(compareFormat.format(new Date(nextItems.get(newPos - 1).date))));
+                boolean oBot = (oldPos == oldItems.size() - 1 || !compareFormat.format(new Date(o.date)).equals(compareFormat.format(new Date(oldItems.get(oldPos + 1).date))));
+                boolean nBot = (newPos == nextItems.size() - 1 || !compareFormat.format(new Date(n.date)).equals(compareFormat.format(new Date(nextItems.get(newPos + 1).date))));
+                return oTop == nTop && oBot == nBot
+                        && o.date == n.date
+                        && o.type == n.type
+                        && Double.compare(o.amount, n.amount) == 0
+                        && o.assetId == n.assetId
+                        && o.isSettled == n.isSettled
+                        && TextUtils.equals(o.category, n.category)
+                        && TextUtils.equals(o.subCategory, n.subCategory)
+                        && TextUtils.equals(o.note, n.note)
+                        && TextUtils.equals(o.remark, n.remark)
+                        && TextUtils.equals(o.photoPath, n.photoPath);
+            }
+        }, false);
+        this.transactions = nextItems;
+        diff.dispatchUpdatesTo(this);
     }
 
     public void setAssets(List<AssetAccount> assets) {
@@ -89,9 +136,33 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         return new ViewHolder(wrapper, tvHeader, cardView);
     }
 
+    private float swipeTranslationX = 0f;
+    private float swipeAlpha = 1f;
+
+    public void setSwipeTransform(float translationX, float alpha) {
+        this.swipeTranslationX = translationX;
+        this.swipeAlpha = alpha;
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull ViewHolder holder) {
+        super.onViewRecycled(holder);
+        holder.itemView.setTranslationX(0f);
+        holder.itemView.setAlpha(1f);
+    }
+
+    @Override
+    public void onViewDetachedFromWindow(@NonNull ViewHolder holder) {
+        super.onViewDetachedFromWindow(holder);
+        holder.itemView.setTranslationX(0f);
+        holder.itemView.setAlpha(1f);
+    }
+
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         if (position < 0 || position >= transactions.size()) return;
+        holder.itemView.setTranslationX(swipeTranslationX);
+        holder.itemView.setAlpha(swipeAlpha);
 
         Transaction current = transactions.get(position);
 
@@ -115,6 +186,13 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         if (isTop) {
             holder.tvHeader.setVisibility(View.VISIBLE);
             holder.tvHeader.setText(displayFormat.format(new Date(current.date)));
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context)) {
+                boolean useLightBare = com.example.budgetapp.miuix.MiuixWallpaperGlass.shouldUseLightBareText(context);
+                com.example.budgetapp.miuix.MiuixViewStyler.applyBareWallpaperText(holder.tvHeader, useLightBare, true);
+            } else {
+                holder.tvHeader.setShadowLayer(0f, 0f, 0f, android.graphics.Color.TRANSPARENT);
+                holder.tvHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
+            }
         } else {
             holder.tvHeader.setVisibility(View.GONE);
         }
@@ -238,7 +316,23 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             holder.tvSubCategory.setVisibility(View.GONE);
         }
 
-        if (!TextUtils.isEmpty(current.note)) {
+        boolean unifiedRemarkMode = com.example.budgetapp.util.ThemeConfig.isUnifiedRemarkMode(context);
+        boolean singleLineRemark = com.example.budgetapp.util.ThemeConfig.isSingleLineRemarkEnabled(context);
+        if (singleLineRemark) {
+            holder.tvNote.setMaxLines(1);
+            holder.tvNote.setEllipsize(TextUtils.TruncateAt.END);
+        } else {
+            holder.tvNote.setMaxLines(Integer.MAX_VALUE);
+            holder.tvNote.setEllipsize(null);
+        }
+
+        if (unifiedRemarkMode) {
+            String timeStr = noteTimeFormat.format(new Date(current.date));
+            String cleanRemark = com.example.budgetapp.util.ThemeConfig.extractEditableRemark(current.note, current.remark);
+            String combined = cleanRemark.isEmpty() ? timeStr : (timeStr + " " + cleanRemark);
+            holder.tvNote.setVisibility(View.VISIBLE);
+            holder.tvNote.setText(combined);
+        } else if (!TextUtils.isEmpty(current.note)) {
             holder.tvNote.setVisibility(View.VISIBLE);
             holder.tvNote.setText(current.note);
         } else {
@@ -258,6 +352,10 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             // 【周期记账】未生效账单的资产名称也要是灰色
             if (!current.isSettled) {
                 holder.tvAssetName.setTextColor(context.getColor(android.R.color.darker_gray));
+            } else if (unifiedRemarkMode) {
+                holder.tvAssetName.setTextColor(
+                        com.example.budgetapp.util.ThemeConfig.resolveAssetDisplayColor(context, assetAccount)
+                );
             } else {
                 holder.tvAssetName.setTextColor(statusColor);
             }

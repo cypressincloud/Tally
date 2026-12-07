@@ -138,6 +138,14 @@ public class FinanceViewModel extends AndroidViewModel {
         return allTransactions;
     }
 
+    public LiveData<List<Transaction>> getSettledTransactionsByRangeLive(long start, long end) {
+        return transactionDao.getSettledTransactionsByRangeLive(start, end);
+    }
+
+    public LiveData<com.example.budgetapp.database.TransactionStatsSummary> getTransactionStatsSummaryLive() {
+        return transactionDao.getTransactionStatsSummaryLive();
+    }
+
     public void addTransaction(Transaction transaction) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             transactionDao.insert(transaction);

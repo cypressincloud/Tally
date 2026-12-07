@@ -1,0 +1,513 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nsv_stats_page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:scrollbars="none"
+    android:overScrollMode="never"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="24dp">
+
+        <TextView
+            android:id="@+id/tv_stats_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingTop="80dp"
+            android:text="该周期暂无统计数据"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone"/>
+
+        <!-- 1. 周期环比概览（Hero 卡片，紧接日期栏，无需大标题） -->
+        <LinearLayout
+            android:id="@+id/layout_overview_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="4dp">
+
+            <LinearLayout
+                android:id="@+id/card_overview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:paddingHorizontal="18dp"
+                android:paddingVertical="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingEnd="8dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="总支出"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_expense"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0.00"
+                            android:textSize="22sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/expense_green"
+                            android:layout_marginTop="4dp"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_expense_mom"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textSize="11sp"
+                            android:textColor="@color/text_secondary"
+                            android:layout_marginTop="4dp"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical"
+                        android:paddingStart="8dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="总收入"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_income"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0.00"
+                            android:textSize="22sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/income_red"
+                            android:layout_marginTop="4dp"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_income_mom"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text=""
+                            android:textSize="11sp"
+                            android:textColor="@color/text_secondary"
+                            android:layout_marginTop="4dp"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0.6dp"
+                    android:alpha="0.5"
+                    android:background="@color/divider"
+                    android:layout_marginVertical="12dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingEnd="8dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="结余  "
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_balance"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0.00"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"/>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:paddingStart="8dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="日均  "
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"/>
+
+                        <TextView
+                            android:id="@+id/tv_overview_daily_avg"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0.00"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"/>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 2. 收支趋势 -->
+        <LinearLayout
+            android:id="@+id/layout_trend_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp">
+
+            <TextView
+                android:id="@+id/tv_trend_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="收支趋势"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <com.github.mikephil.charting.charts.LineChart
+                android:id="@+id/chart_line"
+                android:layout_width="match_parent"
+                android:layout_height="240dp"
+                android:layout_marginHorizontal="16dp"
+                android:background="@drawable/assets_field"
+                android:padding="14dp"/>
+        </LinearLayout>
+
+        <!-- 3. 支出构成 -->
+        <LinearLayout
+            android:id="@+id/layout_expense_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp">
+
+            <TextView
+                android:id="@+id/tv_expense_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="支出构成"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <com.github.mikephil.charting.charts.PieChart
+                android:id="@+id/chart_pie"
+                android:layout_width="match_parent"
+                android:layout_height="250dp"
+                android:layout_marginHorizontal="16dp"
+                android:background="@drawable/assets_field"
+                android:padding="14dp"/>
+        </LinearLayout>
+
+        <!-- 4. 收入构成 -->
+        <TextView
+            android:id="@+id/tv_income_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="收入构成"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:paddingStart="22dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone"/>
+
+        <com.github.mikephil.charting.charts.PieChart
+            android:id="@+id/chart_pie_income"
+            android:layout_width="match_parent"
+            android:layout_height="250dp"
+            android:layout_marginHorizontal="16dp"
+            android:visibility="gone"
+            android:background="@drawable/assets_field"
+            android:padding="14dp"/>
+
+        <!-- 5. 单笔大额消费 Top 5 -->
+        <LinearLayout
+            android:id="@+id/layout_top_expenses_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_top_expenses_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="单笔大额 Top 5"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <LinearLayout
+                android:id="@+id/card_top_expenses"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_top_expenses_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 5.5 高频去处 / 常买清单 Top 5 -->
+        <LinearLayout
+            android:id="@+id/layout_frequent_places_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_frequent_places_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="高频去处 Top 5"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <LinearLayout
+                android:id="@+id/card_frequent_places"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_frequent_places_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 6. 消费习惯（年视图热力图 / 月周视图时段分布） -->
+        <LinearLayout
+            android:id="@+id/layout_habits_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_habits_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="消费习惯"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <LinearLayout
+                android:id="@+id/card_habits"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:padding="16dp">
+
+                <com.example.budgetapp.ui.YearHeatmapView
+                    android:id="@+id/view_year_heatmap"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_heatmap_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone"/>
+
+                <LinearLayout
+                    android:id="@+id/ll_time_slots_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_habits_insight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 7. 周期总结 -->
+        <LinearLayout
+            android:id="@+id/layout_summary_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp">
+
+            <TextView
+                android:id="@+id/tv_summary_section_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="周期总结"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <LinearLayout
+                android:id="@+id/card_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:padding="16dp">
+
+                <TextView
+                    android:id="@+id/tv_summary_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="本周消费"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="10dp"/>
+
+                <TextView
+                    android:id="@+id/tv_summary_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13.5sp"
+                    android:lineSpacingExtra="5dp"/>
+
+                <View
+                    android:id="@+id/divider_income"
+                    android:layout_width="match_parent"
+                    android:layout_height="0.6dp"
+                    android:alpha="0.5"
+                    android:background="@color/divider"
+                    android:layout_marginVertical="12dp"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_income_summary_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="本周收入"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="10dp"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_income_summary_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13.5sp"
+                    android:lineSpacingExtra="5dp"
+                    android:visibility="gone"/>
+
+                <View
+                    android:id="@+id/divider_overtime"
+                    android:layout_width="match_parent"
+                    android:layout_height="0.6dp"
+                    android:alpha="0.5"
+                    android:background="@color/divider"
+                    android:layout_marginVertical="12dp"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_overtime_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="本周加班"
+                    android:textColor="@color/text_primary"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="10dp"
+                    android:visibility="gone"/>
+
+                <TextView
+                    android:id="@+id/tv_overtime_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13.5sp"
+                    android:lineSpacingExtra="5dp"
+                    android:visibility="gone"/>
+            </LinearLayout>
+        </LinearLayout>
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

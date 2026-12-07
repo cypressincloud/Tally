@@ -68,9 +68,9 @@ public class AboutActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
-        // 初始化 ViewModel 并观察数据
+        // 初始化 ViewModel 并通过 SQL 聚合查询统计数据（避免拉取全表）
         financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
-        financeViewModel.getAllTransactions().observe(this, this::updateStatistics);
+        financeViewModel.getTransactionStatsSummaryLive().observe(this, this::updateStatisticsSummary);
 
         // 按钮跳转逻辑
         findViewById(R.id.btn_user_notice).setOnClickListener(v -> 
@@ -92,26 +92,13 @@ public class AboutActivity extends AppCompatActivity {
             startActivity(new Intent(this, DonateActivity.class)));
     }
 
-    private void updateStatistics(List<Transaction> transactions) {
-        if (transactions == null || transactions.isEmpty()) {
+    private void updateStatisticsSummary(com.example.budgetapp.database.TransactionStatsSummary summary) {
+        if (summary == null || summary.count <= 0 || summary.earliestDate == null) {
             tvStatsInfo.setText("开始记下你的第一笔账单吧");
             return;
         }
-
-        int count = transactions.size();
-        long earliestDate = Long.MAX_VALUE;
-
-        // 寻找最早的一笔账单时间
-        for (Transaction t : transactions) {
-            if (t.date < earliestDate) {
-                earliestDate = t.date;
-            }
-        }
-
-        // 计算天数
-        long days = calculateDays(earliestDate);
-        
-        String info = String.format("已坚持记账 %d 天，共记账 %d 条", days, count);
+        long days = calculateDays(summary.earliestDate);
+        String info = String.format("已坚持记账 %d 天，共记账 %d 条", days, summary.count);
         tvStatsInfo.setText(info);
     }
 

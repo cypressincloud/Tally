@@ -100,6 +100,7 @@ fun MiuixSettingsScreen(
 
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
+    var singleLineRemark by remember { mutableStateOf(ThemeConfig.isSingleLineRemarkEnabled(context)) }
     var hapticEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
     var hapticScopeVersion by remember { mutableIntStateOf(0) }
     val hapticScopes = remember { com.example.budgetapp.util.HapticUtils.Scope.values().toList() }
@@ -226,6 +227,16 @@ fun MiuixSettingsScreen(
                                 onClick = { subPage = 3 }
                             )
                         }
+                        SuperSwitch(
+                            title = "账单备注单行显示",
+                            summary = "开启后账单列表中的长备注仅显示一行，超出以“...”省略",
+                            checked = singleLineRemark,
+                            onCheckedChange = { checked ->
+                                singleLineRemark = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
+                                ThemeConfig.setSingleLineRemarkEnabled(context, checked)
+                            }
+                        )
                         SuperSwitch(
                             title = "极简模式",
                             summary = "精简主界面视觉元素",

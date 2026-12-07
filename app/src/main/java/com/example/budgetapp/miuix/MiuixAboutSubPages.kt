@@ -517,9 +517,10 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
     val items = remember {
         listOf(
             MiuixLicenseItem("Miuix (compose-miuix-ui)", "Apache 2.0", "澎湃风格 Compose UI 组件与图标库", "https://github.com/compose-miuix-ui/miuix"),
+            MiuixLicenseItem("Haze (chrisbanes/haze)", "Apache 2.0", "渐进式实时高斯模糊顶栏与毛玻璃效果引擎", "https://github.com/chrisbanes/haze"),
             MiuixLicenseItem("Jetpack Compose", "Apache 2.0", "Android 声明式 UI 框架与动画引擎", "https://developer.android.com/compose"),
             MiuixLicenseItem("Kotlin", "Apache 2.0", "Kotlin 编程语言与标准库支持", "https://kotlinlang.org/"),
-            MiuixLicenseItem("AndroidX & Jetpack", "Apache 2.0", "Room 数据库、Lifecycle、Navigation、WorkManager、Biometric 等基础组件", "https://developer.android.com/jetpack"),
+            MiuixLicenseItem("AndroidX & Jetpack", "Apache 2.0", "Room 数据库、ViewPager2、CoordinatorLayout、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile", "https://developer.android.com/jetpack"),
             MiuixLicenseItem("Material Components for Android", "Apache 2.0", "Material Design 界面组件与主题样式", "https://github.com/material-components/material-components-android"),
             MiuixLicenseItem("MPAndroidChart", "Apache 2.0", "收支统计图表与可视化展示", "https://github.com/PhilJay/MPAndroidChart"),
             MiuixLicenseItem("Gson", "Apache 2.0", "JSON 数据序列化与备份解析", "https://github.com/google/gson"),
@@ -531,7 +532,7 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
             MiuixLicenseItem("ONNX Runtime", "MIT", "本地离线文本向量推理引擎", "https://github.com/microsoft/onnxruntime"),
             MiuixLicenseItem("BAAI/bge-small-zh-v1.5", "MIT", "本地离线中文文本向量嵌入模型（智能分类）", "https://huggingface.co/BAAI/bge-small-zh-v1.5"),
             MiuixLicenseItem("ML Kit Text Recognition", "Apache 2.0", "本地中文 OCR 文字识别支持", "https://developers.google.com/ml-kit/vision/text-recognition"),
-            MiuixLicenseItem("Xposed Framework API", "Apache 2.0", "澎湃 OS 4 小爱 AI 记账劫持模块编译期接口", "https://github.com/rovo89/XposedBridge")
+            MiuixLicenseItem("Xposed Framework API", "Apache 2.0", "澎湃 OS 小爱自动记账接管与 AI 记账劫持模块编译期接口", "https://github.com/rovo89/XposedBridge")
         )
     }
 

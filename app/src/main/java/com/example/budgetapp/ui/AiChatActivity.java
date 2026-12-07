@@ -1084,7 +1084,9 @@ public class AiChatActivity extends AppCompatActivity {
                     rvChat.scrollToPosition(chatMessages.size() - 1);
                 }
             } else {
-                addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+                if (AiConfig.isShowPresetQuestionsEnabled(this)) {
+                    addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+                }
             }
         } finally {
             isRestoringHistory = false;
@@ -1117,7 +1119,9 @@ public class AiChatActivity extends AppCompatActivity {
             isRestoringHistory = true;
             try {
                 addMessage(ChatMessage.aiText(WELCOME_MESSAGE), false);
-                addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+                if (AiConfig.isShowPresetQuestionsEnabled(this)) {
+                    addMessage(ChatMessage.aiPresets(PRESET_QUESTIONS), false);
+                }
             } finally {
                 isRestoringHistory = false;
             }

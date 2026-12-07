@@ -87,6 +87,11 @@ import java.util.regex.Pattern;
 public class StatsFragment extends Fragment {
 
     private FinanceViewModel viewModel;
+    private TextView tvTopTitle;
+    private com.google.android.material.appbar.AppBarLayout appBarStats;
+    private androidx.viewpager2.widget.ViewPager2 vpStatsPages;
+    private StatsPeriodPagerAdapter statsPagerAdapter;
+    private boolean isTopBarCollapsed = false;
     private LineChart lineChart;
     private PieChart expensePieChart;
     private PieChart incomePieChart;
@@ -100,7 +105,7 @@ public class StatsFragment extends Fragment {
     private TextView tvSummaryContent;
     private View dividerOvertime;
     private TextView tvOvertimeContent;
-    private ScrollView scrollView;
+    private ViewGroup scrollView;
     private GestureDetector gestureDetector;
     private float touchStartX, touchStartY;
     private boolean isDirectionLocked = false;
@@ -133,48 +138,168 @@ public class StatsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_stats, container, false);
         initViews(view);
-        setupGestures();
-        setupLineChart();
-        setupPieCharts();
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
-        viewModel.getAllTransactions().observe(getViewLifecycleOwner(), list -> {
-            this.allTransactions = list;
-            refreshData();
-            // 新增：如果详细分类列表弹窗正在显示，即时刷新它
-            if (currentCategoryDetailDialog != null && currentCategoryDetailDialog.isShowing()) {
-                updateCategoryDetailDialogData();
-            }
-        });
         viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
             this.assetList = assets;
         });
         setupListeners(view);
+        setupStatsPager();
         updateDateRangeDisplay();
         return view;
     }
 
+    private androidx.lifecycle.LiveData<List<Transaction>> currentRangeLive;
+    private long observedRangeStart = -1L;
+    private long observedRangeEnd = -1L;
+    private int observedRangePos = -1;
+
+    private boolean observeCurrentRangeTransactions() {
+        if (viewModel == null || !isAdded() || statsPagerAdapter == null || vpStatsPages == null) return false;
+        int pos = vpStatsPages.getCurrentItem();
+        long[] range = statsPagerAdapter.getTimeRangeForPosition(pos);
+        long startMillis = range[0];
+        long endMillis = range[1];
+        if (currentRangeLive != null && startMillis == observedRangeStart && endMillis == observedRangeEnd && pos == observedRangePos) {
+            return false;
+        }
+        if (currentRangeLive != null) {
+            currentRangeLive.removeObservers(getViewLifecycleOwner());
+        }
+        observedRangeStart = startMillis;
+        observedRangeEnd = endMillis;
+        observedRangePos = pos;
+        currentRangeLive = viewModel.getSettledTransactionsByRangeLive(startMillis, endMillis);
+        final int targetPos = pos;
+        currentRangeLive.observe(getViewLifecycleOwner(), list -> {
+            List<Transaction> safe = list != null ? list : new ArrayList<>();
+            this.allTransactions = safe;
+            if (statsPagerAdapter != null && vpStatsPages != null && vpStatsPages.getCurrentItem() == targetPos) {
+                statsPagerAdapter.onCurrentPageLiveUpdated(targetPos, safe);
+            }
+            if (currentCategoryDetailDialog != null && currentCategoryDetailDialog.isShowing()) {
+                updateCategoryDetailDialogData();
+            }
+        });
+        return true;
+    }
+
     private void initViews(View view) {
-        layoutTrend = view.findViewById(R.id.layout_trend_section);
-        layoutExpense = view.findViewById(R.id.layout_expense_section);
-        layoutSummary = view.findViewById(R.id.layout_summary_section);
-        lineChart = view.findViewById(R.id.chart_line);
-        expensePieChart = view.findViewById(R.id.chart_pie);
-        incomePieChart = view.findViewById(R.id.chart_pie_income);
-        tvIncomeTitle = view.findViewById(R.id.tv_income_title);
+        tvTopTitle = view.findViewById(R.id.tv_top_title);
+        appBarStats = view.findViewById(R.id.appbar_stats);
+        vpStatsPages = view.findViewById(R.id.vp_stats_pages);
         rgTimeScope = view.findViewById(R.id.rg_time_scope);
         tvDateRange = view.findViewById(R.id.tv_current_date_range);
-        tvSummaryTitle = view.findViewById(R.id.tv_summary_title);
-        tvSummaryContent = view.findViewById(R.id.tv_summary_content);
-        dividerOvertime = view.findViewById(R.id.divider_overtime);
-        tvOvertimeContent = view.findViewById(R.id.tv_overtime_content);
         scrollView = view.findViewById(R.id.scroll_view_stats);
         touchSlop = ViewConfiguration.get(requireContext()).getScaledTouchSlop();
+    }
 
-        dividerIncome = view.findViewById(R.id.divider_income);
-        tvIncomeSummaryTitle = view.findViewById(R.id.tv_income_summary_title);
-        tvIncomeSummaryContent = view.findViewById(R.id.tv_income_summary_content);
+    private void setupStatsPager() {
+        if (vpStatsPages == null || getContext() == null) return;
+        statsPagerAdapter = new StatsPeriodPagerAdapter(requireContext(), currentMode, selectedDate);
+        int defaultBottomClearance = Math.round(104f * getResources().getDisplayMetrics().density);
+        statsPagerAdapter.setBottomClearancePx(defaultBottomClearance);
+        vpStatsPages.setTag(R.id.tag_details_header_view, statsPagerAdapter);
+        vpStatsPages.setOffscreenPageLimit(1);
+        if (vpStatsPages.getChildAt(0) instanceof RecyclerView) {
+            RecyclerView innerRv = (RecyclerView) vpStatsPages.getChildAt(0);
+            innerRv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            innerRv.setItemAnimator(null);
+        }
+        vpStatsPages.setAdapter(statsPagerAdapter);
+        vpStatsPages.setCurrentItem(StatsPeriodPagerAdapter.CENTER_POSITION, false);
 
-        cardSummary = view.findViewById(R.id.card_summary);
+        vpStatsPages.registerOnPageChangeCallback(new androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+            private boolean pendingLiveSync = false;
+
+            @Override
+            public void onPageSelected(int position) {
+                if (statsPagerAdapter == null) return;
+                selectedDate = statsPagerAdapter.getDateForPosition(position);
+                updateDateRangeDisplayTextOnly();
+
+                List<Transaction> cached = statsPagerAdapter.getCachedPageData(position);
+                if (cached != null) {
+                    allTransactions = cached;
+                }
+
+                // 选项 B：保持顶部控制栏当前收起/展开状态，仅重置新页内部滚动位置
+                if (vpStatsPages.getChildAt(0) instanceof RecyclerView) {
+                    RecyclerView innerPagerRv = (RecyclerView) vpStatsPages.getChildAt(0);
+                    RecyclerView.ViewHolder vh = innerPagerRv.findViewHolderForAdapterPosition(position);
+                    if (vh instanceof StatsPageViewHolder) {
+                        ((StatsPageViewHolder) vh).nsvPage.scrollTo(0, 0);
+                    }
+                }
+
+                if (vpStatsPages.getScrollState() == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE) {
+                    observeCurrentRangeTransactions();
+                    statsPagerAdapter.prefetchAround(position);
+                } else {
+                    pendingLiveSync = true;
+                }
+            }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (vpStatsPages == null) return;
+                RecyclerView innerRv = (vpStatsPages.getChildAt(0) instanceof RecyclerView)
+                        ? (RecyclerView) vpStatsPages.getChildAt(0) : null;
+                if (state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_DRAGGING
+                        || state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_SETTLING) {
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_HARDWARE) {
+                                page.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                            }
+                        }
+                    }
+                } else if (state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE) {
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_NONE) {
+                                page.setLayerType(View.LAYER_TYPE_NONE, null);
+                            }
+                        }
+                    }
+                    if (pendingLiveSync) {
+                        pendingLiveSync = false;
+                        observeCurrentRangeTransactions();
+                        if (statsPagerAdapter != null) {
+                            statsPagerAdapter.prefetchAround(vpStatsPages.getCurrentItem());
+                        }
+                    }
+                    vpStatsPages.post(() -> {
+                        if (vpStatsPages != null) {
+                            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(vpStatsPages);
+                        }
+                    });
+                }
+            }
+        });
+
+        // 监听 AppBar 收起/展开：收起后顶栏标题从「统计」平滑切换为当前时间周期（参考明细模块）
+        if (appBarStats != null) {
+            final int collapseThresholdPx = Math.round(72f * getResources().getDisplayMetrics().density);
+            appBarStats.addOnOffsetChangedListener((appBar, verticalOffset) -> {
+                boolean collapsed = Math.abs(verticalOffset) > collapseThresholdPx;
+                if (collapsed != isTopBarCollapsed) {
+                    isTopBarCollapsed = collapsed;
+                    updateTopTitleText(true);
+                }
+            });
+        }
+
+        statsPagerAdapter.prefetchAround(StatsPeriodPagerAdapter.CENTER_POSITION);
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (statsPagerAdapter != null) {
+            statsPagerAdapter.shutdown();
+        }
+        super.onDestroyView();
     }
 
     // 【修改】showCategoryDetailDialog 方法
@@ -1087,17 +1212,100 @@ public class StatsFragment extends Fragment {
         }
     }
 
+    private static final String STATS_PREFS = "stats_section_prefs";
+    private static final String KEY_SEC_OVERVIEW = "show_overview";
+    private static final String KEY_SEC_TREND = "show_trend";
+    private static final String KEY_SEC_EXPENSE_PIE = "show_expense_pie";
+    private static final String KEY_SEC_INCOME_PIE = "show_income_pie";
+    private static final String KEY_SEC_TOP_EXPENSES = "show_top_expenses";
+    private static final String KEY_SEC_FREQUENT_PLACES = "show_frequent_places";
+    private static final String KEY_SEC_HABITS = "show_habits";
+    private static final String KEY_SEC_SUMMARY = "show_summary";
+
+    private static final Pattern LEADING_TIME_PREFIX = Pattern.compile("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s*");
+
+    private boolean isSectionEnabled(String key) {
+        if (getContext() == null) return true;
+        return requireContext().getSharedPreferences(STATS_PREFS, Context.MODE_PRIVATE).getBoolean(key, true);
+    }
+
+    private void showSectionManagerDialog() {
+        if (getContext() == null) return;
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixStatsSectionDialogHelper.show(requireContext(), () -> {
+                if (statsPagerAdapter != null) {
+                    statsPagerAdapter.notifyDataSetChanged();
+                }
+            });
+            return;
+        }
+        final String[] keys = {
+                KEY_SEC_OVERVIEW,
+                KEY_SEC_TREND,
+                KEY_SEC_EXPENSE_PIE,
+                KEY_SEC_INCOME_PIE,
+                KEY_SEC_TOP_EXPENSES,
+                KEY_SEC_FREQUENT_PLACES,
+                KEY_SEC_HABITS,
+                KEY_SEC_SUMMARY
+        };
+        final String[] labels = {
+                "周期环比概览",
+                "收支趋势",
+                "支出构成",
+                "收入构成",
+                "单笔大额 Top 5",
+                "高频去处 Top 5",
+                "消费习惯（热力图 / 时段）",
+                "周期总结"
+        };
+        SharedPreferences sp = requireContext().getSharedPreferences(STATS_PREFS, Context.MODE_PRIVATE);
+        final boolean[] checked = new boolean[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            checked[i] = sp.getBoolean(keys[i], true);
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle("统计板块管理")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> {
+                    checked[which] = isChecked;
+                    sp.edit().putBoolean(keys[which], isChecked).apply();
+                    if (statsPagerAdapter != null) {
+                        statsPagerAdapter.notifyDataSetChanged();
+                    }
+                })
+                .setPositiveButton("完成", null)
+                .setNeutralButton("恢复默认", (d, w) -> {
+                    SharedPreferences.Editor ed = sp.edit();
+                    for (String k : keys) ed.putBoolean(k, true);
+                    ed.apply();
+                    if (statsPagerAdapter != null) {
+                        statsPagerAdapter.notifyDataSetChanged();
+                    }
+                })
+                .create();
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
+        dialog.show();
+    }
+
     private void setupListeners(View view) {
         ImageButton btnPrev = view.findViewById(R.id.btn_prev);
         ImageButton btnNext = view.findViewById(R.id.btn_next);
+        View btnSections = view.findViewById(R.id.btn_stats_sections);
+        if (btnSections != null) {
+            btnSections.setOnClickListener(v -> {
+                com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
+                showSectionManagerDialog();
+            });
+        }
 
         rgTimeScope.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.rb_year) currentMode = 0;
             else if (checkedId == R.id.rb_month) currentMode = 1;
             else if (checkedId == R.id.rb_week) currentMode = 2;
 
+            resetStatsPagerToCurrentDate();
             updateDateRangeDisplay();
-            refreshData();
         });
 
         btnPrev.setOnClickListener(v -> {
@@ -1115,55 +1323,19 @@ public class StatsFragment extends Fragment {
         });
     }
 
-    private void changeDate(int offset) {
-        // 👇 修改这里：将作用目标改为外层包含标题的 layout，并带上散装的收入标题和收入饼图
-        View[] animateViews = {layoutTrend, layoutExpense, tvIncomeTitle, incomePieChart, layoutSummary};
-
-        float screenWidth = scrollView.getWidth();
-        if (screenWidth == 0) screenWidth = 1080;
-
-        // 计算滑出目标位移：点击“下一周期”则向左滑出 (-screenWidth)，反之向右
-        float targetX = (offset > 0) ? -screenWidth : screenWidth;
-
-        // 1. 第一阶段：旧数据整体滑出并淡出 (时长 150ms)
-        int visibleCount = 0;
-        for (View v : animateViews) {
-            if (v != null && v.getVisibility() == View.VISIBLE) {
-                visibleCount++;
-                v.animate()
-                        .translationX(targetX)
-                        .alpha(0f)
-                        .setDuration(150)
-                        .start();
-            }
+    private void resetStatsPagerToCurrentDate() {
+        if (statsPagerAdapter != null && vpStatsPages != null) {
+            statsPagerAdapter.resetConfig(currentMode, selectedDate);
+            vpStatsPages.setCurrentItem(StatsPeriodPagerAdapter.CENTER_POSITION, false);
         }
+    }
 
-        // 2. 第二阶段：在数据滑出后的回调中更新内容
-        if (scrollView != null) {
-            scrollView.postDelayed(() -> {
-                // 更新日期逻辑，顶部的 tvDateRange 会立即变化
-                if (currentMode == 0) selectedDate = selectedDate.plusYears(offset);
-                else if (currentMode == 1) selectedDate = selectedDate.plusMonths(offset);
-                else selectedDate = selectedDate.plusWeeks(offset);
-
-                updateDateRangeDisplay(); // 标题文字更新
-                refreshData();            // 图表和总结数据更新
-
-                // 3. 第三阶段：将新数据整体瞬移到反方向，然后减速滑入 (时长 300ms)
-                for (View v : animateViews) {
-                    if (v != null && v.getVisibility() == View.VISIBLE) {
-                        v.setTranslationX(-targetX * 0.5f); // 预位移
-                        v.animate()
-                                .translationX(0f)
-                                .alpha(1f)
-                                .setDuration(300)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                                .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v))
-                                .withEndAction(() -> v.post(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v)))
-                                .start();
-                    }
-                }
-            }, 150);
+    private void changeDate(int offset) {
+        if (vpStatsPages != null && statsPagerAdapter != null) {
+            int targetPos = vpStatsPages.getCurrentItem() + offset;
+            if (targetPos >= 0 && targetPos < statsPagerAdapter.getItemCount()) {
+                vpStatsPages.setCurrentItem(targetPos, true);
+            }
         }
     }
 
@@ -1179,7 +1351,55 @@ public class StatsFragment extends Fragment {
         refreshData();
     }
 
-    private void updateDateRangeDisplay() {
+    private String getCompactPeriodTitle() {
+        if (currentMode == 0) {
+            return selectedDate.format(DateTimeFormatter.ofPattern("yyyy年"));
+        } else if (currentMode == 1) {
+            return selectedDate.format(DateTimeFormatter.ofPattern("yyyy年MM月"));
+        } else {
+            WeekFields weekFields = WeekFields.of(Locale.CHINA);
+            return String.format(
+                    Locale.CHINA,
+                    "%s 第%d周",
+                    selectedDate.format(DateTimeFormatter.ofPattern("yyyy年M月")),
+                    selectedDate.get(weekFields.weekOfMonth())
+            );
+        }
+    }
+
+    private void updateTopTitleText(boolean animate) {
+        if (tvTopTitle == null) return;
+        String target = isTopBarCollapsed ? getCompactPeriodTitle() : "统计";
+        CharSequence current = tvTopTitle.getText();
+        if (current != null && target.contentEquals(current)) return;
+
+        tvTopTitle.animate().cancel();
+        if (!animate) {
+            tvTopTitle.setText(target);
+            tvTopTitle.setAlpha(1f);
+            tvTopTitle.setTranslationY(0f);
+            return;
+        }
+        final float slidePx = 6f * getResources().getDisplayMetrics().density;
+        final boolean toPeriod = isTopBarCollapsed;
+        tvTopTitle.animate()
+                .alpha(0f)
+                .translationY(toPeriod ? -slidePx : slidePx)
+                .setDuration(110)
+                .withEndAction(() -> {
+                    if (tvTopTitle == null) return;
+                    tvTopTitle.setText(target);
+                    tvTopTitle.setTranslationY(toPeriod ? slidePx : -slidePx);
+                    tvTopTitle.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(140)
+                            .start();
+                })
+                .start();
+    }
+
+    private void updateDateRangeDisplayTextOnly() {
         if (currentMode == 0) {
             tvDateRange.setText(selectedDate.format(DateTimeFormatter.ofPattern("yyyy年")));
         } else if (currentMode == 1) {
@@ -1214,6 +1434,12 @@ public class StatsFragment extends Fragment {
 
             tvDateRange.setText(ssb);
         }
+        updateTopTitleText(false);
+    }
+
+    private boolean updateDateRangeDisplay() {
+        updateDateRangeDisplayTextOnly();
+        return observeCurrentRangeTransactions();
     }
 
     private void showCustomDatePicker() {
@@ -1226,8 +1452,8 @@ public class StatsFragment extends Fragment {
                     selectedDate.getDayOfMonth(),
                     (year, month, day) -> {
                         selectedDate = LocalDate.of(year, month, day);
+                        resetStatsPagerToCurrentDate();
                         updateDateRangeDisplay();
-                        refreshData();
                     }
             );
             return;
@@ -1283,8 +1509,8 @@ public class StatsFragment extends Fragment {
             int month = npMonth.getValue();
             int day = npDay.getValue();
             selectedDate = LocalDate.of(year, month, day);
+            resetStatsPagerToCurrentDate();
             updateDateRangeDisplay();
-            refreshData();
             dialog.dismiss();
         });
         dialog.show();
@@ -1420,7 +1646,6 @@ public class StatsFragment extends Fragment {
                 markerView.setSourceData(incomeMap, expenseMap, customLabels != null ? "" : suffix, customLabels);
             }
 
-            lineChart.animateX(600);
             lineChart.invalidate();
         }
 
@@ -1969,7 +2194,7 @@ public class StatsFragment extends Fragment {
         xAxis.setTextColor(textColor);
         lineChart.getLegend().setTextColor(textColor);
         lineChart.setExtraBottomOffset(10f);
-        lineChart.setDragEnabled(true);
+        lineChart.setDragEnabled(false);
         lineChart.setScaleEnabled(false);
         lineChart.setHighlightPerDragEnabled(false);
         if (getContext() != null) {
@@ -2082,14 +2307,871 @@ public class StatsFragment extends Fragment {
             }
         }
 
-        // 3. 将这 4 个区块转化为 90% 透明度的毛玻璃卡片（或恢复默认）
-        // 传入 true，表示在普通模式下不需要背景
-        applyGlassOrSolidBackground(chartLine, isCustomBg, true);
-        applyGlassOrSolidBackground(chartPie, isCustomBg, true);
-        applyGlassOrSolidBackground(chartPieIncome, isCustomBg, true);
+        // 3. 刷新翻页器中所有已创建图表页的背景（普通/毛玻璃）
+        if (statsPagerAdapter != null) {
+            statsPagerAdapter.notifyDataSetChanged();
+        }
+    }
 
-        // 传入 false，表示这是"总结"，在普通模式下需要恢复原有的 assets_field 背景
-        applyGlassOrSolidBackground(cardSummary, isCustomBg, false);
+    private void bindStatsPageViewHolder(StatsPageViewHolder vh, int position, LocalDate periodDate, List<Transaction> pageTransactions) {
+        if (!isAdded() || getContext() == null) return;
+        LocalDate savedDate = this.selectedDate;
+        List<Transaction> savedTx = this.allTransactions;
+
+        List<Transaction> safeTx = pageTransactions != null ? pageTransactions : Collections.emptyList();
+        this.selectedDate = periodDate;
+        this.allTransactions = safeTx;
+        this.layoutTrend = vh.layoutTrend;
+        this.layoutExpense = vh.layoutExpense;
+        this.layoutSummary = vh.layoutSummary;
+        this.lineChart = vh.lineChart;
+        this.expensePieChart = vh.expensePieChart;
+        this.incomePieChart = vh.incomePieChart;
+        this.tvIncomeTitle = vh.tvIncomeTitle;
+        this.tvSummaryTitle = vh.tvSummaryTitle;
+        this.tvSummaryContent = vh.tvSummaryContent;
+        this.dividerIncome = vh.dividerIncome;
+        this.tvIncomeSummaryTitle = vh.tvIncomeSummaryTitle;
+        this.tvIncomeSummaryContent = vh.tvIncomeSummaryContent;
+        this.dividerOvertime = vh.dividerOvertime;
+        this.tvOvertimeContent = vh.tvOvertimeContent;
+        this.cardSummary = vh.cardSummary;
+        this.markerView = vh.markerView;
+
+        refreshData();
+
+        // 按板块管理开关应用显隐
+        if (!isSectionEnabled(KEY_SEC_TREND)) vh.layoutTrend.setVisibility(View.GONE);
+        if (!isSectionEnabled(KEY_SEC_EXPENSE_PIE)) vh.layoutExpense.setVisibility(View.GONE);
+        if (!isSectionEnabled(KEY_SEC_INCOME_PIE)) {
+            vh.tvIncomeTitle.setVisibility(View.GONE);
+            vh.incomePieChart.setVisibility(View.GONE);
+        }
+        if (!isSectionEnabled(KEY_SEC_SUMMARY)) vh.layoutSummary.setVisibility(View.GONE);
+
+        // 绑定新增板块
+        bindOverviewSection(vh, position, periodDate, safeTx);
+        bindTopExpensesSection(vh, safeTx);
+        bindFrequentPlacesSection(vh, safeTx);
+        bindHabitsSection(vh, periodDate, safeTx);
+
+        boolean allEmpty = (vh.layoutOverview.getVisibility() != View.VISIBLE)
+                && (vh.layoutTrend.getVisibility() != View.VISIBLE)
+                && (vh.layoutExpense.getVisibility() != View.VISIBLE)
+                && (vh.incomePieChart.getVisibility() != View.VISIBLE)
+                && (vh.layoutTopExpenses.getVisibility() != View.VISIBLE)
+                && (vh.layoutFrequentPlaces.getVisibility() != View.VISIBLE)
+                && (vh.layoutHabits.getVisibility() != View.VISIBLE)
+                && (vh.layoutSummary.getVisibility() != View.VISIBLE);
+        vh.tvEmpty.setVisibility(allEmpty ? View.VISIBLE : View.GONE);
+
+        this.selectedDate = savedDate;
+        this.allTransactions = savedTx;
+    }
+
+    private void bindOverviewSection(StatsPageViewHolder vh, int position, LocalDate periodDate, List<Transaction> pageTx) {
+        if (!isSectionEnabled(KEY_SEC_OVERVIEW) || pageTx.isEmpty()) {
+            vh.layoutOverview.setVisibility(View.GONE);
+            return;
+        }
+        double expense = 0;
+        double income = 0;
+        for (Transaction t : pageTx) {
+            if (t.type == 0) {
+                expense += t.amount;
+            } else if (t.type == 1 && !"加班".equals(t.category)) {
+                income += t.amount;
+            }
+        }
+        if (expense <= 0.001 && income <= 0.001) {
+            vh.layoutOverview.setVisibility(View.GONE);
+            return;
+        }
+        vh.layoutOverview.setVisibility(View.VISIBLE);
+
+        double balance = income - expense;
+        LocalDate start;
+        LocalDate end;
+        String prevLabel;
+        if (currentMode == 0) {
+            start = LocalDate.of(periodDate.getYear(), 1, 1);
+            end = LocalDate.of(periodDate.getYear(), 12, 31);
+            prevLabel = "较去年";
+        } else if (currentMode == 1) {
+            start = periodDate.withDayOfMonth(1);
+            end = periodDate.withDayOfMonth(periodDate.lengthOfMonth());
+            prevLabel = "较上月";
+        } else {
+            start = periodDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            end = periodDate.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+            prevLabel = "较上周";
+        }
+        LocalDate today = LocalDate.now();
+        long days = (!today.isBefore(start) && !today.isAfter(end))
+                ? ChronoUnit.DAYS.between(start, today) + 1
+                : ChronoUnit.DAYS.between(start, end) + 1;
+        if (days < 1) days = 1;
+        double dailyAvg = expense / days;
+
+        int colorExpense = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.expense_green);
+        int colorIncome = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
+        int colorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
+
+        vh.tvOverviewExpense.setText(String.format(Locale.CHINA, "%.2f", expense));
+        vh.tvOverviewExpense.setTextColor(colorExpense);
+        vh.tvOverviewIncome.setText(String.format(Locale.CHINA, "%.2f", income));
+        vh.tvOverviewIncome.setTextColor(colorIncome);
+        vh.tvOverviewBalance.setText(String.format(Locale.CHINA, "%s%.2f", balance >= 0 ? "+" : "", balance));
+        vh.tvOverviewBalance.setTextColor(balance >= 0 ? colorIncome : colorExpense);
+        vh.tvOverviewDailyAvg.setText(String.format(Locale.CHINA, "%.2f", dailyAvg));
+
+        // 环比上周期（直接复用后台预取缓存的 position - 1）
+        List<Transaction> prevTx = statsPagerAdapter != null ? statsPagerAdapter.getCachedPageData(position - 1) : null;
+        if (prevTx != null) {
+            double prevExp = 0;
+            double prevInc = 0;
+            for (Transaction t : prevTx) {
+                if (t.type == 0) prevExp += t.amount;
+                else if (t.type == 1 && !"加班".equals(t.category)) prevInc += t.amount;
+            }
+            if (prevExp > 0.01) {
+                double pct = ((expense - prevExp) / prevExp) * 100.0;
+                int momColor = pct <= 0 ? colorExpense : colorIncome;
+                vh.tvOverviewExpenseMom.setVisibility(View.VISIBLE);
+                vh.tvOverviewExpenseMom.setText(String.format(Locale.CHINA, "%s %s%.1f%% %s",
+                        prevLabel, pct >= 0 ? "+" : "", pct, pct >= 0 ? "↑" : "↓"));
+                vh.tvOverviewExpenseMom.setTextColor(momColor);
+                applyMomPillBackground(vh.tvOverviewExpenseMom, momColor);
+            } else {
+                vh.tvOverviewExpenseMom.setVisibility(View.GONE);
+            }
+            if (prevInc > 0.01) {
+                double pct = ((income - prevInc) / prevInc) * 100.0;
+                int momColor = pct >= 0 ? colorIncome : colorExpense;
+                vh.tvOverviewIncomeMom.setVisibility(View.VISIBLE);
+                vh.tvOverviewIncomeMom.setText(String.format(Locale.CHINA, "%s %s%.1f%% %s",
+                        prevLabel, pct >= 0 ? "+" : "", pct, pct >= 0 ? "↑" : "↓"));
+                vh.tvOverviewIncomeMom.setTextColor(momColor);
+                applyMomPillBackground(vh.tvOverviewIncomeMom, momColor);
+            } else {
+                vh.tvOverviewIncomeMom.setVisibility(View.GONE);
+            }
+        } else {
+            vh.tvOverviewExpenseMom.setVisibility(View.GONE);
+            vh.tvOverviewIncomeMom.setVisibility(View.GONE);
+            vh.tvOverviewExpenseMom.setTextColor(colorSecondary);
+        }
+    }
+
+    private void applyMomPillBackground(TextView tv, int color) {
+        float d = getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(6f * d);
+        bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 28));
+        tv.setBackground(bg);
+        tv.setPadding(Math.round(6f * d), Math.round(2f * d), Math.round(6f * d), Math.round(2f * d));
+    }
+
+    private void bindTopExpensesSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+        if (!isSectionEnabled(KEY_SEC_TOP_EXPENSES)) {
+            vh.layoutTopExpenses.setVisibility(View.GONE);
+            return;
+        }
+        List<Transaction> expenses = new ArrayList<>();
+        for (Transaction t : pageTx) {
+            if (t.type == 0 && t.amount > 0) {
+                expenses.add(t);
+            }
+        }
+        if (expenses.isEmpty()) {
+            vh.layoutTopExpenses.setVisibility(View.GONE);
+            return;
+        }
+        Collections.sort(expenses, (a, b) -> Double.compare(b.amount, a.amount));
+        int count = Math.min(5, expenses.size());
+        vh.layoutTopExpenses.setVisibility(View.VISIBLE);
+        vh.llTopExpensesContainer.removeAllViews();
+
+        Context ctx = requireContext();
+        float density = getResources().getDisplayMetrics().density;
+        int primaryColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+        int textPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_primary);
+        int textSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
+        int expenseGreen = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.expense_green);
+        int dividerColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.divider);
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+
+        for (int i = 0; i < count; i++) {
+            final Transaction t = expenses.get(i);
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Math.round(10f * density), 0, Math.round(10f * density));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
+                LocalDate d = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
+                showAddOrEditDialog(t, d);
+            });
+
+            // 排名小圆标
+            TextView tvRank = new TextView(ctx);
+            int badgeSize = Math.round(22f * density);
+            LinearLayout.LayoutParams rankLp = new LinearLayout.LayoutParams(badgeSize, badgeSize);
+            rankLp.setMarginEnd(Math.round(10f * density));
+            tvRank.setLayoutParams(rankLp);
+            tvRank.setGravity(android.view.Gravity.CENTER);
+            tvRank.setText(String.valueOf(i + 1));
+            tvRank.setTextSize(11f);
+            tvRank.setTypeface(null, android.graphics.Typeface.BOLD);
+            android.graphics.drawable.GradientDrawable badgeBg = new android.graphics.drawable.GradientDrawable();
+            badgeBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            badgeBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, i == 0 ? 220 : (i == 1 ? 150 : 90)));
+            tvRank.setBackground(badgeBg);
+            tvRank.setTextColor(i <= 1 ? Color.WHITE : textPrimary);
+            row.addView(tvRank);
+
+            // 中间分类与备注时间
+            LinearLayout mid = new LinearLayout(ctx);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            mid.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvTitle = new TextView(ctx);
+            String catTitle = t.category != null ? t.category : "其他";
+            if (t.subCategory != null && !t.subCategory.trim().isEmpty()) {
+                catTitle = catTitle + " · " + t.subCategory.trim();
+            }
+            tvTitle.setText(catTitle);
+            tvTitle.setTextSize(14f);
+            tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvTitle.setTextColor(textPrimary);
+            tvTitle.setSingleLine(true);
+            tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mid.addView(tvTitle);
+
+            TextView tvSub = new TextView(ctx);
+            String timeStr = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDateTime().format(timeFmt);
+            String note = (t.remark != null && !t.remark.trim().isEmpty())
+                    ? t.remark.trim()
+                    : (t.note != null ? t.note.trim() : "");
+            tvSub.setText(note.isEmpty() ? timeStr : (timeStr + " · " + note));
+            tvSub.setTextSize(11.5f);
+            tvSub.setTextColor(textSecondary);
+            tvSub.setSingleLine(true);
+            tvSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mid.addView(tvSub);
+            row.addView(mid);
+
+            // 右侧金额
+            TextView tvAmt = new TextView(ctx);
+            tvAmt.setText(String.format(Locale.CHINA, "-%.2f", t.amount));
+            tvAmt.setTextSize(15f);
+            tvAmt.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvAmt.setTextColor(expenseGreen);
+            tvAmt.setPadding(Math.round(8f * density), 0, 0, 0);
+            row.addView(tvAmt);
+
+            vh.llTopExpensesContainer.addView(row);
+
+            if (i < count - 1) {
+                View div = new View(ctx);
+                div.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                div.setBackgroundColor(dividerColor);
+                vh.llTopExpensesContainer.addView(div);
+            }
+        }
+    }
+
+    private String extractMerchantName(Transaction t) {
+        String raw = (t.remark != null && !t.remark.trim().isEmpty())
+                ? t.remark.trim()
+                : (t.note != null ? t.note.trim() : "");
+        if (raw.isEmpty()) return "";
+        String cleaned = LEADING_TIME_PREFIX.matcher(raw).replaceFirst("").trim();
+        if (cleaned.isEmpty() || "平账".equals(cleaned) || "资产互转".equals(cleaned) || "自动续费".equals(cleaned)) {
+            return "";
+        }
+        return cleaned;
+    }
+
+    private void bindFrequentPlacesSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+        if (!isSectionEnabled(KEY_SEC_FREQUENT_PLACES)) {
+            vh.layoutFrequentPlaces.setVisibility(View.GONE);
+            return;
+        }
+        Map<String, int[]> countMap = new HashMap<>();
+        Map<String, Double> sumMap = new HashMap<>();
+        for (Transaction t : pageTx) {
+            if (t.type != 0 || t.amount <= 0) continue;
+            String place = extractMerchantName(t);
+            if (place.isEmpty()) continue;
+            int[] cnt = countMap.get(place);
+            if (cnt == null) {
+                countMap.put(place, new int[]{1});
+                sumMap.put(place, t.amount);
+            } else {
+                cnt[0]++;
+                sumMap.put(place, sumMap.getOrDefault(place, 0.0) + t.amount);
+            }
+        }
+        if (countMap.isEmpty()) {
+            vh.layoutFrequentPlaces.setVisibility(View.GONE);
+            return;
+        }
+
+        List<String> places = new ArrayList<>(countMap.keySet());
+        Collections.sort(places, (a, b) -> {
+            int cmp = Integer.compare(countMap.get(b)[0], countMap.get(a)[0]);
+            if (cmp != 0) return cmp;
+            return Double.compare(sumMap.getOrDefault(b, 0.0), sumMap.getOrDefault(a, 0.0));
+        });
+
+        int count = Math.min(5, places.size());
+        vh.layoutFrequentPlaces.setVisibility(View.VISIBLE);
+        vh.llFrequentPlacesContainer.removeAllViews();
+
+        Context ctx = requireContext();
+        float density = getResources().getDisplayMetrics().density;
+        int primaryColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+        int textPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_primary);
+        int textSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
+        int expenseGreen = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.expense_green);
+        int dividerColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.divider);
+
+        for (int i = 0; i < count; i++) {
+            String place = places.get(i);
+            int visits = countMap.get(place)[0];
+            double total = sumMap.getOrDefault(place, 0.0);
+            double avg = visits > 0 ? total / visits : 0.0;
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Math.round(9f * density), 0, Math.round(9f * density));
+
+            // 次数小圆标
+            TextView tvBadge = new TextView(ctx);
+            int badgeSize = Math.round(22f * density);
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(badgeSize, badgeSize);
+            badgeLp.setMarginEnd(Math.round(10f * density));
+            tvBadge.setLayoutParams(badgeLp);
+            tvBadge.setGravity(android.view.Gravity.CENTER);
+            tvBadge.setText(String.valueOf(i + 1));
+            tvBadge.setTextSize(11f);
+            tvBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+            android.graphics.drawable.GradientDrawable badgeBg = new android.graphics.drawable.GradientDrawable();
+            badgeBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            badgeBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, i == 0 ? 220 : (i == 1 ? 150 : 90)));
+            tvBadge.setBackground(badgeBg);
+            tvBadge.setTextColor(i <= 1 ? Color.WHITE : textPrimary);
+            row.addView(tvBadge);
+
+            // 中间商户名 + 消费次数与均单
+            LinearLayout mid = new LinearLayout(ctx);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            mid.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvPlace = new TextView(ctx);
+            tvPlace.setText(place);
+            tvPlace.setTextSize(14f);
+            tvPlace.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvPlace.setTextColor(textPrimary);
+            tvPlace.setSingleLine(true);
+            tvPlace.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mid.addView(tvPlace);
+
+            TextView tvMeta = new TextView(ctx);
+            tvMeta.setText(String.format(Locale.CHINA, "消费 %d 次 · 均单 %.2f 元", visits, avg));
+            tvMeta.setTextSize(11.5f);
+            tvMeta.setTextColor(textSecondary);
+            tvMeta.setSingleLine(true);
+            mid.addView(tvMeta);
+            row.addView(mid);
+
+            // 右侧累计金额
+            TextView tvTotal = new TextView(ctx);
+            tvTotal.setText(String.format(Locale.CHINA, "-%.2f", total));
+            tvTotal.setTextSize(15f);
+            tvTotal.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvTotal.setTextColor(expenseGreen);
+            tvTotal.setPadding(Math.round(8f * density), 0, 0, 0);
+            row.addView(tvTotal);
+
+            vh.llFrequentPlacesContainer.addView(row);
+
+            if (i < count - 1) {
+                View div = new View(ctx);
+                div.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                div.setBackgroundColor(dividerColor);
+                div.setAlpha(0.45f);
+                vh.llFrequentPlacesContainer.addView(div);
+            }
+        }
+    }
+
+    private void bindHabitsSection(StatsPageViewHolder vh, LocalDate periodDate, List<Transaction> pageTx) {
+        if (!isSectionEnabled(KEY_SEC_HABITS)) {
+            vh.layoutHabits.setVisibility(View.GONE);
+            return;
+        }
+        double totalExpense = 0;
+        for (Transaction t : pageTx) {
+            if (t.type == 0 && t.amount > 0) totalExpense += t.amount;
+        }
+        if (totalExpense <= 0.001) {
+            vh.layoutHabits.setVisibility(View.GONE);
+            return;
+        }
+
+        vh.layoutHabits.setVisibility(View.VISIBLE);
+        Context ctx = requireContext();
+        ZoneId zone = ZoneId.systemDefault();
+
+        if (currentMode == 0) {
+            // 年视图：GitHub 贡献格子风格 365 天年度消费热力图
+            vh.tvHabitsTitle.setText("年度消费热力图");
+            vh.yearHeatmapView.setVisibility(View.VISIBLE);
+            vh.tvHeatmapSummary.setVisibility(View.VISIBLE);
+            vh.llTimeSlotsContainer.setVisibility(View.GONE);
+            vh.tvHabitsInsight.setVisibility(View.GONE);
+
+            Map<LocalDate, Double> dailyMap = new HashMap<>();
+            double maxDay = 0;
+            for (Transaction t : pageTx) {
+                if (t.type == 0 && t.amount > 0) {
+                    LocalDate d = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
+                    double next = dailyMap.getOrDefault(d, 0.0) + t.amount;
+                    dailyMap.put(d, next);
+                    if (next > maxDay) maxDay = next;
+                }
+            }
+            vh.yearHeatmapView.setYearData(periodDate.getYear(), dailyMap);
+            vh.tvHeatmapSummary.setText(String.format(Locale.CHINA,
+                    "全年有消费记录 %d 天 · 单日最高 %.2f 元", dailyMap.size(), maxDay));
+        } else {
+            // 月 / 周视图：消费时段分布（早 / 午 / 晚 / 深夜）
+            vh.tvHabitsTitle.setText("消费时段分布");
+            vh.yearHeatmapView.setVisibility(View.GONE);
+            vh.tvHeatmapSummary.setVisibility(View.GONE);
+            vh.llTimeSlotsContainer.setVisibility(View.VISIBLE);
+            vh.tvHabitsInsight.setVisibility(View.VISIBLE);
+
+            double[] slotSums = new double[4]; // 0:早晨(5-11), 1:午间(11-15), 2:晚间(15-22), 3:深夜(22-5)
+            int[] slotCounts = new int[4];
+            final String[] slotNames = {"早晨 (05-11)", "午间 (11-15)", "晚间 (15-22)", "深夜 (22-05)"};
+            for (Transaction t : pageTx) {
+                if (t.type != 0 || t.amount <= 0) continue;
+                int hour = Instant.ofEpochMilli(t.date).atZone(zone).getHour();
+                int idx;
+                if (hour >= 5 && hour < 11) idx = 0;
+                else if (hour >= 11 && hour < 15) idx = 1;
+                else if (hour >= 15 && hour < 22) idx = 2;
+                else idx = 3;
+                slotSums[idx] += t.amount;
+                slotCounts[idx]++;
+            }
+
+            vh.llTimeSlotsContainer.removeAllViews();
+            float density = getResources().getDisplayMetrics().density;
+            int accent = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+            int textPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_primary);
+            int textSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
+            int trackBgColor = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 34);
+
+            int peakIdx = 0;
+            for (int i = 1; i < 4; i++) {
+                if (slotSums[i] > slotSums[peakIdx]) peakIdx = i;
+            }
+
+            for (int i = 0; i < 4; i++) {
+                double pct = (slotSums[i] / totalExpense) * 100.0;
+                LinearLayout item = new LinearLayout(ctx);
+                item.setOrientation(LinearLayout.VERTICAL);
+                if (i > 0) {
+                    LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    itemLp.topMargin = Math.round(10f * density);
+                    item.setLayoutParams(itemLp);
+                }
+
+                LinearLayout header = new LinearLayout(ctx);
+                header.setOrientation(LinearLayout.HORIZONTAL);
+                TextView tvName = new TextView(ctx);
+                tvName.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                tvName.setText(slotNames[i]);
+                tvName.setTextSize(13f);
+                tvName.setTextColor(textPrimary);
+                header.addView(tvName);
+
+                TextView tvVal = new TextView(ctx);
+                tvVal.setText(String.format(Locale.CHINA, "%.2f 元 (%.1f%%)", slotSums[i], pct));
+                tvVal.setTextSize(12f);
+                tvVal.setTextColor(textSecondary);
+                header.addView(tvVal);
+                item.addView(header);
+
+                // 横向圆角进度条
+                LinearLayout barTrack = new LinearLayout(ctx);
+                LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.round(7f * density));
+                trackLp.topMargin = Math.round(5f * density);
+                barTrack.setLayoutParams(trackLp);
+                android.graphics.drawable.GradientDrawable trackBg = new android.graphics.drawable.GradientDrawable();
+                trackBg.setCornerRadius(4f * density);
+                trackBg.setColor(trackBgColor);
+                barTrack.setBackground(trackBg);
+
+                float fillWeight = Math.max(0.001f, (float) (pct / 100.0));
+                View fill = new View(ctx);
+                fill.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fillWeight));
+                android.graphics.drawable.GradientDrawable fillBg = new android.graphics.drawable.GradientDrawable();
+                fillBg.setCornerRadius(4f * density);
+                fillBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, i == peakIdx ? 240 : 150));
+                fill.setBackground(fillBg);
+                barTrack.addView(fill);
+
+                if (fillWeight < 1f) {
+                    View rem = new View(ctx);
+                    rem.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - fillWeight));
+                    barTrack.addView(rem);
+                }
+                item.addView(barTrack);
+                vh.llTimeSlotsContainer.addView(item);
+            }
+
+            double peakPct = (slotSums[peakIdx] / totalExpense) * 100.0;
+            vh.tvHabitsInsight.setText(String.format(Locale.CHINA,
+                    "%s消费最集中，共 %d 笔，占总支出的 %.1f%%",
+                    slotNames[peakIdx].substring(0, 2), slotCounts[peakIdx], peakPct));
+        }
+    }
+
+    final class StatsPageViewHolder extends RecyclerView.ViewHolder {
+        final androidx.core.widget.NestedScrollView nsvPage;
+        final TextView tvEmpty;
+        final LinearLayout layoutOverview;
+        final LinearLayout cardOverview;
+        final TextView tvOverviewExpense;
+        final TextView tvOverviewExpenseMom;
+        final TextView tvOverviewIncome;
+        final TextView tvOverviewIncomeMom;
+        final TextView tvOverviewBalance;
+        final TextView tvOverviewDailyAvg;
+        final LinearLayout layoutTrend;
+        final LinearLayout layoutExpense;
+        final LinearLayout layoutTopExpenses;
+        final LinearLayout cardTopExpenses;
+        final LinearLayout llTopExpensesContainer;
+        final TextView tvTopExpensesTitle;
+        final LinearLayout layoutFrequentPlaces;
+        final LinearLayout cardFrequentPlaces;
+        final LinearLayout llFrequentPlacesContainer;
+        final TextView tvFrequentPlacesTitle;
+        final LinearLayout layoutHabits;
+        final LinearLayout cardHabits;
+        final TextView tvHabitsTitle;
+        final YearHeatmapView yearHeatmapView;
+        final TextView tvHeatmapSummary;
+        final LinearLayout llTimeSlotsContainer;
+        final TextView tvHabitsInsight;
+        final LinearLayout layoutSummary;
+        final LineChart lineChart;
+        final PieChart expensePieChart;
+        final PieChart incomePieChart;
+        final TextView tvIncomeTitle;
+        final TextView tvSummaryTitle;
+        final TextView tvSummaryContent;
+        final View dividerIncome;
+        final TextView tvIncomeSummaryTitle;
+        final TextView tvIncomeSummaryContent;
+        final View dividerOvertime;
+        final TextView tvOvertimeContent;
+        final LinearLayout cardSummary;
+        CustomMarkerView markerView;
+
+        StatsPageViewHolder(@NonNull View root) {
+            super(root);
+            nsvPage = root.findViewById(R.id.nsv_stats_page);
+            tvEmpty = root.findViewById(R.id.tv_stats_empty);
+            layoutOverview = root.findViewById(R.id.layout_overview_section);
+            cardOverview = root.findViewById(R.id.card_overview);
+            tvOverviewExpense = root.findViewById(R.id.tv_overview_expense);
+            tvOverviewExpenseMom = root.findViewById(R.id.tv_overview_expense_mom);
+            tvOverviewIncome = root.findViewById(R.id.tv_overview_income);
+            tvOverviewIncomeMom = root.findViewById(R.id.tv_overview_income_mom);
+            tvOverviewBalance = root.findViewById(R.id.tv_overview_balance);
+            tvOverviewDailyAvg = root.findViewById(R.id.tv_overview_daily_avg);
+            layoutTrend = root.findViewById(R.id.layout_trend_section);
+            layoutExpense = root.findViewById(R.id.layout_expense_section);
+            layoutTopExpenses = root.findViewById(R.id.layout_top_expenses_section);
+            cardTopExpenses = root.findViewById(R.id.card_top_expenses);
+            llTopExpensesContainer = root.findViewById(R.id.ll_top_expenses_container);
+            tvTopExpensesTitle = root.findViewById(R.id.tv_top_expenses_title);
+            layoutFrequentPlaces = root.findViewById(R.id.layout_frequent_places_section);
+            cardFrequentPlaces = root.findViewById(R.id.card_frequent_places);
+            llFrequentPlacesContainer = root.findViewById(R.id.ll_frequent_places_container);
+            tvFrequentPlacesTitle = root.findViewById(R.id.tv_frequent_places_title);
+            layoutHabits = root.findViewById(R.id.layout_habits_section);
+            cardHabits = root.findViewById(R.id.card_habits);
+            tvHabitsTitle = root.findViewById(R.id.tv_habits_title);
+            yearHeatmapView = root.findViewById(R.id.view_year_heatmap);
+            tvHeatmapSummary = root.findViewById(R.id.tv_heatmap_summary);
+            llTimeSlotsContainer = root.findViewById(R.id.ll_time_slots_container);
+            tvHabitsInsight = root.findViewById(R.id.tv_habits_insight);
+            layoutSummary = root.findViewById(R.id.layout_summary_section);
+            lineChart = root.findViewById(R.id.chart_line);
+            expensePieChart = root.findViewById(R.id.chart_pie);
+            incomePieChart = root.findViewById(R.id.chart_pie_income);
+            tvIncomeTitle = root.findViewById(R.id.tv_income_title);
+            tvSummaryTitle = root.findViewById(R.id.tv_summary_title);
+            tvSummaryContent = root.findViewById(R.id.tv_summary_content);
+            dividerIncome = root.findViewById(R.id.divider_income);
+            tvIncomeSummaryTitle = root.findViewById(R.id.tv_income_summary_title);
+            tvIncomeSummaryContent = root.findViewById(R.id.tv_income_summary_content);
+            dividerOvertime = root.findViewById(R.id.divider_overtime);
+            tvOvertimeContent = root.findViewById(R.id.tv_overtime_content);
+            cardSummary = root.findViewById(R.id.card_summary);
+        }
+    }
+
+    public final class StatsPeriodPagerAdapter extends RecyclerView.Adapter<StatsPageViewHolder> {
+        static final int CENTER_POSITION = 5000;
+        static final int TOTAL_PAGES = 10000;
+
+        private final Context appContext;
+        private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        private final java.util.concurrent.ExecutorService prefetchExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        private final java.util.concurrent.ConcurrentHashMap<Integer, List<Transaction>> pageCache = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Set<Integer> inFlight = Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+        private volatile int cacheGeneration = 0;
+
+        private int mode;
+        private LocalDate anchorDate;
+        private int bottomClearancePx = 0;
+
+        StatsPeriodPagerAdapter(@NonNull Context context, int initialMode, @NonNull LocalDate initialDate) {
+            this.appContext = context.getApplicationContext();
+            this.mode = initialMode;
+            this.anchorDate = initialDate;
+            setHasStableIds(true);
+        }
+
+        public void setBottomClearancePx(int px) {
+            if (this.bottomClearancePx == px) return;
+            this.bottomClearancePx = px;
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getItemCount() {
+            return TOTAL_PAGES;
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        LocalDate getDateForPosition(int position) {
+            int offset = position - CENTER_POSITION;
+            if (mode == 0) return anchorDate.plusYears(offset);
+            if (mode == 1) return anchorDate.plusMonths(offset);
+            return anchorDate.plusWeeks(offset);
+        }
+
+        long[] getTimeRangeForPosition(int position) {
+            LocalDate d = getDateForPosition(position);
+            ZoneId zone = ZoneId.systemDefault();
+            LocalDate startDate;
+            LocalDate endDate;
+            if (mode == 0) {
+                startDate = LocalDate.of(d.getYear(), 1, 1);
+                endDate = LocalDate.of(d.getYear(), 12, 31);
+            } else if (mode == 1) {
+                startDate = d.withDayOfMonth(1);
+                endDate = d.withDayOfMonth(d.lengthOfMonth());
+            } else {
+                startDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+                endDate = d.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+            }
+            return new long[]{
+                    startDate.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+            };
+        }
+
+        void resetConfig(int newMode, @NonNull LocalDate newAnchorDate) {
+            this.mode = newMode;
+            this.anchorDate = newAnchorDate;
+            cacheGeneration++;
+            pageCache.clear();
+            inFlight.clear();
+            notifyDataSetChanged();
+            prefetchAround(CENTER_POSITION);
+        }
+
+        List<Transaction> getCachedPageData(int position) {
+            return pageCache.get(position);
+        }
+
+        void onCurrentPageLiveUpdated(int position, @NonNull List<Transaction> newList) {
+            List<Transaction> existing = pageCache.get(position);
+            if (existing != null && sameList(existing, newList)) {
+                return;
+            }
+            cacheGeneration++;
+            pageCache.clear();
+            inFlight.clear();
+            pageCache.put(position, newList);
+            notifyItemChanged(position);
+            prefetchAround(position);
+        }
+
+        private boolean sameList(List<Transaction> a, List<Transaction> b) {
+            if (a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); i++) {
+                Transaction t1 = a.get(i);
+                Transaction t2 = b.get(i);
+                if (t1.id != t2.id || t1.date != t2.date || Double.compare(t1.amount, t2.amount) != 0
+                        || t1.type != t2.type || !android.text.TextUtils.equals(t1.category, t2.category)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void prefetchAround(int centerPos) {
+            final int gen = cacheGeneration;
+            final int[] offsets = {0, -1, 1, -2, 2};
+            for (int off : offsets) {
+                final int pos = centerPos + off;
+                if (pos < 0 || pos >= TOTAL_PAGES) continue;
+                if (pageCache.containsKey(pos) || !inFlight.add(pos)) continue;
+
+                final long[] range = getTimeRangeForPosition(pos);
+                prefetchExecutor.execute(() -> {
+                    try {
+                        if (gen != cacheGeneration) return;
+                        List<Transaction> result = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
+                                .transactionDao()
+                                .getFilteredTransactionsSync(range[0], range[1], null, null, null, null, null);
+                        List<Transaction> safe = result != null ? result : Collections.emptyList();
+                        if (gen != cacheGeneration) return;
+                        pageCache.put(pos, safe);
+                        mainHandler.post(() -> {
+                            if (gen == cacheGeneration && isAdded()) {
+                                notifyItemChanged(pos);
+                                // 若刚加载完上一周期，顺带刷新下一周期的环比涨跌
+                                if (pos + 1 < TOTAL_PAGES && pageCache.containsKey(pos + 1)) {
+                                    notifyItemChanged(pos + 1);
+                                }
+                            }
+                        });
+                    } catch (Exception ignored) {
+                    } finally {
+                        inFlight.remove(pos);
+                    }
+                });
+            }
+        }
+
+        void shutdown() {
+            prefetchExecutor.shutdownNow();
+        }
+
+        @NonNull
+        @Override
+        public StatsPageViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View pageRoot = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_stats_page, parent, false);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(parent.getContext(), pageRoot);
+            // applyToViewTree 会把根视图当成弹窗容器套一层大毛玻璃，这里必须清除外层底色，只保留每个独立板块各自的毛玻璃卡片
+            pageRoot.setBackground(null);
+            if (pageRoot instanceof ViewGroup && ((ViewGroup) pageRoot).getChildCount() > 0) {
+                ((ViewGroup) pageRoot).getChildAt(0).setBackground(null);
+            }
+
+            StatsPageViewHolder vh = new StatsPageViewHolder(pageRoot);
+            vh.nsvPage.setPadding(0, 0, 0, bottomClearancePx);
+
+            // 初始化本页复用的折线图与饼图样式（仅执行一次，后续翻页零重建）
+            LineChart savedLine = StatsFragment.this.lineChart;
+            PieChart savedExp = StatsFragment.this.expensePieChart;
+            PieChart savedInc = StatsFragment.this.incomePieChart;
+            CustomMarkerView savedMarker = StatsFragment.this.markerView;
+
+            StatsFragment.this.lineChart = vh.lineChart;
+            StatsFragment.this.expensePieChart = vh.expensePieChart;
+            StatsFragment.this.incomePieChart = vh.incomePieChart;
+            setupLineChart();
+            setupPieCharts();
+            vh.markerView = StatsFragment.this.markerView;
+
+            StatsFragment.this.lineChart = savedLine;
+            StatsFragment.this.expensePieChart = savedExp;
+            StatsFragment.this.incomePieChart = savedInc;
+            StatsFragment.this.markerView = savedMarker;
+
+            applyPageVisualTheme(vh);
+            return vh;
+        }
+
+        private void applyPageVisualTheme(StatsPageViewHolder vh) {
+            Context ctx = vh.itemView.getContext();
+            SharedPreferences prefs = ctx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
+            applyGlassOrSolidBackground(vh.cardOverview, isCustomBg, false);
+            applyGlassOrSolidBackground(vh.lineChart, isCustomBg, true);
+            applyGlassOrSolidBackground(vh.expensePieChart, isCustomBg, true);
+            applyGlassOrSolidBackground(vh.incomePieChart, isCustomBg, true);
+            applyGlassOrSolidBackground(vh.cardTopExpenses, isCustomBg, false);
+            applyGlassOrSolidBackground(vh.cardFrequentPlaces, isCustomBg, false);
+            applyGlassOrSolidBackground(vh.cardHabits, isCustomBg, false);
+            applyGlassOrSolidBackground(vh.cardSummary, isCustomBg, false);
+
+            if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(ctx)) {
+                boolean useLightBare = com.example.budgetapp.miuix.MiuixWallpaperGlass.shouldUseLightBareText(ctx);
+                int bareColor = useLightBare ? Color.WHITE : 0xFF1A1A1A;
+                int bareMuted = useLightBare ? 0xCCFFFFFF : 0xB3000000;
+                TextView tvTrend = vh.itemView.findViewById(R.id.tv_trend_title);
+                TextView tvExp = vh.itemView.findViewById(R.id.tv_expense_title);
+                TextView tvSumSec = vh.itemView.findViewById(R.id.tv_summary_section_title);
+                if (tvTrend != null) tvTrend.setTextColor(bareColor);
+                if (tvExp != null) tvExp.setTextColor(bareColor);
+                if (vh.tvIncomeTitle != null) vh.tvIncomeTitle.setTextColor(bareColor);
+                if (vh.tvTopExpensesTitle != null) vh.tvTopExpensesTitle.setTextColor(bareColor);
+                if (vh.tvFrequentPlacesTitle != null) vh.tvFrequentPlacesTitle.setTextColor(bareColor);
+                if (vh.tvHabitsTitle != null) vh.tvHabitsTitle.setTextColor(bareColor);
+                if (tvSumSec != null) tvSumSec.setTextColor(bareColor);
+                vh.tvEmpty.setTextColor(bareMuted);
+            }
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull StatsPageViewHolder holder, int position) {
+            if (holder.nsvPage.getPaddingBottom() != bottomClearancePx) {
+                holder.nsvPage.setPadding(0, 0, 0, bottomClearancePx);
+            }
+            applyPageVisualTheme(holder);
+
+            LocalDate periodDate = getDateForPosition(position);
+            List<Transaction> cached = pageCache.get(position);
+            if (cached == null) {
+                holder.layoutOverview.setVisibility(View.GONE);
+                holder.layoutTrend.setVisibility(View.GONE);
+                holder.layoutExpense.setVisibility(View.GONE);
+                holder.tvIncomeTitle.setVisibility(View.GONE);
+                holder.incomePieChart.setVisibility(View.GONE);
+                holder.layoutTopExpenses.setVisibility(View.GONE);
+                holder.layoutFrequentPlaces.setVisibility(View.GONE);
+                holder.layoutHabits.setVisibility(View.GONE);
+                holder.layoutSummary.setVisibility(View.GONE);
+                holder.tvEmpty.setVisibility(View.GONE);
+                prefetchAround(position);
+            } else {
+                bindStatsPageViewHolder(holder, position, periodDate, cached);
+            }
+        }
     }
 
     // 【修改】动态控制卡片背景，并增加内边距 (Padding) 的处理

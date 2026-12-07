@@ -580,6 +580,26 @@ public class SettingsActivity extends AppCompatActivity {
             Toast.makeText(this, isChecked ? "极简模式已开启" : "极简模式已关闭", Toast.LENGTH_SHORT).show();
         });
 
+        // 统一备注与资产原色（传统模式开关）
+        SwitchCompat switchUnifiedRemark = findViewById(R.id.switch_unified_remark);
+        if (switchUnifiedRemark != null) {
+            switchUnifiedRemark.setChecked(com.example.budgetapp.util.ThemeConfig.isUnifiedRemarkPrefEnabled(this));
+            switchUnifiedRemark.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
+                com.example.budgetapp.util.ThemeConfig.setUnifiedRemarkPrefEnabled(this, isChecked);
+            });
+        }
+
+        // 账单备注单行显示开关
+        SwitchCompat switchSingleLineRemark = findViewById(R.id.switch_single_line_remark);
+        if (switchSingleLineRemark != null) {
+            switchSingleLineRemark.setChecked(com.example.budgetapp.util.ThemeConfig.isSingleLineRemarkEnabled(this));
+            switchSingleLineRemark.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
+                com.example.budgetapp.util.ThemeConfig.setSingleLineRemarkEnabled(this, isChecked);
+            });
+        }
+
         // 检查是否已激活
         boolean isActivated = prefs.getBoolean("is_premium_activated", false);
         if (!isActivated) {

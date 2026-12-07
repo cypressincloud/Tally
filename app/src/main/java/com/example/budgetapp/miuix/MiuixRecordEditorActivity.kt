@@ -21,6 +21,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -148,6 +151,7 @@ private fun sanitizeDecimalAmount(input: String): String {
     return before + after
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MiuixRecordEditorScreen(
     editTxId: Int,
@@ -241,7 +245,7 @@ private fun MiuixRecordEditorScreen(
         }
         amountText = String.format(Locale.US, "%.2f", tx.amount)
         timestampMillis = tx.date
-        remarkText = tx.remark ?: ""
+        remarkText = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
         photoPath = tx.photoPath ?: ""
         targetObjectText = tx.targetObject ?: ""
         excludeFromBudget = tx.excludeFromBudget
@@ -856,33 +860,53 @@ private fun MiuixRecordEditorScreen(
                 isDark = isDark,
                 onDismiss = { subCatPickerParent = null }
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    subs.chunked(3).forEach { rowSubs ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowSubs.forEach { sub ->
-                                TextButton(
-                                    text = sub,
-                                    colors = if (sub == selectedSubCategory) {
-                                        ButtonDefaults.textButtonColorsPrimary()
-                                    } else {
-                                        ButtonDefaults.textButtonColors()
-                                    },
-                                    onClick = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        subs.forEach { sub ->
+                            val isSelected = sub == selectedSubCategory
+                            val pillBg = if (isSelected) {
+                                MiuixTheme.colorScheme.primary
+                            } else if (isCustomBg) {
+                                MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.55f else 0.72f)
+                            } else {
+                                MiuixTheme.colorScheme.surfaceContainerHigh
+                            }
+                            val pillTextColor = if (isSelected) {
+                                MiuixTheme.colorScheme.onPrimary
+                            } else {
+                                MiuixTheme.colorScheme.onSurface
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(pillBg)
+                                    .clickable {
+                                        com.example.budgetapp.util.HapticUtils.tap(
+                                            hostView,
+                                            com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER
+                                        )
                                         selectedSubCategory = sub
                                         subCatPickerParent = null
-                                    },
-                                    modifier = Modifier.weight(1f)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = sub,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = pillTextColor,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
-                            }
-                            repeat(3 - rowSubs.size) {
-                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     TextButton(
                         text = "不选二级分类",
                         onClick = {

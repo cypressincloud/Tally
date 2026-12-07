@@ -45,8 +45,17 @@ public class YearCalendarAdapter extends RecyclerView.Adapter<YearCalendarAdapte
     // 🌟 构造函数同步修改为接收 List<Integer>
     public YearCalendarAdapter(int year, List<Integer> monthsWithData, RecyclerView.RecycledViewPool viewPool) {
         this.year = year;
-        this.monthsWithData = monthsWithData != null ? monthsWithData : new ArrayList<>();
+        this.monthsWithData = monthsWithData != null ? new ArrayList<>(monthsWithData) : new ArrayList<>();
         this.viewPool = viewPool;
+    }
+
+    public void updateYear(int newYear, List<Integer> newMonthsWithData) {
+        this.year = newYear;
+        this.monthsWithData.clear();
+        if (newMonthsWithData != null) {
+            this.monthsWithData.addAll(newMonthsWithData);
+        }
+        notifyDataSetChanged();
     }
 
     @NonNull

@@ -80,7 +80,7 @@ import java.util.stream.Collectors;
 public class RecordFragment extends Fragment {
     private AssistantConfig assistantConfig;
     private FinanceViewModel viewModel;
-    private CalendarAdapter adapter;
+    private CalendarMonthPagerAdapter adapter;
     private YearMonth currentMonth;
     private LocalDate selectedDate;
 
@@ -91,8 +91,8 @@ public class RecordFragment extends Fragment {
     private TextView tvIncome, tvExpense, tvBalance, tvOvertime;
     private LinearLayout layoutIncome, layoutExpense, layoutBalance, layoutOvertime;
 
-    // 提取全局 RecyclerView 以便执行动画
-    private RecyclerView calendarRecycler;
+    // 无限跟手日历 ViewPager2
+    private ViewPager2 calendarPager;
 
     private List<AssetAccount> cachedAssets = new ArrayList<>();
     private TransactionListAdapter currentDetailAdapter;
@@ -210,12 +210,11 @@ public class RecordFragment extends Fragment {
      * 供按钮点击触发的自动滑动封装
      */
     private void changeCalendarPage(int yearOffset, int monthOffset) {
-        if (calendarRecycler != null) {
-            float screenWidth = calendarRecycler.getWidth();
-            if (screenWidth == 0) screenWidth = 1080;
-            // 右滑拉出过去，左滑拉出未来
-            float targetX = (yearOffset > 0 || monthOffset > 0) ? -screenWidth : screenWidth;
-            finishSwipeAnimation(calendarRecycler, targetX, yearOffset, monthOffset);
+        if (calendarPager != null && adapter != null && currentMonth != null) {
+            YearMonth target = currentMonth.plusYears(yearOffset).plusMonths(monthOffset);
+            int targetPos = adapter.getPositionForMonth(target);
+            boolean smooth = (yearOffset == 0 && Math.abs(monthOffset) == 1);
+            calendarPager.setCurrentItem(targetPos, smooth);
         }
     }
 
@@ -372,25 +371,33 @@ public class RecordFragment extends Fragment {
         });
         // 👆 新增结束 👆
 
-        calendarRecycler = view.findViewById(R.id.calendar_recycler);
-        GridLayoutManager layoutManager = new GridLayoutManager(getContext(), 7) {
-            @Override
-            public boolean canScrollVertically() { return false; }
-        };
-        calendarRecycler.setLayoutManager(layoutManager);
-        calendarRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        calendarPager = view.findViewById(R.id.calendar_pager);
+        calendarPager.setOffscreenPageLimit(1);
+        if (calendarPager.getChildAt(0) instanceof RecyclerView) {
+            RecyclerView innerRv = (RecyclerView) calendarPager.getChildAt(0);
+            innerRv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            innerRv.setItemAnimator(null);
+        }
 
-        // 🌟 新增 1：关闭日历刷新时的自带闪烁动画
-        calendarRecycler.setItemAnimator(null);
-
-        adapter = new CalendarAdapter(date -> {
+        adapter = new CalendarMonthPagerAdapter(requireContext(), currentMonth, (date, isCurrentMonth) -> {
+            if (!isCurrentMonth) {
+                // 小米日历风格：点击非本月的浅灰日期，平滑切到对应月份并选中该日
+                selectedDate = date;
+                YearMonth targetMonth = YearMonth.from(date);
+                int targetPos = adapter.getPositionForMonth(targetMonth);
+                adapter.setSelectedDate(date, targetMonth);
+                if (calendarPager != null) {
+                    calendarPager.setCurrentItem(targetPos, true);
+                }
+                return;
+            }
             // 如果点击的是已经选中的日期（即第二次点击），则弹出账单详情弹窗
             if (date.equals(selectedDate)) {
                 showDateDetailDialog(date);
             } else {
                 // 如果点击的是新日期（即第一次点击），只做选中高亮和刷新面板
                 selectedDate = date;
-                adapter.setSelectedDate(date);
+                adapter.setSelectedDate(date, currentMonth);
 
                 // 立即刷新预算卡片 (保留高性能的 getRangeTransactions)
                 List<Transaction> currentList = viewModel.getRangeTransactions().getValue();
@@ -399,10 +406,69 @@ public class RecordFragment extends Fragment {
                 }
             }
         });
-        calendarRecycler.setAdapter(adapter);
+        adapter.setRenewalItems(assistantConfig.getRenewalList());
+        calendarPager.setAdapter(adapter);
+        calendarPager.setCurrentItem(CalendarMonthPagerAdapter.CENTER_POSITION, false);
 
-        // 🌟 新增 2：挂载丝滑物理跟手引擎
-        setupFollowHandSwipe(calendarRecycler);
+        calendarPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            private boolean pendingMonthSync = false;
+
+            @Override
+            public void onPageSelected(int position) {
+                YearMonth newMonth = adapter.getMonthForPosition(position);
+                if (!newMonth.equals(currentMonth)) {
+                    currentMonth = newMonth;
+                    tvMonthTitle.setText(currentMonth.format(DateTimeFormatter.ofPattern("yyyy")));
+                    if (tvMonthLabel != null) {
+                        tvMonthLabel.setText(currentMonth.getMonthValue() + "月");
+                    }
+                    // 滑动过程中先只更新年月标题，避免在 120Hz 动画中途触发数据库查询与底部重排
+                    if (calendarPager.getScrollState() == ViewPager2.SCROLL_STATE_IDLE) {
+                        fetchDataForCurrentMonth();
+                        adapter.prefetchAround(currentMonth);
+                    } else {
+                        pendingMonthSync = true;
+                    }
+                }
+            }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (calendarPager == null) return;
+                RecyclerView innerRv = (calendarPager.getChildAt(0) instanceof RecyclerView)
+                        ? (RecyclerView) calendarPager.getChildAt(0) : null;
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING || state == ViewPager2.SCROLL_STATE_SETTLING) {
+                    // 拖拽/惯性滑动期间开启 GPU 硬件纹理缓存，避免每帧重绘 84 个毛玻璃格子
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_HARDWARE) {
+                                page.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                            }
+                        }
+                    }
+                } else if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_NONE) {
+                                page.setLayerType(View.LAYER_TYPE_NONE, null);
+                            }
+                        }
+                    }
+                    if (pendingMonthSync) {
+                        pendingMonthSync = false;
+                        fetchDataForCurrentMonth();
+                        adapter.prefetchAround(currentMonth);
+                    }
+                    calendarPager.post(() -> {
+                        if (calendarPager != null) {
+                            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(calendarPager);
+                        }
+                    });
+                }
+            }
+        });
 
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         int defaultMode = prefs.getInt("default_record_mode", 0);
@@ -466,9 +532,13 @@ public class RecordFragment extends Fragment {
             changeCalendarPage(1, 0);  // 往右滑出，加 1 年
         });
 
-        // 【优化】不再全量观察，只观察当前月份按需请求的数据
+        // 【优化】不再全量观察，只观察当前月份按需请求的数据，并同步更新预取缓存
         viewModel.getRangeTransactions().observe(getViewLifecycleOwner(), list -> {
-            updateCalendar(0); // 数据刷新不播放滑动动画
+            List<Transaction> safeList = list != null ? list : new ArrayList<>();
+            if (adapter != null) {
+                adapter.onCurrentMonthDataUpdated(currentMonth, safeList);
+            }
+            calculateMonthTotals(safeList);
             if (currentDetailDialog != null && currentDetailDialog.isShowing() && selectedDate != null) {
                 updateDetailDialogData(selectedDate);
             }
@@ -544,10 +614,6 @@ public class RecordFragment extends Fragment {
         } else {
             cardBudgetStatus.setVisibility(View.GONE);
         }
-
-        // 核心：把过滤后的状态传给日历适配器。
-        // 如果 finalBudgetEnabled 为 false（比如查看去年的账单），日历背景色就不会变
-        adapter.setBudgetConfig(finalBudgetEnabled, monthlyBudget);
 
         // 更新账单卡片（如果开启了账单卡片替换功能）
         updateBillSlider(transactions);
@@ -1020,7 +1086,7 @@ public class RecordFragment extends Fragment {
                         currentMonth = YearMonth.of(year, month);
                         selectedDate = LocalDate.of(year, month, day);
                         updateCalendar(0);
-                        adapter.setSelectedDate(selectedDate);
+                        adapter.setSelectedDate(selectedDate, currentMonth);
                     }
             );
             return;
@@ -1094,7 +1160,7 @@ public class RecordFragment extends Fragment {
             selectedDate = LocalDate.of(year, month, day);
             updateCalendar(0);
 
-            adapter.setSelectedDate(selectedDate);
+            adapter.setSelectedDate(selectedDate, currentMonth);
             dialog.dismiss();
         });
 
@@ -1152,58 +1218,38 @@ public class RecordFragment extends Fragment {
         }
     }
 
-    // 更新日历，带有方向参数：-1 左滑入，1 右滑入，0 不执行动画
+    // 更新日历（与无限 ViewPager2 同步）
     private void updateCalendar(int direction) {
         tvMonthTitle.setText(currentMonth.format(DateTimeFormatter.ofPattern("yyyy")));
         if (tvMonthLabel != null) {
             tvMonthLabel.setText(currentMonth.getMonthValue() + "月");
         }
 
-        // 🌟 核心优化：每次日历刷新前，触发按需加载本月数据
+        if (calendarPager != null && adapter != null) {
+            int targetPos = adapter.getPositionForMonth(currentMonth);
+            if (calendarPager.getCurrentItem() != targetPos) {
+                calendarPager.setCurrentItem(targetPos, direction != 0);
+            }
+            adapter.setRenewalItems(assistantConfig.getRenewalList());
+            if (selectedDate != null && YearMonth.from(selectedDate).equals(currentMonth)) {
+                adapter.setSelectedDate(selectedDate, currentMonth);
+            }
+            adapter.prefetchAround(currentMonth);
+        }
+
+        // 触发按需加载本月数据（驱动底部月度统计卡片与预算卡片）
         fetchDataForCurrentMonth();
 
-        List<LocalDate> days = new ArrayList<>();
-        LocalDate firstDay = currentMonth.atDay(1);
-        int dayOfWeek = firstDay.getDayOfWeek().getValue();
-        int offset = dayOfWeek - 1;
-
-        LocalDate startOfGrid = firstDay.minusDays(offset);
-        for (int i = 0; i < offset; i++) {
-            days.add(startOfGrid.plusDays(i));
-        }
-
-        int length = currentMonth.lengthOfMonth();
-        for (int i = 1; i <= length; i++) {
-            days.add(currentMonth.atDay(i));
-        }
-
-        // 🌟 读取刚刚请求到的本月数据 (取代全量获取)
         List<Transaction> allList = viewModel.getRangeTransactions().getValue();
         List<Transaction> currentList = allList != null ? allList : new ArrayList<>();
-
-        // 强制清空缓存池，防止上一页末尾带有选中状态的 View 被 LIFO 倒序复用到本页开头
-        if (calendarRecycler != null) {
-            calendarRecycler.getRecycledViewPool().clear();
-        }
-
-        adapter.setRenewalItems(assistantConfig.getRenewalList());
-        adapter.setCurrentMonth(currentMonth);
-        adapter.updateData(days, currentList);
-
-        if (selectedDate != null && YearMonth.from(selectedDate).equals(currentMonth)) {
-            adapter.setSelectedDate(selectedDate);
-        }
-
         calculateMonthTotals(currentList);
+    }
 
-        if (getContext() != null && calendarRecycler != null) {
-            if (direction == 1) {
-                Animation anim = AnimationUtils.loadAnimation(getContext(), R.anim.slide_in_right);
-                calendarRecycler.startAnimation(anim);
-            } else if (direction == -1) {
-                Animation anim = AnimationUtils.loadAnimation(getContext(), R.anim.slide_in_left);
-                calendarRecycler.startAnimation(anim);
-            }
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (adapter != null) {
+            adapter.shutdown();
         }
     }
 
@@ -1962,11 +2008,20 @@ public class RecordFragment extends Fragment {
                 com.example.budgetapp.util.CategoryHintHelper.refresh(
                         tvCategoryHint, selectedCategory[0], selectedSubCategory[0], etCustomCategory));
 
+        final boolean unifiedRemarkMode = com.example.budgetapp.util.ThemeConfig.isUnifiedRemarkMode(requireContext());
+        if (unifiedRemarkMode) {
+            etNote.setVisibility(View.GONE);
+        }
         if (existingTransaction != null) {
             btnSave.setText("保存修改");
             etAmount.setText(String.valueOf(existingTransaction.amount));
-            if (existingTransaction.remark != null) etRemark.setText(existingTransaction.remark);
-            if (existingTransaction.note != null) etNote.setText(existingTransaction.note);
+            if (unifiedRemarkMode) {
+                etRemark.setText(com.example.budgetapp.util.ThemeConfig.extractEditableRemark(
+                        existingTransaction.note, existingTransaction.remark));
+            } else {
+                if (existingTransaction.remark != null) etRemark.setText(existingTransaction.remark);
+                if (existingTransaction.note != null) etNote.setText(existingTransaction.note);
+            }
 
             // 【完全修复：合并类型判断，防止后续代码覆盖“负债/借出”的选中状态和输入框内容】
             if (existingTransaction.type == 1) {
@@ -2122,7 +2177,9 @@ public class RecordFragment extends Fragment {
                 }
 
                 String userRemark = etRemark.getText().toString().trim();
-                String noteContent = etNote.getText().toString().trim();
+                String noteContent = unifiedRemarkMode
+                        ? new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(calendar.getTime())
+                        : etNote.getText().toString().trim();
                 long ts = calendar.getTimeInMillis();
 
                 int selectedAssetId = 0;

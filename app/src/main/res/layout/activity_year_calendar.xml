@@ -26,11 +26,10 @@
             android:layout_centerVertical="true"/>
     </RelativeLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rv_year_list"
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/vp_year_pager"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingHorizontal="4dp"
-        android:clipToPadding="false"/>
+        android:overScrollMode="never"/>
 
 </LinearLayout>

@@ -278,13 +278,15 @@
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/calendar_recycler"
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/calendar_pager"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_below="@id/layout_week_header"
-        android:layout_above="@id/card_stats"
-        android:padding="8dp"/>
+        android:layout_above="@id/btn_quick_record"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="28dp"
+        android:overScrollMode="never"/>
 
     <androidx.cardview.widget.CardView
         android:id="@+id/card_budget_status"
@@ -360,7 +362,7 @@
         android:layout_marginEnd="16dp"
         app:cardCornerRadius="16dp"
         app:cardElevation="0dp"
-        app:cardBackgroundColor="@android:color/transparent"
+        app:cardBackgroundColor="@color/white"
         android:visibility="gone">
 
         <include

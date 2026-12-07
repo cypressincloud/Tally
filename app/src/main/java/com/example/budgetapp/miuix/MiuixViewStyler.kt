@@ -330,6 +330,8 @@ object MiuixViewStyler {
     }
 
     private const val MIUIX_CARD_RADIUS_DP = 16f
+    @JvmField
+    val TAG_DETAILS_HEADER_KEY: Int = R.id.tag_details_header_view
 
     @JvmStatic
     fun applyToActivity(activity: Activity) {
@@ -565,7 +567,12 @@ object MiuixViewStyler {
             listOf(
                 R.id.tv_list_title,
                 R.id.tv_goals_title,
+                R.id.tv_trend_title,
+                R.id.tv_expense_title,
                 R.id.tv_income_title,
+                R.id.tv_summary_title,
+                R.id.tv_income_summary_title,
+                R.id.tv_overtime_title,
                 R.id.tv_current_date_range,
                 R.id.tv_statistics_summary
             ).forEach { id ->
@@ -606,12 +613,8 @@ object MiuixViewStyler {
             }
         }
 
-        root.findViewById<RecyclerView>(R.id.calendar_recycler)?.let { cal ->
-            val calBottom = dpToPx(context, 72f).toInt()
-            if (cal.paddingBottom < calBottom) {
-                cal.setPadding(cal.paddingLeft, cal.paddingTop, cal.paddingRight, calBottom)
-                cal.clipToPadding = false
-            }
+        root.findViewById<View>(R.id.calendar_pager)?.let { cal ->
+            cal.setBackgroundColor(Color.TRANSPARENT)
         }
 
         // 2. AssetsFragment: move transfer & add FABs to top bar right with Miuix icons
@@ -651,17 +654,35 @@ object MiuixViewStyler {
             attachMiuixTopBarActions(context, root.findViewById(R.id.tv_top_title), palette, actions, statusBarTopPx)
         }
         root.findViewById<ViewPager2>(R.id.vp_budget)?.let { vp ->
+            root.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tab_layout_budget)?.let { tabLayout ->
+                if (tabLayout.visibility == View.VISIBLE) {
+                    attachMiuixBudgetTabRow(context, tabLayout, vp)
+                }
+            }
         }
 
         // 4. DetailsFragment & StatsFragment: lift FAB, replace 年/月/周 RadioGroup with Miuix TabRow, and scroll cleanly behind floating glass pill
         val scrollClearance = floatingPillClearance + dp16
         root.findViewById<View>(R.id.root_layout_details)?.setBackgroundColor(headerBg)
-        root.findViewById<View>(R.id.recycler_details)?.setBackgroundColor(headerBg)
-        val detailsFilterBtn = root.findViewById<View>(R.id.btn_filter)
+        val detailsHeader = root.getTag(TAG_DETAILS_HEADER_KEY) as? View
+        val detailsSearchRoot: View = detailsHeader ?: root
+        if (detailsHeader != null && detailsHeader.tag != "miuix_details_header_styled") {
+            detailsHeader.tag = "miuix_details_header_styled"
+            styleViewTree(detailsHeader, palette, dp16.toFloat())
+            if (palette.isCustomBgActive) {
+                val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
+                detailsHeader.findViewById<TextView>(R.id.tv_current_date_range)?.let {
+                    applyBareWallpaperText(it, useLightBare, false)
+                }
+                detailsHeader.findViewById<ImageView>(R.id.btn_prev)?.let { applyBareWallpaperIcon(it, useLightBare) }
+                detailsHeader.findViewById<ImageView>(R.id.btn_next)?.let { applyBareWallpaperIcon(it, useLightBare) }
+            }
+        }
+        val detailsFilterBtn = detailsSearchRoot.findViewById<View>(R.id.btn_filter)
         if (detailsFilterBtn != null) {
             detailsFilterBtn.visibility = View.GONE
         }
-        root.findViewById<RadioGroup>(R.id.rg_time_mode)?.let { rg ->
+        detailsSearchRoot.findViewById<RadioGroup>(R.id.rg_time_mode)?.let { rg ->
             attachMiuixTimeTabRow(context, rg)
         }
         root.findViewById<RadioGroup>(R.id.rg_time_scope)?.let { rg ->
@@ -672,8 +693,21 @@ object MiuixViewStyler {
             detailsFab.visibility = View.GONE
         }
         root.findViewById<ViewGroup>(R.id.scroll_view_details)?.let { sv ->
-            sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
-            sv.clipToPadding = false
+            sv.setBackgroundColor(headerBg)
+            if (sv is androidx.coordinatorlayout.widget.CoordinatorLayout) {
+                sv.clipChildren = false
+                sv.clipToPadding = false
+                sv.findViewById<View>(R.id.appbar_details)?.setBackgroundColor(Color.TRANSPARENT)
+                sv.findViewById<View>(R.id.vp_details_pages)?.let { vp ->
+                    val listener = vp.getTag(R.id.tag_details_header_view)
+                    if (listener is com.example.budgetapp.ui.DetailsPeriodPagerAdapter) {
+                        listener.setBottomClearancePx(scrollClearance)
+                    }
+                }
+            } else {
+                sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
+                sv.clipToPadding = false
+            }
             applyTopBarStyle(
                 context = context,
                 titleView = root.findViewById(R.id.tv_top_title),
@@ -684,10 +718,34 @@ object MiuixViewStyler {
                 secondaryActionView = detailsFilterBtn
             )
         }
+        val statsSectionsBtn = root.findViewById<View>(R.id.btn_stats_sections)
+        if (statsSectionsBtn != null) {
+            statsSectionsBtn.visibility = View.GONE
+        }
         root.findViewById<ViewGroup>(R.id.scroll_view_stats)?.let { sv ->
-            sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
-            sv.clipToPadding = false
-            applyTopBarStyle(context, root.findViewById(R.id.tv_top_title), sv, palette, statusBarTopPx = statusBarTopPx)
+            sv.setBackgroundColor(headerBg)
+            if (sv is androidx.coordinatorlayout.widget.CoordinatorLayout) {
+                sv.clipChildren = false
+                sv.clipToPadding = false
+                sv.findViewById<View>(R.id.appbar_stats)?.setBackgroundColor(Color.TRANSPARENT)
+                sv.findViewById<View>(R.id.vp_stats_pages)?.let { vp ->
+                    val pagerAdapter = vp.getTag(R.id.tag_details_header_view)
+                    if (pagerAdapter is com.example.budgetapp.ui.StatsFragment.StatsPeriodPagerAdapter) {
+                        pagerAdapter.setBottomClearancePx(scrollClearance)
+                    }
+                }
+            } else {
+                sv.setPadding(sv.paddingLeft, sv.paddingTop, sv.paddingRight, scrollClearance)
+                sv.clipToPadding = false
+            }
+            applyTopBarStyle(
+                context = context,
+                titleView = root.findViewById(R.id.tv_top_title),
+                scrollView = sv,
+                palette = palette,
+                statusBarTopPx = statusBarTopPx,
+                secondaryActionView = statsSectionsBtn
+            )
         }
     }
 
@@ -702,7 +760,8 @@ object MiuixViewStyler {
         return false
     }
 
-    private fun applyBareWallpaperText(tv: TextView, useLight: Boolean, isSecondary: Boolean) {
+    @JvmStatic
+    fun applyBareWallpaperText(tv: TextView, useLight: Boolean, isSecondary: Boolean) {
         if (useLight) {
             tv.setTextColor(if (isSecondary) Color.parseColor("#E0FFFFFF") else Color.parseColor("#F8FFFFFF"))
             val radius = dpToPx(tv.context, 3f)
@@ -1001,7 +1060,21 @@ object MiuixViewStyler {
         if (existingHolder != null) {
             titleView.background = null
             val targetPadTop = existingHolder.baseScrollPadTop + statusBarTopPx + titleHeightPx
-            if (scrollView.paddingTop != targetPadTop) {
+            val coordinatorControlsHeader = scrollView.findViewById<View>(R.id.details_controls_header)
+                ?: scrollView.findViewById<View>(R.id.stats_controls_header)
+            if (scrollView is androidx.coordinatorlayout.widget.CoordinatorLayout && coordinatorControlsHeader != null) {
+                if (scrollView.paddingTop != 0) {
+                    scrollView.setPadding(scrollView.paddingLeft, 0, scrollView.paddingRight, scrollView.paddingBottom)
+                }
+                if (coordinatorControlsHeader.paddingTop != targetPadTop) {
+                    coordinatorControlsHeader.setPadding(
+                        coordinatorControlsHeader.paddingLeft,
+                        targetPadTop,
+                        coordinatorControlsHeader.paddingRight,
+                        coordinatorControlsHeader.paddingBottom
+                    )
+                }
+            } else if (scrollView.paddingTop != targetPadTop) {
                 scrollView.setPadding(scrollView.paddingLeft, targetPadTop, scrollView.paddingRight, scrollView.paddingBottom)
             }
             existingHolder.hazeHost.barHeightPx.intValue = statusBarTopPx + blurExtraPx
@@ -1024,7 +1097,10 @@ object MiuixViewStyler {
         val titleIndex = parent.indexOfChild(titleView)
         if (titleIndex < 0) return
 
-        val baseScrollPadTop = scrollView.paddingTop
+        val coordinatorControlsHeader = scrollView.findViewById<View>(R.id.details_controls_header)
+            ?: scrollView.findViewById<View>(R.id.stats_controls_header)
+        val isCoordinatorHeader = scrollView is androidx.coordinatorlayout.widget.CoordinatorLayout && coordinatorControlsHeader != null
+        val baseScrollPadTop = if (isCoordinatorHeader) coordinatorControlsHeader.paddingTop else scrollView.paddingTop
         parent.removeView(titleView)
         parent.removeView(scrollView)
 
@@ -1040,12 +1116,22 @@ object MiuixViewStyler {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        scrollView.setPadding(
-            scrollView.paddingLeft,
-            baseScrollPadTop + statusBarTopPx + titleHeightPx,
-            scrollView.paddingRight,
-            scrollView.paddingBottom
-        )
+        if (isCoordinatorHeader) {
+            scrollView.setPadding(scrollView.paddingLeft, 0, scrollView.paddingRight, scrollView.paddingBottom)
+            coordinatorControlsHeader.setPadding(
+                coordinatorControlsHeader.paddingLeft,
+                baseScrollPadTop + statusBarTopPx + titleHeightPx,
+                coordinatorControlsHeader.paddingRight,
+                coordinatorControlsHeader.paddingBottom
+            )
+        } else {
+            scrollView.setPadding(
+                scrollView.paddingLeft,
+                baseScrollPadTop + statusBarTopPx + titleHeightPx,
+                scrollView.paddingRight,
+                scrollView.paddingBottom
+            )
+        }
         scrollView.clipToPadding = false
 
         // Real Haze (same as Miuix settings pages): XML scroll content is the hazeSource,
@@ -1065,12 +1151,28 @@ object MiuixViewStyler {
         overlayHost.addView(hazeHost.composeView)
         run {
             val hazeFadePx = dpToPx(context, 28f).coerceAtLeast(1f)
-            val updateHazeProgress = android.view.ViewTreeObserver.OnScrollChangedListener {
-                hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
-            }
-            scrollView.viewTreeObserver.addOnScrollChangedListener(updateHazeProgress)
-            scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
-                hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
+            val appBar = scrollView.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.appbar_details)
+                ?: scrollView.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.appbar_stats)
+            val rv = scrollView as? RecyclerView
+            if (appBar != null) {
+                appBar.addOnOffsetChangedListener(com.google.android.material.appbar.AppBarLayout.OnOffsetChangedListener { _, verticalOffset ->
+                    hazeHost.progress.floatValue = (-verticalOffset / hazeFadePx).coerceIn(0f, 1f)
+                })
+            } else if (rv != null) {
+                rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                        val offset = recyclerView.computeVerticalScrollOffset()
+                        hazeHost.progress.floatValue = (offset / hazeFadePx).coerceIn(0f, 1f)
+                    }
+                })
+            } else {
+                val updateHazeProgress = android.view.ViewTreeObserver.OnScrollChangedListener {
+                    hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
+                }
+                scrollView.viewTreeObserver.addOnScrollChangedListener(updateHazeProgress)
+                scrollView.setOnScrollChangeListener { _, _, _, _, _ ->
+                    hazeHost.progress.floatValue = (scrollView.scrollY / hazeFadePx).coerceIn(0f, 1f)
+                }
             }
         }
 
@@ -1101,8 +1203,11 @@ object MiuixViewStyler {
             val fadeRangePx = dpToPx(context, 28f).coerceAtLeast(1f)
             val strokePx = dpToPx(context, 0.6f).toInt().coerceAtLeast(1)
             val maxElevationPx = dpToPx(context, 4f)
-            val updatePills: () -> Unit = {
-                val progress = (scrollView.scrollY / fadeRangePx).coerceIn(0f, 1f)
+            val appBarForPills = scrollView.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.appbar_details)
+                ?: scrollView.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.appbar_stats)
+            val rvForPills = scrollView as? RecyclerView
+            val updatePillsWithOffset: (Int) -> Unit = { offset ->
+                val progress = (offset / fadeRangePx).coerceIn(0f, 1f)
                 val bgAlpha = ((if (palette.isDark) 0.94f else 0.96f) * 255f * progress).toInt().coerceIn(0, 255)
                 val borderAlpha = ((if (palette.isDark) 0.35f else 0.28f) * 255f * progress).toInt().coerceIn(0, 255)
                 for (i in 0 until actionsRow.childCount) {
@@ -1113,8 +1218,24 @@ object MiuixViewStyler {
                     child.elevation = maxElevationPx * progress
                 }
             }
+            val updatePills: () -> Unit = {
+                val offset = rvForPills?.computeVerticalScrollOffset() ?: scrollView.scrollY
+                updatePillsWithOffset(offset)
+            }
             updatePills()
-            scrollView.viewTreeObserver.addOnScrollChangedListener(updatePills)
+            if (appBarForPills != null) {
+                appBarForPills.addOnOffsetChangedListener(com.google.android.material.appbar.AppBarLayout.OnOffsetChangedListener { _, verticalOffset ->
+                    updatePillsWithOffset(-verticalOffset)
+                })
+            } else if (rvForPills != null) {
+                rvForPills.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                        updatePills()
+                    }
+                })
+            } else {
+                scrollView.viewTreeObserver.addOnScrollChangedListener(updatePills)
+            }
         }
 
         titleView.tag = TopBarBlurHolder(hazeHost, titleView, createdActionBtn, baseScrollPadTop)
@@ -1327,10 +1448,11 @@ object MiuixViewStyler {
             return btn
         }
         if (filterView != null) {
+            val isStatsSections = filterView.id == R.id.btn_stats_sections
             row.addView(
                 buildPillBtn(
-                    icon = MiuixIcons.Regular.Filter,
-                    desc = "筛选",
+                    icon = if (isStatsSections) MiuixStatsSectionDialogHelper.StatsSectionsIcon else MiuixIcons.Regular.Filter,
+                    desc = if (isStatsSections) "统计板块管理" else "筛选",
                     marginEnd = if (quickRecordFab != null) gapPx else 0,
                     onClick = { filterView.performClick() }
                 )
@@ -1404,10 +1526,78 @@ object MiuixViewStyler {
         return container
     }
 
+    private fun attachMiuixBudgetTabRow(
+        context: Context,
+        tabLayout: com.google.android.material.tabs.TabLayout,
+        viewPager: ViewPager2
+    ) {
+        val parent = tabLayout.parent as? ViewGroup ?: return
+        if (tabLayout.tag == "miuix_budget_tab_replaced" || parent.findViewWithTag<View>("miuix_budget_tab_row") != null) return
+        tabLayout.tag = "miuix_budget_tab_replaced"
+
+        val idx = parent.indexOfChild(tabLayout)
+        if (idx < 0) return
+
+        val dp20 = dpToPx(context, 20f).toInt()
+        val dp8 = dpToPx(context, 8f).toInt()
+        val palette = resolvePalette(context)
+        val selectedState = androidx.compose.runtime.mutableIntStateOf(viewPager.currentItem.coerceIn(0, 1))
+
+        viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                selectedState.intValue = position.coerceIn(0, 1)
+            }
+        })
+
+        val composeView = ComposeView(context).apply {
+            tag = "miuix_budget_tab_row"
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp20
+                marginEnd = dp20
+                bottomMargin = dp8
+            }
+            if (palette.isCustomBgActive) {
+                background = MiuixWallpaperGlass.createUniformGlassDrawable(
+                    hostView = this,
+                    palette = palette,
+                    radiusDp = 16f,
+                    drawBorder = true,
+                    customTintAlpha = if (palette.isDark) 130 else 150
+                )
+            }
+            setContent {
+                val view = androidx.compose.ui.platform.LocalView.current
+                BudgetMiuixTheme {
+                    MiuixSlidingTabRow(
+                        tabs = listOf("详细预算", "存储目标"),
+                        selectedTabIndex = selectedState.intValue,
+                        onTabSelected = { newIndex ->
+                            com.example.budgetapp.util.HapticUtils.tap(
+                                view,
+                                com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER
+                            )
+                            selectedState.intValue = newIndex
+                            if (viewPager.currentItem != newIndex) {
+                                viewPager.setCurrentItem(newIndex, true)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        tabLayout.visibility = View.GONE
+        parent.addView(composeView, idx)
+    }
+
     private fun attachMiuixTimeTabRow(context: Context, radioGroup: RadioGroup) {
         val parent = radioGroup.parent as? ViewGroup ?: return
-        // Avoid adding twice when insets re-dispatch
-        if (radioGroup.tag == "miuix_tab_replaced") return
+        // Avoid adding twice when insets re-dispatch or styleViewTree re-runs
+        if (radioGroup.tag == "miuix_tab_replaced" || parent.findViewWithTag<View>("miuix_time_tab_row") != null) return
         radioGroup.tag = "miuix_tab_replaced"
 
         val rgIndex = parent.indexOfChild(radioGroup)
@@ -1423,6 +1613,7 @@ object MiuixViewStyler {
         val dp16 = dpToPx(context, 16f).toInt()
         val palette = resolvePalette(context)
         val composeView = ComposeView(context).apply {
+            tag = "miuix_time_tab_row"
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

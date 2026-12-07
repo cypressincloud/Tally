@@ -199,6 +199,105 @@ object ThemeConfig {
             .apply()
     }
 
+    const val KEY_UNIFIED_REMARK_MODE = "unified_remark_mode"
+    const val KEY_SINGLE_LINE_REMARK = "single_line_remark"
+
+    /**
+     * 统一备注与资产原色模式：
+     * - Miuix 主题下强制开启；
+     * - 传统主题下由用户开关控制（默认关闭）。
+     */
+    @JvmStatic
+    fun isUnifiedRemarkMode(context: Context): Boolean {
+        if (isMiuixMode(context)) return true
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_UNIFIED_REMARK_MODE, false)
+    }
+
+    @JvmStatic
+    fun isUnifiedRemarkPrefEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_UNIFIED_REMARK_MODE, false)
+    }
+
+    @JvmStatic
+    fun setUnifiedRemarkPrefEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_UNIFIED_REMARK_MODE, enabled)
+            .apply()
+    }
+
+    /** 账单备注单行显示开关（开启后长备注仅显示 1 行，超出用 ... 省略） */
+    @JvmStatic
+    fun isSingleLineRemarkEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SINGLE_LINE_REMARK, false)
+    }
+
+    @JvmStatic
+    fun setSingleLineRemarkEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SINGLE_LINE_REMARK, enabled)
+            .apply()
+    }
+
+    private val LEADING_NOTE_TIME_REGEX = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s*")
+
+    /**
+     * 从账单的 note / remark 中提取可编辑或展示的纯备注文字（剥离前导 MM-dd HH:mm 时间前缀）。
+     */
+    @JvmStatic
+    fun stripLeadingNoteTime(note: String?): String {
+        val raw = note?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+        return raw.replaceFirst(LEADING_NOTE_TIME_REGEX, "").trim()
+    }
+
+    @JvmStatic
+    fun extractEditableRemark(note: String?, remark: String?): String {
+        val r = remark?.trim().orEmpty()
+        if (r.isNotEmpty() && r != "PREVIEW_BILL") return r
+        return stripLeadingNoteTime(note)
+    }
+
+    /**
+     * 按用户在「资产」模块中为该资产设定的颜色返回展示色值。
+     */
+    @JvmStatic
+    fun resolveAssetDisplayColor(
+        context: Context,
+        asset: com.example.budgetapp.database.AssetAccount?
+    ): Int {
+        val defaultColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(
+            context,
+            com.example.budgetapp.R.color.text_secondary
+        )
+        if (asset == null) return defaultColor
+        return when (asset.colorType) {
+            1 -> com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(
+                context,
+                com.example.budgetapp.R.color.income_red
+            )
+            2 -> com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(
+                context,
+                com.example.budgetapp.R.color.expense_green
+            )
+            3 -> {
+                val raw = asset.customColorHex?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    try {
+                        android.graphics.Color.parseColor(if (raw.startsWith("#")) raw else "#$raw")
+                    } catch (_: Exception) {
+                        defaultColor
+                    }
+                } else defaultColor
+            }
+            else -> defaultColor
+        }
+    }
+
     @JvmStatic
     fun getMiuixCustomBgStateSignature(context: Context): String {
         val enabled = isMiuixCustomBgEnabled(context)
