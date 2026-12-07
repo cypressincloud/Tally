@@ -11,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
-        CategoryVector.class, CategoryAnchor.class}, version = 29, exportSchema = true)
+        CategoryVector.class, CategoryAnchor.class}, version = 30, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -292,6 +292,27 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    static final Migration MIGRATION_29_30 = new Migration(29, 30) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_isSettled_date` ON `transactions` (`isSettled`, `date`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_isSettled_type_date` ON `transactions` (`isSettled`, `type`, `date`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_assetId_date` ON `transactions` (`assetId`, `date`)");
+        }
+    };
+
+    private static final RoomDatabase.Callback SQLITE_PERF_CALLBACK = new RoomDatabase.Callback() {
+        @Override
+        public void onOpen(@NonNull SupportSQLiteDatabase db) {
+            super.onOpen(db);
+            try {
+                db.execSQL("PRAGMA synchronous = NORMAL");
+                db.execSQL("PRAGMA cache_size = -8000");
+                db.execSQL("PRAGMA temp_store = MEMORY");
+            } catch (Throwable ignored) {}
+        }
+    };
+
     public static AppDatabase getDatabase(final Context context) {
         if (INSTANCE == null) {
             synchronized (AppDatabase.class) {
@@ -302,7 +323,8 @@ public abstract class AppDatabase extends RoomDatabase {
                             : "budget_database";
                     INSTANCE = Room.databaseBuilder(appContext,
                                     AppDatabase.class, dbName)
-                            // 【修改 3】把 MIGRATION_9_10 加到构建器中
+                            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                            .addCallback(SQLITE_PERF_CALLBACK)
                             .addMigrations(
                                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                                     MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
@@ -312,7 +334,8 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
-                                    MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29
+                                    MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
+                                    MIGRATION_29_30
                             )
                             .fallbackToDestructiveMigration()
                             .build();

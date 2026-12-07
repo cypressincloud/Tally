@@ -6,6 +6,21 @@ import android.content.SharedPreferences;
 public class AiConfig {
     public static final String PREFS_NAME = "app_prefs";
     public static final String KEY_ENABLED = "ai_accounting_enabled";
+    public static final String KEY_SHOW_PRESET_QUESTIONS = "ai_show_preset_questions";
+
+    public static boolean isShowPresetQuestionsEnabled(Context context) {
+        if (context == null) return true;
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SHOW_PRESET_QUESTIONS, true);
+    }
+
+    public static void setShowPresetQuestionsEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_SHOW_PRESET_QUESTIONS, enabled)
+                .apply();
+    }
     
     // 共享连接信息（向后兼容）
     public static final String KEY_BASE_URL = "ai_base_url";

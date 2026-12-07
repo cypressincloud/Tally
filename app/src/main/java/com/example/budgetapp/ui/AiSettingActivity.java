@@ -147,6 +147,7 @@ public class AiSettingActivity extends AppCompatActivity {
 
         // 初始化保存对话历史开关
         initSaveChatHistorySwitch();
+        initShowPresetQuestionsSwitch();
 
         // 添加模型切换按钮点击事件
         findViewById(R.id.btn_switch_text_model).setOnClickListener(v -> showModelSwitchDialog("text"));
@@ -376,6 +377,18 @@ public class AiSettingActivity extends AppCompatActivity {
             com.example.budgetapp.ai.AiChatHistoryManager.setSaveHistoryEnabled(this, isChecked);
             Toast.makeText(this,
                     isChecked ? "已开启保存对话历史记录" : "已关闭保存对话历史记录",
+                    Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void initShowPresetQuestionsSwitch() {
+        SwitchCompat switchShowPresets = findViewById(R.id.switchAiShowPresetQuestions);
+        if (switchShowPresets == null) return;
+        switchShowPresets.setChecked(AiConfig.isShowPresetQuestionsEnabled(this));
+        switchShowPresets.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            AiConfig.setShowPresetQuestionsEnabled(this, isChecked);
+            Toast.makeText(this,
+                    isChecked ? "已开启 AI 预设问题" : "已关闭 AI 预设问题",
                     Toast.LENGTH_SHORT).show();
         });
     }

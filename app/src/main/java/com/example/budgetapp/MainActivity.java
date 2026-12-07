@@ -927,6 +927,10 @@ public class MainActivity extends AppCompatActivity {
                     h.setTranslationX(0f);
                     h.setAlpha(1f);
                 }
+                restoreClippingForHeaders(incomingHeaders, incomingView);
+                if (container instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) container).setClipChildren(true);
+                }
                 if (liveGlassActive) {
                     com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
                 }
@@ -935,6 +939,7 @@ public class MainActivity extends AppCompatActivity {
                         h.setTranslationX(0f);
                         h.setAlpha(1f);
                     }
+                    restoreClippingForHeaders(outgoingHeaders, outgoingView);
                     if (outgoingId != currentTabId && !isFinishing() && !isDestroyed()) {
                         outgoingView.setVisibility(View.GONE);
                         outgoingView.setTranslationX(0f);
@@ -1012,11 +1017,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void restoreClippingForHeaders(java.util.List<View> headers, View fragmentRoot) {
+        for (View h : headers) {
+            android.view.ViewParent p = h.getParent();
+            while (p instanceof android.view.ViewGroup) {
+                android.view.ViewGroup vg = (android.view.ViewGroup) p;
+                vg.setClipChildren(true);
+                if (vg == fragmentRoot) break;
+                p = vg.getParent();
+            }
+        }
+    }
+
     private void resetTabHeaderViews(View root, int tabId) {
-        for (View h : collectTabHeaderViews(root, tabId)) {
+        java.util.List<View> headers = collectTabHeaderViews(root, tabId);
+        for (View h : headers) {
             h.setTranslationX(0f);
             h.setAlpha(1f);
         }
+        restoreClippingForHeaders(headers, root);
     }
 
     private void updateMiuixStatusBarBlur(LinearLayout rootLayout, int statusBarTop) {

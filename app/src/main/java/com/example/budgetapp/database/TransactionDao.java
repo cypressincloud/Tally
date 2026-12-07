@@ -65,6 +65,14 @@ public interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE date >= :start AND date <= :end ORDER BY date DESC")
     LiveData<List<Transaction>> getTransactionsByRangeLive(long start, long end);
 
+    // 1b. 高性能范围查询：仅查询指定时间段内已生效的账单（命中 (isSettled, date) 复合索引，供统计/预算使用）
+    @Query("SELECT * FROM transactions WHERE isSettled = 1 AND date >= :start AND date <= :end ORDER BY date DESC")
+    LiveData<List<Transaction>> getSettledTransactionsByRangeLive(long start, long end);
+
+    // 1c. 轻量级统计聚合：仅返回总笔数与最早记录时间（避免关于页等场景全表加载）
+    @Query("SELECT COUNT(*) AS count, MIN(date) AS earliestDate FROM transactions")
+    LiveData<TransactionStatsSummary> getTransactionStatsSummaryLive();
+
     // 2. 高级过滤：用于明细页 (DetailsFragment) 的高级筛选，null 表示该条件不限制
     // 使用普通的 LiveData<List<Transaction>> 返回类型，并加上金额筛选条件和资产筛选
     @Query("SELECT t.* FROM transactions t " +
@@ -78,6 +86,18 @@ public interface TransactionDao {
             "AND (:assetName IS NULL OR a.name LIKE '%' || :assetName || '%' OR t.remark LIKE '%' || :assetName || '%') " +
             "ORDER BY t.date DESC")
     LiveData<List<Transaction>> getFilteredTransactions(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName);
+
+    @Query("SELECT t.* FROM transactions t " +
+            "LEFT JOIN asset_accounts a ON t.assetId = a.id " +
+            "WHERE t.date BETWEEN :startDate AND :endDate " +
+            "AND t.isSettled = 1 " +
+            "AND (:type IS NULL OR t.type = :type) " +
+            "AND (:minAmount IS NULL OR t.amount >= :minAmount) " +
+            "AND (:maxAmount IS NULL OR t.amount <= :maxAmount) " +
+            "AND (:keyword IS NULL OR t.category LIKE '%' || :keyword || '%' OR t.subCategory LIKE '%' || :keyword || '%' OR t.note LIKE '%' || :keyword || '%') " +
+            "AND (:assetName IS NULL OR a.name LIKE '%' || :assetName || '%' OR t.remark LIKE '%' || :assetName || '%') " +
+            "ORDER BY t.date DESC")
+    List<Transaction> getFilteredTransactionsSync(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName);
 
     // 【新增】供桌面小组件使用：同步聚合查询指定时间的收入或支出总和
     @Query("SELECT SUM(amount) FROM transactions WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1")

@@ -83,6 +83,12 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                         "https://github.com/compose-miuix-ui/miuix"
                 ),
                 new LicenseItem(
+                        "Haze (chrisbanes/haze)",
+                        "Apache 2.0",
+                        "渐进式实时高斯模糊顶栏与毛玻璃效果引擎",
+                        "https://github.com/chrisbanes/haze"
+                ),
+                new LicenseItem(
                         "Jetpack Compose",
                         "Apache 2.0",
                         "Android 声明式 UI 框架与动画引擎",
@@ -97,7 +103,7 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "AndroidX & Jetpack",
                         "Apache 2.0",
-                        "Room 数据库、Lifecycle、Navigation、WorkManager、Biometric 等基础组件",
+                        "Room 数据库、ViewPager2、CoordinatorLayout、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile",
                         "https://developer.android.com/jetpack"
                 ),
                 new LicenseItem(
@@ -169,7 +175,7 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "Xposed Framework API",
                         "Apache 2.0",
-                        "澎湃 OS 4 小爱 AI 记账劫持模块编译期接口",
+                        "澎湃 OS 小爱自动记账接管与 AI 记账劫持模块编译期接口",
                         "https://github.com/rovo89/XposedBridge"
                 )
         );

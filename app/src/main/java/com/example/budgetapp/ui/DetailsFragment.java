@@ -77,9 +77,13 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 public class DetailsFragment extends Fragment {
 
     private FinanceViewModel viewModel;
-    private RecyclerView recyclerView;
+    private com.google.android.material.appbar.AppBarLayout appBarDetails;
+    private androidx.viewpager2.widget.ViewPager2 vpDetailsPages;
+    private DetailsPeriodPagerAdapter pagerAdapter;
+    private TextView tvTopTitle;
     private TextView tvStatisticsSummary;
-    private DetailsAdapter adapter;
+    private View detailsHeaderView;
+    private boolean isTopBarCollapsed = false;
     private List<Transaction> allTransactions = new ArrayList<>();
     private List<AssetAccount> assetList = new ArrayList<>();
     private TextView tvDateRange;
@@ -119,7 +123,7 @@ public class DetailsFragment extends Fragment {
     private AssistantConfig assistantConfig;
 
     // 参考统计模块的手势处理实现（优化方向锁定，防止冲突）
-    private void setupFollowHandSwipe(androidx.core.widget.NestedScrollView scrollView) {
+    private void setupFollowHandSwipe(ViewGroup scrollView) {
         touchSlop = android.view.ViewConfiguration.get(requireContext()).getScaledTouchSlop();
         gestureDetector = new GestureDetector(requireContext(), new SwipeGestureListener());
 
@@ -164,69 +168,7 @@ public class DetailsFragment extends Fragment {
             return isDirectionLocked && isHorizontalSwipe; // 横向滑动时拦截事件
         });
 
-        // 给 RecyclerView 添加触摸拦截器（使用 addOnItemTouchListener）
-        if (recyclerView != null) {
-            recyclerView.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
-                private float startX = 0f;
-                private float startY = 0f;
-                private boolean horizontalSwipeDetected = false;
-
-                @Override
-                public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                    // 总是将触摸事件传递给 GestureDetector
-                    boolean consumed = gestureDetector.onTouchEvent(e);
-                    
-                    switch (e.getAction()) {
-                        case MotionEvent.ACTION_DOWN:
-                            startX = e.getX();
-                            startY = e.getY();
-                            horizontalSwipeDetected = false;
-                            hasHorizontalSwipeOccurred = false; // 重置标志
-                            break;
-                        case MotionEvent.ACTION_MOVE:
-                            if (!horizontalSwipeDetected) {
-                                float dx = Math.abs(e.getX() - startX);
-                                float dy = Math.abs(e.getY() - startY);
-                                // 更早检测横向滑动
-                                if (dx > touchSlop * 0.5f || dy > touchSlop * 0.5f) {
-                                    if (dx > dy * 1.2f) {
-                                        horizontalSwipeDetected = true;
-                                        hasHorizontalSwipeOccurred = true; // 标记发生了横向滑动
-                                        // 阻止 RecyclerView 拦截触摸事件
-                                        rv.requestDisallowInterceptTouchEvent(true);
-                                        // 拦截事件，防止账单项的点击
-                                        return true;
-                                    }
-                                }
-                            } else {
-                                // 已经检测到横向滑动，继续拦截后续的 MOVE 事件
-                                return true;
-                            }
-                            break;
-                        case MotionEvent.ACTION_UP:
-                        case MotionEvent.ACTION_CANCEL:
-                            boolean wasHorizontal = horizontalSwipeDetected;
-                            horizontalSwipeDetected = false;
-                            rv.requestDisallowInterceptTouchEvent(false);
-                            // 延迟重置标志，确保点击事件能检查到
-                            rv.postDelayed(() -> hasHorizontalSwipeOccurred = false, 100);
-                            // 如果是横向滑动结束，拦截 UP 事件
-                            if (wasHorizontal) {
-                                return true;
-                            }
-                            break;
-                    }
-                    
-                    return false;
-                }
-                
-                @Override
-                public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                    // 横向滑动时，继续传递给 GestureDetector
-                    gestureDetector.onTouchEvent(e);
-                }
-            });
-        }
+        // 列表横向滑动已交由 ViewPager2 原生处理
     }
 
     // 参考统计模块的滑动手势监听器（降低阈值提高灵敏度）
@@ -257,58 +199,8 @@ public class DetailsFragment extends Fragment {
         }
     }
 
-    // 参考统计模块的日期切换动画（只对账单列表做动画）
     private void finishSwipeAnimation(int offset) {
-        // 只对账单列表做动画，统计信息卡片和顶部控制栏都保持固定
-        View[] animateViews = {recyclerView};
-
-        androidx.core.widget.NestedScrollView scrollView = getView() != null ? 
-            getView().findViewById(R.id.scroll_view_details) : null;
-        if (scrollView == null) return;
-        
-        float screenWidth = scrollView.getWidth();
-        if (screenWidth == 0) screenWidth = 1080;
-
-        // 计算滑出目标位移
-        float targetX = (offset > 0) ? -screenWidth : screenWidth;
-
-        // 第一阶段：旧数据整体滑出并淡出
-        for (View v : animateViews) {
-            if (v != null && v.getVisibility() == View.VISIBLE) {
-                v.animate()
-                        .translationX(targetX)
-                        .alpha(0f)
-                        .setDuration(150)
-                        .start();
-            }
-        }
-
-        // 第二阶段：更新内容后滑入
-        scrollView.postDelayed(() -> {
-            // 更新日期
-            if (currentMode == 0) selectedDate = selectedDate.plusYears(offset);
-            else if (currentMode == 1) selectedDate = selectedDate.plusMonths(offset);
-            else selectedDate = selectedDate.plusWeeks(offset);
-            
-            updateDateRangeDisplay();
-            processAndDisplayData(0);
-
-            // 从相反方向滑入
-            for (View v : animateViews) {
-                if (v != null && v.getVisibility() == View.VISIBLE) {
-                    v.setTranslationX(-targetX * 0.5f);
-                    v.setAlpha(0f);
-                    v.animate()
-                            .translationX(0f)
-                            .alpha(1f)
-                            .setDuration(300)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                            .setUpdateListener(anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v))
-                            .withEndAction(() -> v.post(() -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(v)))
-                            .start();
-                }
-            }
-        }, 150);
+        changeDate(offset, offset);
     }
 
     private static class FilterCriteria {
@@ -332,6 +224,11 @@ public class DetailsFragment extends Fragment {
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_details, container, false);
+
+        tvTopTitle = view.findViewById(R.id.tv_top_title);
+        appBarDetails = view.findViewById(R.id.appbar_details);
+        vpDetailsPages = view.findViewById(R.id.vp_details_pages);
+        detailsHeaderView = view.findViewById(R.id.details_controls_header);
 
         tvDateRange = view.findViewById(R.id.tv_current_date_range);
 
@@ -364,48 +261,123 @@ public class DetailsFragment extends Fragment {
         btnNext.setOnClickListener(v -> changeDate(1, 1));
         btnFilter.setOnClickListener(v -> showFilterDialog());
 
-        recyclerView = view.findViewById(R.id.recycler_details);
-        recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
-        recyclerView.setItemAnimator(null);
-
         tvStatisticsSummary = view.findViewById(R.id.tv_statistics_summary);
 
-        adapter = new DetailsAdapter();
-        adapter.setOnTransactionClickListener(t -> {
-            // 如果刚刚发生了横向滑动，忽略点击事件
-            if (hasHorizontalSwipeOccurred) {
-                return;
+        pagerAdapter = new DetailsPeriodPagerAdapter(
+                requireContext(),
+                currentMode,
+                selectedDate,
+                t -> {
+                    boolean isTransfer = (t.type == 2) || "资产互转".equals(t.category);
+                    if (isTransfer) {
+                        showDeleteTransferDialog(t);
+                        return;
+                    }
+                    LocalDate date = java.time.Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
+                    showAddOrEditDialog(t, date);
+                },
+                (pos, list) -> {
+                    if (isAdded() && vpDetailsPages != null && vpDetailsPages.getCurrentItem() == pos) {
+                        updateStatisticsSummary(list);
+                    }
+                }
+        );
+        int defaultBottomClearance = Math.round(104f * getResources().getDisplayMetrics().density);
+        pagerAdapter.setBottomClearancePx(defaultBottomClearance);
+        vpDetailsPages.setTag(R.id.tag_details_header_view, pagerAdapter);
+        vpDetailsPages.setOffscreenPageLimit(1);
+        if (vpDetailsPages.getChildAt(0) instanceof RecyclerView) {
+            RecyclerView innerRv = (RecyclerView) vpDetailsPages.getChildAt(0);
+            innerRv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            innerRv.setItemAnimator(null);
+        }
+        vpDetailsPages.setAdapter(pagerAdapter);
+        vpDetailsPages.setCurrentItem(pagerAdapter.getCenterPosition(), false);
+
+        vpDetailsPages.registerOnPageChangeCallback(new androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+            private boolean pendingLiveSync = false;
+
+            @Override
+            public void onPageSelected(int position) {
+                if (pagerAdapter == null) return;
+                selectedDate = pagerAdapter.getDateForPosition(position);
+                updateDateRangeDisplay();
+
+                List<Transaction> cached = pagerAdapter.getCachedPageData(position);
+                if (cached != null) {
+                    updateStatisticsSummary(cached);
+                }
+
+                // 选项 B：保持顶部控制栏当前收起/展开状态，只切换下方账单列表
+                if (vpDetailsPages.getChildAt(0) instanceof RecyclerView) {
+                    RecyclerView innerPagerRv = (RecyclerView) vpDetailsPages.getChildAt(0);
+                    RecyclerView.ViewHolder vh = innerPagerRv.findViewHolderForAdapterPosition(position);
+                    if (vh instanceof DetailsPeriodPagerAdapter.PeriodPageViewHolder) {
+                        ((DetailsPeriodPagerAdapter.PeriodPageViewHolder) vh).recyclerView.scrollToPosition(0);
+                    }
+                }
+
+                if (vpDetailsPages.getScrollState() == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE) {
+                    observeCurrentPageLive(position);
+                    pagerAdapter.prefetchAround(position);
+                } else {
+                    pendingLiveSync = true;
+                }
             }
 
-            boolean isTransfer = (t.type == 2) || "资产互转".equals(t.category);
-            if (isTransfer) {
-                showDeleteTransferDialog(t);
-                return;
-            }
-
-            LocalDate date = java.time.Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
-            showAddOrEditDialog(t, date);
-        });
-
-        recyclerView.setAdapter(adapter);
-
-        // 获取 ScrollView 并设置手势监听及 FAB 滑动显隐
-        androidx.core.widget.NestedScrollView scrollView = view.findViewById(R.id.scroll_view_details);
-        if (scrollView != null) {
-            setupFollowHandSwipe(scrollView);
-
-            // 核心实现：上滑隐藏，下滑显示
-            scrollView.setOnScrollChangeListener((androidx.core.widget.NestedScrollView.OnScrollChangeListener)
-                    (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
-                        int dy = scrollY - oldScrollY;
-                        if (dy > 12) {
-                            // 页面向上滚动（手指向推查看下方内容），隐藏按钮防遮挡
-                            hideFab();
-                        } else if (dy < -12) {
-                            // 页面向下滚动（手指向下拉回看上方内容），显示按钮
-                            showFab();
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (vpDetailsPages == null) return;
+                RecyclerView innerRv = (vpDetailsPages.getChildAt(0) instanceof RecyclerView)
+                        ? (RecyclerView) vpDetailsPages.getChildAt(0) : null;
+                if (state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_DRAGGING
+                        || state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_SETTLING) {
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_HARDWARE) {
+                                page.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                            }
+                        }
+                    }
+                } else if (state == androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE) {
+                    if (innerRv != null) {
+                        for (int i = 0; i < innerRv.getChildCount(); i++) {
+                            View page = innerRv.getChildAt(i);
+                            if (page.getLayerType() != View.LAYER_TYPE_NONE) {
+                                page.setLayerType(View.LAYER_TYPE_NONE, null);
+                            }
+                        }
+                    }
+                    if (pendingLiveSync) {
+                        pendingLiveSync = false;
+                        int pos = vpDetailsPages.getCurrentItem();
+                        observeCurrentPageLive(pos);
+                        if (pagerAdapter != null) {
+                            pagerAdapter.prefetchAround(pos);
+                        }
+                    }
+                    vpDetailsPages.post(() -> {
+                        if (vpDetailsPages != null) {
+                            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(vpDetailsPages);
                         }
                     });
+                }
+            }
+        });
+
+        // 监听 AppBar 收起/展开：收起后顶栏标题平滑切换为当前时间周期，并联动传统模式 FAB 显隐
+        if (appBarDetails != null) {
+            final int collapseThresholdPx = Math.round(72f * getResources().getDisplayMetrics().density);
+            appBarDetails.addOnOffsetChangedListener((appBar, verticalOffset) -> {
+                boolean collapsed = Math.abs(verticalOffset) > collapseThresholdPx;
+                if (collapsed != isTopBarCollapsed) {
+                    isTopBarCollapsed = collapsed;
+                    updateTopTitleText(true);
+                }
+                if (verticalOffset < -40) hideFab();
+                else showFab();
+            });
         }
 
         // 初始化 AssistantConfig
@@ -471,7 +443,9 @@ public class DetailsFragment extends Fragment {
         viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
             this.assetList = assets;
             this.cachedAssets = assets; // 同时更新cachedAssets供快捷按钮使用
-            adapter.setAssets(assets);
+            if (pagerAdapter != null) {
+                pagerAdapter.setAssets(assets);
+            }
         });
 
         updateDateRangeDisplay();
@@ -503,8 +477,60 @@ public class DetailsFragment extends Fragment {
     }
 
     private void changeDate(int offset, int direction) {
-        // 调用新的动画方法
-        finishSwipeAnimation(offset);
+        if (vpDetailsPages != null && pagerAdapter != null && !pagerAdapter.isGlobalFilterActive()) {
+            int targetPos = vpDetailsPages.getCurrentItem() + offset;
+            if (targetPos >= 0 && targetPos < pagerAdapter.getItemCount()) {
+                vpDetailsPages.setCurrentItem(targetPos, true);
+            }
+        }
+    }
+
+    private String getCompactPeriodTitle() {
+        if (currentMode == 0) {
+            return selectedDate.format(DateTimeFormatter.ofPattern("yyyy年"));
+        } else if (currentMode == 1) {
+            return selectedDate.format(DateTimeFormatter.ofPattern("yyyy年MM月"));
+        } else {
+            WeekFields weekFields = WeekFields.of(Locale.CHINA);
+            return String.format(
+                    Locale.CHINA,
+                    "%s 第%d周",
+                    selectedDate.format(DateTimeFormatter.ofPattern("yyyy年M月")),
+                    selectedDate.get(weekFields.weekOfMonth())
+            );
+        }
+    }
+
+    private void updateTopTitleText(boolean animate) {
+        if (tvTopTitle == null) return;
+        String target = isTopBarCollapsed ? getCompactPeriodTitle() : "明细";
+        CharSequence current = tvTopTitle.getText();
+        if (current != null && target.contentEquals(current)) return;
+
+        tvTopTitle.animate().cancel();
+        if (!animate) {
+            tvTopTitle.setText(target);
+            tvTopTitle.setAlpha(1f);
+            tvTopTitle.setTranslationY(0f);
+            return;
+        }
+        final float slidePx = 6f * getResources().getDisplayMetrics().density;
+        final boolean toPeriod = isTopBarCollapsed;
+        tvTopTitle.animate()
+                .alpha(0f)
+                .translationY(toPeriod ? -slidePx : slidePx)
+                .setDuration(110)
+                .withEndAction(() -> {
+                    if (tvTopTitle == null) return;
+                    tvTopTitle.setText(target);
+                    tvTopTitle.setTranslationY(toPeriod ? slidePx : -slidePx);
+                    tvTopTitle.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setDuration(140)
+                            .start();
+                })
+                .start();
     }
 
     private void updateDateRangeDisplay() {
@@ -527,6 +553,7 @@ public class DetailsFragment extends Fragment {
             }
             tvDateRange.setText(ssb);
         }
+        updateTopTitleText(false);
     }
 
     private void showCustomDatePicker() {
@@ -798,48 +825,55 @@ public class DetailsFragment extends Fragment {
         dialog.show();
     }
 
-    private void processAndDisplayData(int direction) {
-        long[] range = getTimeRange();
-
-        if (currentFilteredDataLive != null) {
-            currentFilteredDataLive.removeObservers(getViewLifecycleOwner());
-        }
-
+    private DetailsPeriodPagerAdapter.FilterSpec buildFilterSpec() {
+        DetailsPeriodPagerAdapter.FilterSpec spec = new DetailsPeriodPagerAdapter.FilterSpec();
+        spec.type = currentFilter.type;
+        spec.minAmount = currentFilter.minAmount;
+        spec.maxAmount = currentFilter.maxAmount;
         String keyword = "";
         if (!TextUtils.isEmpty(currentFilter.category)) keyword += currentFilter.category + " ";
         keyword = keyword.trim();
-        if (keyword.isEmpty()) keyword = null;
-        
-        // 资产名称单独处理
-        String assetName = null;
-        if (!TextUtils.isEmpty(currentFilter.assetName)) {
-            assetName = currentFilter.assetName.trim();
-        }
+        spec.keyword = keyword.isEmpty() ? null : keyword;
+        spec.assetName = !TextUtils.isEmpty(currentFilter.assetName) ? currentFilter.assetName.trim() : null;
+        spec.startTime = currentFilter.startTime;
+        spec.endTime = currentFilter.endTime;
+        return spec;
+    }
 
-        // 🌟 修改点：调用 ViewModel 获取常规的 List 流，添加 assetName 参数
+    private void observeCurrentPageLive(int position) {
+        if (viewModel == null || pagerAdapter == null || !isAdded()) return;
+        if (currentFilteredDataLive != null) {
+            currentFilteredDataLive.removeObservers(getViewLifecycleOwner());
+        }
+        long[] range = pagerAdapter.getTimeRangeForPosition(position);
+        DetailsPeriodPagerAdapter.FilterSpec spec = buildFilterSpec();
         currentFilteredDataLive = viewModel.getFilteredTransactions(
                 range[0], range[1],
-                currentFilter.type,
-                currentFilter.minAmount,
-                currentFilter.maxAmount,
-                keyword,
-                assetName
+                spec.type,
+                spec.minAmount,
+                spec.maxAmount,
+                spec.keyword,
+                spec.assetName
         );
-
+        final int targetPos = position;
         currentFilteredDataLive.observe(getViewLifecycleOwner(), list -> {
-            if (list != null) {
-                // 🌟 修改点：将分页流替换为常规的 List 更新
-                adapter.setTransactions(list);
-                
-                // 更新统计信息
+            if (list != null && pagerAdapter != null && vpDetailsPages != null && vpDetailsPages.getCurrentItem() == targetPos) {
+                pagerAdapter.onCurrentPageLiveUpdated(targetPos, list);
                 updateStatisticsSummary(list);
             }
-
-            if (getContext() != null && recyclerView != null && direction != 0) {
-                Animation anim = AnimationUtils.loadAnimation(getContext(), direction == 1 ? R.anim.slide_in_right : R.anim.slide_in_left);
-                recyclerView.startAnimation(anim);
-            }
         });
+    }
+
+    private void processAndDisplayData(int direction) {
+        if (pagerAdapter == null || vpDetailsPages == null) return;
+        DetailsPeriodPagerAdapter.FilterSpec spec = buildFilterSpec();
+        pagerAdapter.resetConfig(currentMode, selectedDate, spec);
+        int centerPos = pagerAdapter.getCenterPosition();
+        vpDetailsPages.setCurrentItem(centerPos, false);
+        if (appBarDetails != null) {
+            appBarDetails.setExpanded(true, false);
+        }
+        observeCurrentPageLive(centerPos);
     }
 
     private long[] getTimeRange() {
@@ -1783,12 +1817,8 @@ public class DetailsFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        // 移除监听器，防止内存泄漏
-        if (recyclerView != null && fabScrollListener != null) {
-            recyclerView.removeOnScrollListener(fabScrollListener);
-        }
-        if (recyclerView != null && fabGestureListener != null) {
-            recyclerView.removeOnItemTouchListener(fabGestureListener);
+        if (pagerAdapter != null) {
+            pagerAdapter.shutdown();
         }
         // 清空引用
         fabScrollListener = null;
@@ -1805,12 +1835,13 @@ public class DetailsFragment extends Fragment {
         View frameLayout = view;
         View rootLayout = view.findViewById(R.id.root_layout_details);
         TextView tvTopTitle = view.findViewById(R.id.tv_top_title);
-        RadioGroup rgTimeMode = view.findViewById(R.id.rg_time_mode);
-        androidx.core.widget.NestedScrollView scrollView = view.findViewById(R.id.scroll_view_details);
-        RecyclerView recyclerDetails = view.findViewById(R.id.recycler_details);
+        View headerHost = detailsHeaderView != null ? detailsHeaderView : view;
+        RadioGroup rgTimeMode = headerHost.findViewById(R.id.rg_time_mode);
+        View scrollView = view.findViewById(R.id.scroll_view_details);
+        View recyclerDetails = view.findViewById(R.id.vp_details_pages);
         com.google.android.material.floatingactionbutton.FloatingActionButton btnQuickRecord = view.findViewById(R.id.btn_quick_record_details);
-        TextView tvStatisticsSummary = view.findViewById(R.id.tv_statistics_summary);
-        View btnPrev = view.findViewById(R.id.btn_prev);
+        TextView tvStatisticsSummary = headerHost.findViewById(R.id.tv_statistics_summary);
+        View btnPrev = headerHost.findViewById(R.id.btn_prev);
         android.widget.LinearLayout llTimeControls = btnPrev != null ? (android.widget.LinearLayout) btnPrev.getParent() : null;
 
         if (isCustomBg) {
@@ -1941,8 +1972,8 @@ public class DetailsFragment extends Fragment {
             }
         }
 
-        // 刷新 RecyclerView 以应用列表项的背景变化
-        if (adapter != null) adapter.notifyDataSetChanged();
+        // 刷新翻页列表以应用列表项的背景变化
+        if (pagerAdapter != null) pagerAdapter.notifyDataSetChanged();
     }
 
     private void applyThemeBackground() {
@@ -1951,7 +1982,7 @@ public class DetailsFragment extends Fragment {
 
         SharedPreferences appPrefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         TextView tvTopTitle = view.findViewById(R.id.tv_top_title);
-        RecyclerView recyclerDetails = view.findViewById(R.id.recycler_details);
+        View recyclerDetails = view.findViewById(R.id.scroll_view_details);
 
         if (appPrefs.getInt("theme_mode", -1) == 3) {
             view.setBackgroundColor(Color.TRANSPARENT);

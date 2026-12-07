@@ -264,7 +264,6 @@ private fun DebtLentOverviewScreen(
     } else {
         if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
     }
-    val settledColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
     val filterTabs = remember { listOf("全部", "未结清", "已结清") }
     var filterIndex by remember { mutableIntStateOf(0) }
@@ -297,6 +296,7 @@ private fun DebtLentOverviewScreen(
             )
         }
     ) { paddingValues, listState ->
+        val settledColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -591,6 +591,7 @@ private fun DebtLentDetailScreen(
                 )
             }
         ) { paddingValues, listState ->
+        val settledColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),

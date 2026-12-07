@@ -103,6 +103,9 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
     var saveChatHistory by remember {
         mutableStateOf(com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(context))
     }
+    var showPresetQuestions by remember {
+        mutableStateOf(AiConfig.isShowPresetQuestionsEnabled(context))
+    }
 
     var baseUrl by remember { mutableStateOf(initial.baseUrl ?: "") }
     var apiKey by remember { mutableStateOf(initial.apiKey ?: "") }
@@ -179,6 +182,15 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
                             onCheckedChange = {
                                 saveChatHistory = it
                                 com.example.budgetapp.ai.AiChatHistoryManager.setSaveHistoryEnabled(context, it)
+                            }
+                        )
+                        SuperSwitch(
+                            title = "显示预设问题",
+                            summary = "进入 AI 记账助手时显示快捷提问胶囊，关闭后界面更简洁",
+                            checked = showPresetQuestions,
+                            onCheckedChange = {
+                                showPresetQuestions = it
+                                AiConfig.setShowPresetQuestionsEnabled(context, it)
                             }
                         )
                     }

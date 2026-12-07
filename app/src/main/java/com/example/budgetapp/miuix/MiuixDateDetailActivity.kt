@@ -540,11 +540,15 @@ private fun MiuixTransactionListRow(
         tx.type == 1 || tx.type == 3 -> "+"
         else -> "-"
     }
+    val context = LocalContext.current
+    val singleLineRemark = remember(context) {
+        ThemeConfig.isSingleLineRemarkEnabled(context)
+    }
     val subtitleParts = buildList {
         add(timeText)
         if (!tx.targetObject.isNullOrBlank()) add(tx.targetObject)
-        if (!tx.remark.isNullOrBlank() && "PREVIEW_BILL" != tx.remark) add(tx.remark)
-        else if (!tx.note.isNullOrBlank() && !tx.note.matches(Regex("\\d{2}-\\d{2} \\d{2}:\\d{2}"))) add(tx.note)
+        val cleanRemark = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
+        if (cleanRemark.isNotEmpty()) add(cleanRemark)
     }
 
     Row(
@@ -583,7 +587,7 @@ private fun MiuixTransactionListRow(
                     text = subtitleParts.joinToString(" · "),
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
+                    maxLines = if (singleLineRemark) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
