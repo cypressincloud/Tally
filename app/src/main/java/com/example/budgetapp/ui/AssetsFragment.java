@@ -1479,6 +1479,14 @@ dialog.dismiss();
                                         true
                                 )
                         );
+                    } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
+                        com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
+                                com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                        bg.setCornerRadius(16f * context.getResources().getDisplayMetrics().density);
+                        bg.setColor(palette.getPrimary());
+                        normalHolder.itemView.setBackground(bg);
                     } else {
                         normalHolder.itemView.setBackgroundResource(R.drawable.selector_asset_bg);
                     }

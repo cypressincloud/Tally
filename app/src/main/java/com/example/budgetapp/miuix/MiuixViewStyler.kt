@@ -143,7 +143,23 @@ object MiuixViewStyler {
         val outline = scheme.outline.toArgb()
         val dividerLine = scheme.dividerLine.toArgb()
 
-        if (isMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val activeCustomUri = if (isMonet && isCustomBgActive) {
+            ThemeConfig.resolveMiuixCustomBgUri(context, isDark)
+        } else null
+        val wallpaperSeed = if (activeCustomUri != null) {
+            MiuixWallpaperGlass.extractWallpaperSeedColor(context, activeCustomUri)
+        } else null
+
+        if (wallpaperSeed != null) {
+            val tones = MiuixWallpaperGlass.deriveMonetTones(wallpaperSeed, isDark)
+            primary = tones.primary
+            onPrimary = tones.onPrimary
+            primaryContainer = tones.primaryContainer
+            secondaryContainer = tones.secondaryContainer
+            onSecondaryContainer = tones.onSecondaryContainer
+            surfaceContainerHigh = tones.surfaceContainerHigh
+            background = tones.background
+        } else if (isMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 primary = context.getColor(
                     if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600
