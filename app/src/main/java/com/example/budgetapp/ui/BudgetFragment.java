@@ -493,7 +493,7 @@ public class BudgetFragment extends Fragment {
         double monthRemaining = monthlyBudget - actualExpenseSoFar;
         String sign = monthRemaining >= 0 ? "+" : ""; // 按照原逻辑保留加号
         tvTotalSurplus.setText(String.format("%s%.2f", sign, monthRemaining));
-        tvTotalSurplus.setTextColor(ContextCompat.getColor(requireContext(),
+        tvTotalSurplus.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(),
                 monthRemaining >= 0 ? R.color.app_blue : R.color.budget_progress_exceed));
 
         // 【修复2】更合理的“今日可用”计算：推荐采用“剩余平摊法”

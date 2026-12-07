@@ -97,13 +97,24 @@ fun BudgetMiuixTheme(
         }
     }
 
-    val controller = remember(schemeMode) {
-        ThemeController(colorSchemeMode = schemeMode)
-    }
-
     val isMonet = resolvedMode == ThemeConfig.MIUIX_COLOR_MONET_SYSTEM ||
         resolvedMode == ThemeConfig.MIUIX_COLOR_MONET_LIGHT ||
         resolvedMode == ThemeConfig.MIUIX_COLOR_MONET_DARK
+    val customWallpaperUri = if (isMonet) {
+        ThemeConfig.resolveMiuixCustomBgUri(context, isDark)
+    } else null
+    val customWallpaperSeed = remember(customWallpaperUri, isMonet, isDark) {
+        if (isMonet && customWallpaperUri != null) {
+            MiuixWallpaperGlass.extractWallpaperSeedColor(context, customWallpaperUri)
+        } else null
+    }
+
+    val controller = remember(schemeMode, customWallpaperSeed) {
+        ThemeController(
+            colorSchemeMode = schemeMode,
+            keyColor = customWallpaperSeed?.let { Color(it) }
+        )
+    }
 
     MiuixTheme(controller = controller) {
         val patchedColors = when {

@@ -160,13 +160,18 @@ object ThemeConfig {
 
     @JvmStatic
     fun resolveActiveMiuixCustomBgUri(context: Context): String? {
+        return resolveMiuixCustomBgUri(context, isMiuixEffectiveDark(context))
+    }
+
+    @JvmStatic
+    fun resolveMiuixCustomBgUri(context: Context, isDark: Boolean): String? {
         if (!isMiuixMode(context) || !isMiuixCustomBgEnabled(context)) return null
         val dayUri = getMiuixCustomBgDayUri(context)
         val nightUri = getMiuixCustomBgNightUri(context)
         return when {
             dayUri != null && nightUri == null -> dayUri
             nightUri != null && dayUri == null -> nightUri
-            dayUri != null && nightUri != null -> if (isMiuixEffectiveDark(context)) nightUri else dayUri
+            dayUri != null && nightUri != null -> if (isDark) nightUri else dayUri
             else -> null
         }
     }
