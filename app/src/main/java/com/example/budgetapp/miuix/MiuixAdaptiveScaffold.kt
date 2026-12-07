@@ -107,6 +107,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.basic.TextButtonColors
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixBaseSmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixBaseTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixBaseTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -162,7 +165,7 @@ fun Modifier.miuixLiveGlass(
     tintBaseColor: Color? = null,
     tintAlpha: Int? = null,
     borderColor: Color? = null,
-    blurRadiusDp: Float = 24f,
+    blurRadiusDp: Float = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP,
     enabled: Boolean = true
 ): Modifier = composed {
     val context = LocalContext.current
@@ -174,9 +177,13 @@ fun Modifier.miuixLiveGlass(
     val palette = remember(context) { MiuixViewStyler.resolvePalette(context) }
     val fixedRadiusPx = with(density) { cornerRadius.toPx() }
     val resolvedBase = tintBaseColor?.toArgb() ?: palette.cardSurface
-    val resolvedAlpha = (tintAlpha ?: if (palette.isDark) 136 else 156).coerceIn(0, 255)
+    val resolvedAlpha = (tintAlpha ?: MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA).coerceIn(0, 255)
     val resolvedTint = ColorUtils.setAlphaComponent(resolvedBase, resolvedAlpha)
-    val resolvedBorder = borderColor?.toArgb() ?: palette.glassBorderColor
+    val (navBorderTop, navBorderBottom) = remember(palette) {
+        MiuixWallpaperGlass.resolveNavGlassBorderColors(palette)
+    }
+    val resolvedBorderTop = borderColor?.toArgb() ?: navBorderTop
+    val resolvedBorderBottom = borderColor?.toArgb() ?: navBorderBottom
     val renderNode = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RenderNode("miuix_live_glass_mod")
@@ -203,8 +210,9 @@ fun Modifier.miuixLiveGlass(
                 screenY = screenY,
                 radiusPx = rPx,
                 tintColor = resolvedTint,
-                borderColor = resolvedBorder,
-                blurRadiusDp = blurRadiusDp
+                borderColor = resolvedBorderTop,
+                blurRadiusDp = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP,
+                borderBottomColor = resolvedBorderBottom
             )
         }
 }
@@ -842,25 +850,84 @@ fun MiuixAdaptiveScaffold(
                             .background(bgColor)
                     }).alpha(if (hasActiveDialog) 0.42f else 1f)
 
-                    TopAppBar(
-                        title = title,
-                        color = Color.Transparent,
-                        scrollBehavior = scrollBehavior,
-                        modifier = topBarModifier,
-                        navigationIcon = {
-                            MiuixTopBarCircleButton(
-                                imageVector = MiuixIcons.Regular.ChevronBackward,
-                                contentDescription = "返回",
-                                onClick = onBack,
-                                modifier = Modifier.padding(start = 14.dp)
-                            )
-                        },
-                        actions = actions
-                    )
+                    val topBarScheme = if (isCustomBg) {
+                        val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
+                        val bareOnSurface = if (useLightBare) Color(0xF8FFFFFF) else Color(0xEB111111)
+                        MiuixTheme.colorScheme.copy(onSurface = bareOnSurface)
+                    } else {
+                        MiuixTheme.colorScheme
+                    }
+                    MiuixTheme(colors = topBarScheme) {
+                        TopAppBar(
+                            title = title,
+                            color = Color.Transparent,
+                            scrollBehavior = scrollBehavior,
+                            modifier = topBarModifier,
+                            navigationIcon = {
+                                MiuixTopBarCircleButton(
+                                    imageVector = MiuixIcons.Regular.ChevronBackward,
+                                    contentDescription = "返回",
+                                    onClick = onBack,
+                                    modifier = Modifier.padding(start = 14.dp)
+                                )
+                            },
+                            actions = actions
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * Package-level drop-in replacement for Miuix `SmallTitle` that adapts bare-on-wallpaper
+ * section titles to the user's custom-wallpaper bare-text color setting (Auto / Dark / Light),
+ * adding a subtle soft shadow when light text is active for legibility over bright highlights.
+ */
+@Composable
+fun SmallTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+    textColor: Color = Color.Unspecified,
+    insideMargin: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg || textColor != Color.Unspecified) {
+        MiuixBaseSmallTitle(
+            text = text,
+            modifier = modifier,
+            textColor = if (textColor != Color.Unspecified) textColor else MiuixTheme.colorScheme.onBackgroundVariant,
+            insideMargin = insideMargin
+        )
+        return
+    }
+    val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
+    val resolvedColor = if (useLightBare) Color(0xEBFFFFFF) else Color(0xCC1F1F1F)
+    val style = if (useLightBare) {
+        TextStyle(
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = resolvedColor,
+            shadow = Shadow(
+                color = Color(0x66000000),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 4f
+            )
+        )
+    } else {
+        TextStyle(
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = resolvedColor
+        )
+    }
+    Text(
+        text = text,
+        style = style,
+        modifier = modifier.padding(insideMargin)
+    )
 }
 
 /**

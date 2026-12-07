@@ -174,12 +174,33 @@ object ThemeConfig {
     @JvmStatic
     fun isMiuixCustomBgActive(context: Context): Boolean = resolveActiveMiuixCustomBgUri(context) != null
 
+    const val KEY_MIUIX_CUSTOM_BG_TEXT_MODE = "miuix_custom_bg_text_mode"
+    const val MIUIX_BG_TEXT_AUTO = 0
+    const val MIUIX_BG_TEXT_DARK = 1
+    const val MIUIX_BG_TEXT_LIGHT = 2
+
+    @JvmStatic
+    fun getMiuixCustomBgTextMode(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return getSafeInt(prefs, KEY_MIUIX_CUSTOM_BG_TEXT_MODE, MIUIX_BG_TEXT_AUTO)
+            .coerceIn(MIUIX_BG_TEXT_AUTO, MIUIX_BG_TEXT_LIGHT)
+    }
+
+    @JvmStatic
+    fun setMiuixCustomBgTextMode(context: Context, mode: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_MIUIX_CUSTOM_BG_TEXT_MODE, mode.coerceIn(MIUIX_BG_TEXT_AUTO, MIUIX_BG_TEXT_LIGHT))
+            .apply()
+    }
+
     @JvmStatic
     fun getMiuixCustomBgStateSignature(context: Context): String {
         val enabled = isMiuixCustomBgEnabled(context)
         val day = getMiuixCustomBgDayUri(context).orEmpty()
         val night = getMiuixCustomBgNightUri(context).orEmpty()
-        return "$enabled|$day|$night"
+        val textMode = getMiuixCustomBgTextMode(context)
+        return "$enabled|$day|$night|$textMode"
     }
 
     @JvmStatic

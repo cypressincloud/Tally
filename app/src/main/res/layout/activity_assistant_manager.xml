@@ -358,6 +358,54 @@
                     app:track="@drawable/switch_track_custom"
                     app:trackTint="@null" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/layoutXiaoAiAutoBk"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingEnd="12dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="接管小爱自动记账"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="同步微信/支付宝/短信等自动记账，开启后自动停用无障碍自动记账"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchXiaoAiAutoBk"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@null"
+                    android:thumb="@drawable/switch_thumb_custom"
+                    app:showText="false"
+                    app:thumbTint="@null"
+                    app:track="@drawable/switch_track_custom"
+                    app:trackTint="@null" />
+            </LinearLayout>
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 

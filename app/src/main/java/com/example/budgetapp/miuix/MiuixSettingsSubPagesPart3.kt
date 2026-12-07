@@ -69,7 +69,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
@@ -481,6 +480,7 @@ private fun MiuixAssistantManagerScreen(
     var detailsEnabled by remember { mutableStateOf(config.isDetailsEnabled) }
     var vectorEnabled by remember { mutableStateOf(VectorConfig.isEnabled(context)) }
     var xiaoAiEnabled by remember { mutableStateOf(XiaoAiHookConfig.isEnabled(context)) }
+    var xiaoAiAutoBk by remember { mutableStateOf(XiaoAiHookConfig.isAutoBookkeepingEnabled(context)) }
     var xiaoAiFallbackAi by remember { mutableStateOf(XiaoAiHookConfig.isFallbackAiEnabled(context)) }
     var xiaoAiFallbackSilent by remember { mutableStateOf(XiaoAiHookConfig.isFallbackAiSilent(context)) }
     var shizukuEnabled by remember { mutableStateOf(assistantSp.getBoolean("shizuku_keep_alive_enabled", false)) }
@@ -511,11 +511,20 @@ private fun MiuixAssistantManagerScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
                             title = "无障碍自动记账",
-                            summary = "监听微信/支付宝等支付页面自动弹出记账",
+                            summary = if (xiaoAiEnabled && xiaoAiAutoBk) {
+                                "已由小爱自动记账接管（开启本项将自动停用小爱自动记账接管）"
+                            } else {
+                                "监听微信/支付宝等支付页面自动弹出记账"
+                            },
                             checked = autoTrack,
                             onCheckedChange = {
                                 autoTrack = it
                                 config.isEnabled = it
+                                if (it && xiaoAiAutoBk) {
+                                    xiaoAiAutoBk = false
+                                    XiaoAiHookConfig.setAutoBookkeepingEnabled(context, false)
+                                    Toast.makeText(context, "已开启无障碍自动记账，并自动停用小爱自动记账接管", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         )
                         SuperSwitch(
@@ -565,6 +574,20 @@ private fun MiuixAssistantManagerScreen(
                             }
                         )
                         if (xiaoAiEnabled) {
+                            SuperSwitch(
+                                title = "接管小爱自动记账",
+                                summary = "同步微信/支付宝/短信/美团等自动记账；开启后将自动停用本应用无障碍自动记账，避免重复",
+                                checked = xiaoAiAutoBk,
+                                onCheckedChange = {
+                                    xiaoAiAutoBk = it
+                                    XiaoAiHookConfig.setAutoBookkeepingEnabled(context, it)
+                                    if (it && autoTrack) {
+                                        autoTrack = false
+                                        config.isEnabled = false
+                                        Toast.makeText(context, "已开启小爱自动记账接管，并自动停用本应用无障碍自动记账", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
                             SuperSwitch(
                                 title = "未触发小爱记账时转内置 AI",
                                 summary = "三指上滑未命中原生记账时，自动把截图交给项目内 AI 识别",

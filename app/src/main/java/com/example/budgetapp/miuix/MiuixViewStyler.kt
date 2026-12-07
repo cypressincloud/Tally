@@ -302,8 +302,13 @@ object MiuixViewStyler {
         window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
         window.navigationBarColor = Color.TRANSPARENT
+        val useLightBareText = if (palette.isCustomBgActive) {
+            MiuixWallpaperGlass.shouldUseLightBareText(activity)
+        } else {
+            palette.isDark
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !palette.isDark
+            isAppearanceLightStatusBars = !useLightBareText
             isAppearanceLightNavigationBars = !palette.isDark
         }
     }
@@ -527,6 +532,42 @@ object MiuixViewStyler {
         root.findViewById<View>(R.id.tv_month_label)?.setBackgroundColor(headerBg)
         root.findViewById<View>(R.id.layout_week_header)?.setBackgroundColor(headerBg)
 
+        if (palette.isCustomBgActive) {
+            val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
+            root.findViewById<TextView>(R.id.tv_month_title)?.let { applyBareWallpaperText(it, useLightBare, false) }
+            root.findViewById<TextView>(R.id.tv_month_label)?.let { applyBareWallpaperText(it, useLightBare, false) }
+            root.findViewById<ImageView>(R.id.btn_prev_month)?.let { applyBareWallpaperIcon(it, useLightBare) }
+            root.findViewById<ImageView>(R.id.btn_next_month)?.let { applyBareWallpaperIcon(it, useLightBare) }
+            root.findViewById<ViewGroup>(R.id.layout_week_header)?.let { weekHeader ->
+                for (i in 0 until weekHeader.childCount) {
+                    (weekHeader.getChildAt(i) as? TextView)?.let { tv ->
+                        applyBareWallpaperText(tv, useLightBare, true)
+                    }
+                }
+            }
+            root.findViewById<TextView>(R.id.tv_top_title)?.let { applyBareWallpaperText(it, useLightBare, false) }
+            listOf(
+                R.id.tv_list_title,
+                R.id.tv_goals_title,
+                R.id.tv_income_title,
+                R.id.tv_current_date_range,
+                R.id.tv_statistics_summary
+            ).forEach { id ->
+                root.findViewById<TextView>(id)?.let { tv ->
+                    if (!isInsideGlassCard(tv, root)) {
+                        applyBareWallpaperText(tv, useLightBare, id == R.id.tv_statistics_summary)
+                    }
+                }
+            }
+            listOf(R.id.btn_prev, R.id.btn_next).forEach { id ->
+                root.findViewById<ImageView>(id)?.let { iv ->
+                    if (!isInsideGlassCard(iv, root)) {
+                        applyBareWallpaperIcon(iv, useLightBare)
+                    }
+                }
+            }
+        }
+
         root.findViewById<View>(R.id.card_stats)?.let { cardStats ->
             val lp = cardStats.layoutParams as? ViewGroup.MarginLayoutParams
             if (lp != null) {
@@ -543,6 +584,9 @@ object MiuixViewStyler {
                 lp.marginEnd = dp16
                 lp.bottomMargin = dp12
                 fab.layoutParams = lp
+            }
+            if (fab is FloatingActionButton) {
+                MiuixWallpaperGlass.applyGlassToFab(fab, palette)
             }
         }
 
@@ -629,6 +673,34 @@ object MiuixViewStyler {
             sv.clipToPadding = false
             applyTopBarStyle(context, root.findViewById(R.id.tv_top_title), sv, palette, statusBarTopPx = statusBarTopPx)
         }
+    }
+
+    private fun isInsideGlassCard(view: View, stopAt: View): Boolean {
+        var cur = view.parent
+        while (cur is View && cur !== stopAt) {
+            if (cur is CardView || cur.background is MiuixWallpaperGlass.MiuixFrostedGlassDrawable) {
+                return true
+            }
+            cur = cur.parent
+        }
+        return false
+    }
+
+    private fun applyBareWallpaperText(tv: TextView, useLight: Boolean, isSecondary: Boolean) {
+        if (useLight) {
+            tv.setTextColor(if (isSecondary) Color.parseColor("#E0FFFFFF") else Color.parseColor("#F8FFFFFF"))
+            val radius = dpToPx(tv.context, 3f)
+            val dy = dpToPx(tv.context, 1f)
+            tv.setShadowLayer(radius, 0f, dy, Color.parseColor("#66000000"))
+        } else {
+            tv.setTextColor(if (isSecondary) Color.parseColor("#C2222222") else Color.parseColor("#EB111111"))
+            tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        }
+    }
+
+    private fun applyBareWallpaperIcon(iv: ImageView, useLight: Boolean) {
+        val tint = if (useLight) Color.parseColor("#F5FFFFFF") else Color.parseColor("#EB111111")
+        iv.imageTintList = ColorStateList.valueOf(tint)
     }
 
     private val cachedTransferIcon: ImageVector by lazy {
@@ -746,9 +818,9 @@ object MiuixViewStyler {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                addRule(android.widget.RelativeLayout.ALIGN_PARENT_END)
                 addRule(android.widget.RelativeLayout.CENTER_VERTICAL)
-                marginStart = dpToPx(context, 10f).toInt()
+                marginEnd = dpToPx(context, 10f).toInt()
             }
             visibility = if (isMinimalist) View.GONE else View.VISIBLE
             setContent {
@@ -1361,6 +1433,7 @@ object MiuixViewStyler {
                         selectedTabIndex = selectedIdx,
                         onTabSelected = { idx ->
                             selectedIdx = idx
+                            com.example.budgetapp.util.HapticUtils.tap(this@apply, com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER)
                             val targetId = when (idx) {
                                 0 -> R.id.rb_year
                                 2 -> R.id.rb_week
@@ -1729,6 +1802,9 @@ object MiuixViewStyler {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 typeface = miuixTypeface(500)
                 alpha = 0f
+                if (activeWallpaper != null) {
+                    applyBareWallpaperText(this, MiuixWallpaperGlass.shouldUseLightBareText(activity), false)
+                }
             }
             actionRow.addView(smallTitle)
 
@@ -1799,6 +1875,9 @@ object MiuixViewStyler {
                 setTextColor(palette.onSurface)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
                 typeface = miuixTypeface(500)
+                if (activeWallpaper != null) {
+                    applyBareWallpaperText(this, MiuixWallpaperGlass.shouldUseLightBareText(activity), false)
+                }
             }
 
             topBarOverlay.addView(largeTitle)

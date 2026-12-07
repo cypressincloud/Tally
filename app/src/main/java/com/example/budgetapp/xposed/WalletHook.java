@@ -6,7 +6,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.TextUtils;
 
 import com.example.budgetapp.xiaoai.XiaoAiHookConfig;
@@ -17,9 +19,12 @@ import org.json.JSONObject;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -40,13 +45,23 @@ public final class WalletHook {
     private static final String KNOWN_CLIENT_HOLDER = "h8.r";
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService AUTO_BK_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final AtomicBoolean RECEIVER_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicLong LAST_AUTO_POLL_TRIGGER_MS = new AtomicLong(0L);
     private static volatile Object sAuthedOkHttpClient = null;
+    private static volatile Context sAppContext = null;
     private static final java.util.Map<String, Long> RECENT_FETCHES = java.util.Collections.synchronizedMap(
             new java.util.LinkedHashMap<String, Long>(32, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(java.util.Map.Entry<String, Long> eldest) {
                     return size() > 30;
+                }
+            });
+    private static final java.util.Map<String, Long> FORWARDED_AUTO_IDS = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, Long>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, Long> eldest) {
+                    return size() > 60;
                 }
             });
 
@@ -64,6 +79,7 @@ public final class WalletHook {
                         protected void afterHookedMethod(MethodHookParam param) {
                             Application app = (Application) param.thisObject;
                             if (app == null) return;
+                            sAppContext = app.getApplicationContext();
                             registerFetchReceiver(app, lpparam.classLoader);
                         }
                     }
@@ -96,6 +112,7 @@ public final class WalletHook {
                         long billTimeMs = intent.getLongExtra(XiaoAiHookConfig.EXTRA_BILL_TIME, 0L);
                         if (TextUtils.isEmpty(billId)) return;
                         Context ctx = ((android.app.Service) param.thisObject).getApplicationContext();
+                        sAppContext = ctx;
                         XposedBridge.log(TAG + ": MipayService.onBind woke wallet for billId=" + billId + " time=" + billTimeMs);
                         EXECUTOR.execute(() -> fetchAndForwardBill(ctx, classLoader, billId, billTimeMs));
                     } catch (Throwable t) {
@@ -126,11 +143,16 @@ public final class WalletHook {
                         if (param.thisObject == null || param.args == null || param.args.length == 0 || param.args[0] == null) {
                             return;
                         }
-                        String reqStr = param.args[0].toString();
+                        Object request = param.args[0];
+                        String reqStr = request.toString();
                         if (reqStr != null && reqStr.contains("api.jr.airstarfinance.net")) {
                             if (sAuthedOkHttpClient != param.thisObject) {
                                 sAuthedOkHttpClient = param.thisObject;
                                 XposedBridge.log(TAG + ": captured authenticated OkHttpClient via newCall");
+                            }
+                            if (reqStr.contains("account/v1/ai/records")
+                                    || reqStr.contains("account/v1/detail/getAutoChargeResult")) {
+                                scheduleAutoBookkeepingPoll(classLoader, reqStr);
                             }
                         }
                     } catch (Throwable ignored) {}
@@ -198,7 +220,7 @@ public final class WalletHook {
                                 + " (maxTime=" + queryMaxTime + ") billId=" + billId
                                 + " note=" + detail.optString("note")
                                 + " cat=" + detail.optString("categoryName"));
-                        sendDetailToBudgetApp(appContext, billId, detail.toString());
+                        sendDetailToBudgetApp(appContext, billId, detail.toString(), false);
                         return;
                     } else {
                         XposedBridge.log(TAG + ": attempt " + attempt + " (maxTime=" + queryMaxTime
@@ -272,7 +294,123 @@ public final class WalletHook {
         return null;
     }
 
+    /**
+     * 监听到小米钱包自动记账上报（account/v1/ai/records）或轮询（getAutoChargeResult）时，
+     * 检查本应用是否开启了「接管小爱自动记账」，若开启则在后台短暂延迟后拉取 pageQuery，
+     * 筛出本次新入账的完整账单并转发给 BudgetApp。
+     */
+    private static void scheduleAutoBookkeepingPoll(ClassLoader classLoader, String reqStr) {
+        long now = System.currentTimeMillis();
+        long prev = LAST_AUTO_POLL_TRIGGER_MS.get();
+        if (now - prev < 3_000L) {
+            return;
+        }
+        if (!LAST_AUTO_POLL_TRIGGER_MS.compareAndSet(prev, now)) {
+            return;
+        }
+
+        final long triggerTimeMs = now;
+        final String sourceApi = reqStr.contains("ai/records") ? "ai/records" : "getAutoChargeResult";
+        AUTO_BK_EXECUTOR.execute(() -> {
+            Context ctx = sAppContext;
+            if (ctx == null) {
+                XposedBridge.log(TAG + ": [AutoBK] skip (" + sourceApi + "): appContext not ready");
+                return;
+            }
+            if (!isAutoBookkeepingHijackEnabled(ctx)) {
+                return;
+            }
+            XposedBridge.log(TAG + ": [AutoBK] triggered by " + sourceApi + ", polling pageQuery...");
+
+            final long[] delaysMs = {1500L, 2200L, 3000L, 4000L};
+            for (int i = 0; i < delaysMs.length; i++) {
+                try {
+                    Thread.sleep(delaysMs[i]);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                try {
+                    String body = requestPageQueryJson(classLoader, 0L);
+                    if (TextUtils.isEmpty(body)) continue;
+                    List<JSONObject> freshList = findFreshAutoBookkeepingDetails(body, triggerTimeMs);
+                    if (!freshList.isEmpty()) {
+                        for (JSONObject detail : freshList) {
+                            String billId = detail.optString("id", "");
+                            if (TextUtils.isEmpty(billId)) continue;
+                            FORWARDED_AUTO_IDS.put(billId, System.currentTimeMillis());
+                            XposedBridge.log(TAG + ": [AutoBK] forwarded billId=" + billId
+                                    + " amount=" + detail.optLong("amount")
+                                    + " note=" + detail.optString("note")
+                                    + " cat=" + detail.optString("categoryName"));
+                            sendDetailToBudgetApp(ctx, billId, detail.toString(), true);
+                        }
+                        return;
+                    }
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + ": [AutoBK] poll attempt " + (i + 1) + " failed: " + t);
+                }
+            }
+            XposedBridge.log(TAG + ": [AutoBK] no fresh bill found after retries (" + sourceApi + ")");
+        });
+    }
+
+    private static boolean isAutoBookkeepingHijackEnabled(Context ctx) {
+        try {
+            Bundle res = ctx.getContentResolver().call(
+                    Uri.parse("content://" + XiaoAiHookConfig.CONFIG_PROVIDER_AUTHORITY),
+                    XiaoAiHookConfig.CONFIG_METHOD_GET,
+                    null,
+                    null
+            );
+            if (res == null) return false;
+            return res.getBoolean(XiaoAiHookConfig.CONFIG_KEY_ENABLED, false)
+                    && res.getBoolean(XiaoAiHookConfig.CONFIG_KEY_AUTO_BOOKKEEPING, false);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": [AutoBK] query config failed: " + t);
+            return false;
+        }
+    }
+
+    private static List<JSONObject> findFreshAutoBookkeepingDetails(String responseBody, long triggerTimeMs) {
+        List<JSONObject> result = new ArrayList<>();
+        try {
+            JSONObject root = new JSONObject(responseBody);
+            JSONObject value = root.optJSONObject("value");
+            if (value == null) return result;
+            JSONArray dayList = value.optJSONArray("list");
+            if (dayList == null) return result;
+
+            long minCreateTime = triggerTimeMs - 20_000L;
+            for (int i = 0; i < dayList.length(); i++) {
+                JSONObject day = dayList.optJSONObject(i);
+                if (day == null) continue;
+                JSONArray details = day.optJSONArray("details");
+                if (details == null) continue;
+                for (int j = 0; j < details.length(); j++) {
+                    JSONObject detail = details.optJSONObject(j);
+                    if (detail == null) continue;
+                    String idStr = detail.optString("id", "");
+                    if (TextUtils.isEmpty(idStr)) continue;
+                    if (RECENT_FETCHES.containsKey(idStr) || FORWARDED_AUTO_IDS.containsKey(idStr)) {
+                        continue;
+                    }
+                    long createTime = detail.optLong("createTime", 0L);
+                    if (createTime >= minCreateTime) {
+                        result.add(detail);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": [AutoBK] parse pageQuery error: " + t);
+        }
+        return result;
+    }
+
     private static String requestPageQueryJson(ClassLoader classLoader, long maxTime) throws Exception {
+        return requestUrlJson(classLoader, PAGE_QUERY_BASE + maxTime);
+    }
+
+    private static String requestUrlJson(ClassLoader classLoader, String url) throws Exception {
         Object okHttpClient = resolveAuthedOkHttpClient(classLoader);
         if (okHttpClient == null) {
             throw new IllegalStateException("Authenticated OkHttpClient not ready yet");
@@ -280,7 +418,7 @@ public final class WalletHook {
 
         Class<?> reqBuilderCls = XposedHelpers.findClass("okhttp3.Request$Builder", classLoader);
         Object builder = reqBuilderCls.newInstance();
-        XposedHelpers.callMethod(builder, "url", PAGE_QUERY_BASE + maxTime);
+        XposedHelpers.callMethod(builder, "url", url);
         Object request = XposedHelpers.callMethod(builder, "build");
 
         Object call = XposedHelpers.callMethod(okHttpClient, "newCall", request);
@@ -329,7 +467,7 @@ public final class WalletHook {
         return null;
     }
 
-    private static void sendDetailToBudgetApp(Context context, String billId, String detailJson) {
+    private static void sendDetailToBudgetApp(Context context, String billId, String detailJson, boolean fromAutoBookkeeping) {
         Intent intent = new Intent(XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL);
         intent.setComponent(new ComponentName(
                 XiaoAiHookConfig.TARGET_BUDGET_PKG,
@@ -337,6 +475,9 @@ public final class WalletHook {
         ));
         intent.putExtra(XiaoAiHookConfig.EXTRA_BILL_ID, billId);
         intent.putExtra(XiaoAiHookConfig.EXTRA_DETAIL_JSON, detailJson);
+        if (fromAutoBookkeeping) {
+            intent.putExtra(XiaoAiHookConfig.EXTRA_SOURCE_AUTO_BOOKKEEPING, true);
+        }
         intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
         context.sendBroadcast(intent);
     }

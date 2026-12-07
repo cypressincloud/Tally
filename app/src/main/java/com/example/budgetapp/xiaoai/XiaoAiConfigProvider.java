@@ -31,6 +31,7 @@ public class XiaoAiConfigProvider extends ContentProvider {
         if (XiaoAiHookConfig.CONFIG_METHOD_GET.equals(method)) {
             Bundle result = new Bundle();
             result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_ENABLED, XiaoAiHookConfig.isEnabled(ctx));
+            result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_AUTO_BOOKKEEPING, XiaoAiHookConfig.isAutoBookkeepingEnabled(ctx));
             result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_FORCE_BOOKKEEPING, XiaoAiHookConfig.isForceBookkeeping(ctx));
             result.putBoolean(XiaoAiHookConfig.CONFIG_KEY_FALLBACK_AI, XiaoAiHookConfig.isFallbackAiEnabled(ctx));
             return result;

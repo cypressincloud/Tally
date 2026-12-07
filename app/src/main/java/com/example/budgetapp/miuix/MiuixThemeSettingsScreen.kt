@@ -38,7 +38,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
@@ -109,6 +108,10 @@ fun MiuixThemeSettingsScreen(
     var nightBgUri by remember {
         mutableStateOf(ThemeConfig.getMiuixCustomBgNightUri(context))
     }
+    var customBgTextMode by remember {
+        mutableIntStateOf(ThemeConfig.getMiuixCustomBgTextMode(context))
+    }
+    val customBgTextModeItems = remember { listOf("自动识别", "深色文字", "浅色文字") }
     var pickingTarget by remember { mutableIntStateOf(0) } // 1 = day, 2 = night
 
     val pickBgLauncher = rememberLauncherForActivityResult(
@@ -237,6 +240,20 @@ fun MiuixThemeSettingsScreen(
                                 onClick = {
                                     pickingTarget = 2
                                     pickBgLauncher.launch(arrayOf("image/*"))
+                                }
+                            )
+                            SuperDropdown(
+                                title = "背景裸露文字颜色",
+                                summary = "自动根据壁纸明暗切换，也可手动指定黑/白字",
+                                items = customBgTextModeItems,
+                                selectedIndex = customBgTextMode.coerceIn(0, customBgTextModeItems.lastIndex),
+                                onSelectedIndexChange = { idx ->
+                                    customBgTextMode = idx
+                                    ThemeConfig.setMiuixCustomBgTextMode(context, idx)
+                                    val act = context as? android.app.Activity
+                                    if (act != null) {
+                                        MiuixViewStyler.applySystemBars(act)
+                                    }
                                 }
                             )
                             if (dayBgUri != null || nightBgUri != null) {

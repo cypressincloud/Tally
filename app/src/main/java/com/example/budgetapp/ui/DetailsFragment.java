@@ -336,7 +336,7 @@ public class DetailsFragment extends Fragment {
         tvDateRange = view.findViewById(R.id.tv_current_date_range);
 
         tvDateRange.setOnClickListener(v -> {
-            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             showCustomDatePicker();
         });
 
@@ -523,7 +523,7 @@ public class DetailsFragment extends Fragment {
             int startSub = title.length() + 1;
             if (getContext() != null) {
                 ssb.setSpan(new ForegroundColorSpan(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary)), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                ssb.setSpan(new AbsoluteSizeSpan(12, true), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ssb.setSpan(new AbsoluteSizeSpan(13, true), startSub, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             tvDateRange.setText(ssb);
         }
@@ -585,7 +585,7 @@ public class DetailsFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = java.time.YearMonth.of(y, m).lengthOfMonth();
@@ -688,7 +688,7 @@ public class DetailsFragment extends Fragment {
         npDay.setValue(curDay);
 
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             int y = npYear.getValue();
             int m = npMonth.getValue();
             int newMaxDays = java.time.YearMonth.of(y, m).lengthOfMonth();
@@ -776,11 +776,11 @@ public class DetailsFragment extends Fragment {
         updateTimePreview.run();
 
         npHour.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             updateTimePreview.run();
         });
         npMinute.setOnValueChangedListener((picker, oldVal, newVal) -> {
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
             updateTimePreview.run();
         });
 
@@ -1439,6 +1439,8 @@ public class DetailsFragment extends Fragment {
                     newT.excludeFromBudget = isExcludedFromBudget[0];
 
                     viewModel.addTransactionWithAssetSync(newT);
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            getContext(), "手动记账", newT.type, newT.amount, newT.category, newT.subCategory, newT.remark);
                 }
                 dialog.dismiss();
             }

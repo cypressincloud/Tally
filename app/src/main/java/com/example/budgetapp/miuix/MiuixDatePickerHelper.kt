@@ -254,7 +254,7 @@ private fun MiuixDatePickerSheetContent(
                 MiuixGlassTextButton(
                     text = "确定",
                     onClick = {
-                        com.example.budgetapp.util.HapticUtils.confirm(hostView)
+                        com.example.budgetapp.util.HapticUtils.confirm(hostView, com.example.budgetapp.util.HapticUtils.Scope.PICKER)
                         onConfirm(year, month, day.coerceIn(1, maxDay))
                     },
                     modifier = Modifier.weight(1f),
@@ -371,7 +371,7 @@ private fun MiuixTimePickerSheetContent(
                 MiuixGlassTextButton(
                     text = "确定",
                     onClick = {
-                        com.example.budgetapp.util.HapticUtils.confirm(hostView)
+                        com.example.budgetapp.util.HapticUtils.confirm(hostView, com.example.budgetapp.util.HapticUtils.Scope.PICKER)
                         onConfirm(hour, minute)
                     },
                     modifier = Modifier.weight(1f),

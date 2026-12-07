@@ -944,6 +944,14 @@ public class AiChatActivity extends AppCompatActivity {
             String message = savedCount > 0 ? 
                 String.format("已自动保存 %d 笔账单", savedCount) : 
                 "没有可保存的账单";
+            if (savedCount == 1 && !savedModels.isEmpty()) {
+                TransactionDraft d = savedModels.get(0).draft;
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                        this, "AI对话记账", d.type, d.amount, d.category, d.subCategory, d.note);
+            } else if (savedCount > 1) {
+                com.example.budgetapp.util.BookkeepingToastHelper.showMessage(
+                        this, "AI对话记账：已自动保存 " + savedCount + " 笔账单");
+            }
             addMessage(ChatMessage.aiDrafts(message, savedModels, new ArrayList<>(assets)));
             return;
         }
@@ -1848,7 +1856,9 @@ public class AiChatActivity extends AppCompatActivity {
             } else {
                 // 普通记账逻辑：调用带有资产同步逻辑的方法
                 financeViewModel.addTransactionWithAssetSync(updatedDraft.toTransaction());
-                Toast.makeText(AiChatActivity.this, "已保存这笔账单。", Toast.LENGTH_SHORT).show();
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                        AiChatActivity.this, "AI对话记账", updatedDraft.type, updatedDraft.amount,
+                        updatedDraft.category, updatedDraft.subCategory, updatedDraft.note);
             }
 
             bindSummary();

@@ -431,7 +431,8 @@ public class QuickAddTileService extends TileService {
                     // 【修改】加上最后的 isExcludedFromBudget[0]
                     saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0]);
                     closeWindow(windowManager, floatView);
-                    Toast.makeText(this, "记账成功", Toast.LENGTH_SHORT).show();
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            this, "快捷磁贴记账", finalType, finalAmount, finalCat, selectedSubCategory, finalRemark);
                 } catch (Exception e) {
                     Toast.makeText(this, "金额格式错误", Toast.LENGTH_SHORT).show();
                 }

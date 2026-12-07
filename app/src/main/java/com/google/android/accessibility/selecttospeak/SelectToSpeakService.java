@@ -622,6 +622,8 @@ public class SelectToSpeakService extends AccessibilityService {
             pendingSuggestedCat = null;
             pendingSuggestedSub = null;
             saveToDatabase(amount, type, category, subCategory, note + " (后台)", "", finalAssetId, initialSymbol, "", transactionTime);
+            com.example.budgetapp.util.BookkeepingToastHelper.show(
+                    this, "无障碍自动记账", type, amount, category, subCategory, note);
             return;
         }
 
@@ -931,7 +933,8 @@ public class SelectToSpeakService extends AccessibilityService {
                     // 【修改】：末尾加上 isExcludedFromBudget[0]
                     saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], transactionTime, targetObject, liabilityLoanType, isExcludedFromBudget[0]);
                     closeWindow(windowManager, floatView);
-                    Toast.makeText(this, "已记账", Toast.LENGTH_SHORT).show();
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            this, "无障碍自动记账", finalTypeInt, finalAmountValue, finalCatName, selectedSubCategory, finalRemarkText);
                 } catch (Exception e) {
                     Toast.makeText(this, "金额错误", Toast.LENGTH_SHORT).show();
                 }

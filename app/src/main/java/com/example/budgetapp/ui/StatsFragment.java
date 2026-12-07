@@ -886,6 +886,8 @@ public class StatsFragment extends Fragment {
                     t.subCategory = selectedSubCategory[0]; // 【新增】保存二级分类
                     // 【修复】使用带资产同步的方法，支持负债/借出还款逻辑
                     viewModel.addTransactionWithAssetSync(t);
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            getContext(), "手动记账", t.type, t.amount, t.category, t.subCategory, t.remark);
                 } else {
                     Transaction updateT = new Transaction(ts, type, category, amount, noteContent, userRemark);
                     updateT.id = existingTransaction.id;
@@ -1099,17 +1101,16 @@ public class StatsFragment extends Fragment {
         });
 
         btnPrev.setOnClickListener(v -> {
-            com.example.budgetapp.util.HapticUtils.tap(v); // 增加震动反馈
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             changeDate(-1);
         });
 
         btnNext.setOnClickListener(v -> {
-            com.example.budgetapp.util.HapticUtils.tap(v); // 增加震动反馈
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             changeDate(1);
         });
         tvDateRange.setOnClickListener(v -> {
-            // 添加 CLOCK_TICK 清脆振动反馈
-            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.CALENDAR);
             showCustomDatePicker();
         });
     }
@@ -1260,7 +1261,7 @@ public class StatsFragment extends Fragment {
         npDay.setValue(curDay);
         NumberPicker.OnValueChangeListener dateChangeListener = (picker, oldVal, newVal) -> {
             // 新增：在数值发生变化（即滚动）时触发清脆的滴答振动
-            com.example.budgetapp.util.HapticUtils.tap(picker);
+            com.example.budgetapp.util.HapticUtils.tap(picker, com.example.budgetapp.util.HapticUtils.Scope.PICKER);
 
             int y = npYear.getValue();
             int m = npMonth.getValue();

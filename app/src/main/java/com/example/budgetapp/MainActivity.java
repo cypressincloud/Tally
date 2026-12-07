@@ -61,8 +61,9 @@ public class MainActivity extends AppCompatActivity {
     private MiuixFloatingNavController miuixFloatingNavController;
     private int currentTabId = -1;
     private boolean isSyncingBottomNav = false;
+    private android.animation.ValueAnimator activeTabAnimator = null;
     private static final android.view.animation.Interpolator TAB_TRANSITION_INTERPOLATOR =
-            new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f);
+            new android.view.animation.PathInterpolator(0.20f, 0.90f, 0.22f, 1.0f);
     private static final int[] ALL_TAB_IDS = new int[]{
             R.id.nav_record, R.id.nav_budget, R.id.nav_assets, R.id.nav_details, R.id.nav_stats
     };
@@ -737,6 +738,11 @@ public class MainActivity extends AppCompatActivity {
         androidx.fragment.app.FragmentManager fm = getSupportFragmentManager();
         if (fm.isStateSaved()) return;
 
+        if (activeTabAnimator != null) {
+            activeTabAnimator.cancel();
+            activeTabAnimator = null;
+        }
+
         final int outgoingId = currentTabId;
         final androidx.fragment.app.Fragment outgoingFrag =
                 outgoingId != -1 ? fm.findFragmentByTag(getTabTag(outgoingId)) : null;
@@ -756,6 +762,9 @@ public class MainActivity extends AppCompatActivity {
                         v.setVisibility(View.GONE);
                         v.setAlpha(1f);
                         v.setTranslationX(0f);
+                        v.setScaleX(1f);
+                        v.setScaleY(1f);
+                        resetTabHeaderViews(v, tabId);
                     }
                     cleanupTx.hide(f);
                     cleanupTx.setMaxLifecycle(f, androidx.lifecycle.Lifecycle.State.STARTED);
@@ -767,10 +776,27 @@ public class MainActivity extends AppCompatActivity {
             cleanupTx.commitNowAllowingStateLoss();
         }
 
+        View container = findViewById(R.id.nav_host_fragment);
+        final float width = container != null && container.getWidth() > 0
+                ? container.getWidth()
+                : getResources().getDisplayMetrics().widthPixels;
+        final boolean forward = getMiuixTabOrderIndex(destId) >= getMiuixTabOrderIndex(outgoingId);
+
         androidx.fragment.app.Fragment incomingFrag = fm.findFragmentByTag(getTabTag(destId));
-        // 在 show 之前先把已有 incomingView 的 alpha 置 0，避免任何 1 帧白闪
+        // 在 show 之前先把 incomingView 放到屏幕外侧、标题就位在屏幕原地，杜绝首帧闪烁与空白标题
         if (incomingFrag != null && incomingFrag.getView() != null && animate) {
-            incomingFrag.getView().setAlpha(0f);
+            View preView = incomingFrag.getView();
+            preView.setAlpha(1f);
+            preView.setScaleX(1f);
+            preView.setScaleY(1f);
+            float preX = forward ? (width - 1f) : -(width - 1f);
+            preView.setTranslationX(preX);
+            java.util.List<View> preHeaders = collectTabHeaderViews(preView, destId);
+            disableClippingForHeaders(preHeaders, preView);
+            for (View h : preHeaders) {
+                h.setAlpha(1f);
+                h.setTranslationX(-preX);
+            }
         }
         androidx.fragment.app.FragmentTransaction tx = fm.beginTransaction();
         if (incomingFrag == null) {
@@ -800,82 +826,196 @@ public class MainActivity extends AppCompatActivity {
             isSyncingBottomNav = false;
         }
 
-        if (!animate) return;
+        if (!animate) {
+            View iv = incomingFrag.getView();
+            if (iv != null) {
+                iv.setVisibility(View.VISIBLE);
+                iv.setAlpha(1f);
+                iv.setTranslationX(0f);
+                iv.setScaleX(1f);
+                iv.setScaleY(1f);
+                resetTabHeaderViews(iv, destId);
+            }
+            return;
+        }
 
         final View incomingView = incomingFrag.getView();
         final View outgoingView = (outgoingFrag != null && outgoingFrag != incomingFrag)
                 ? outgoingFrag.getView() : null;
         if (incomingView == null) return;
 
-        View container = findViewById(R.id.nav_host_fragment);
-        float width = container != null && container.getWidth() > 0
-                ? container.getWidth()
-                : getResources().getDisplayMetrics().widthPixels;
-        boolean forward = getMiuixTabOrderIndex(destId) >= getMiuixTabOrderIndex(outgoingId);
-        float shift = width * 0.045f;
+        if (container instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) container).setClipChildren(false);
+        }
+
+        final java.util.List<View> incomingHeaders = collectTabHeaderViews(incomingView, destId);
+        final java.util.List<View> outgoingHeaders = outgoingView != null
+                ? collectTabHeaderViews(outgoingView, outgoingId)
+                : java.util.Collections.emptyList();
+
+        // 关闭标题祖先容器的 clipChildren，保证原地固定的目标标题从第 0 帧起完整绘制不裁切
+        disableClippingForHeaders(incomingHeaders, incomingView);
+        if (outgoingView != null) {
+            disableClippingForHeaders(outgoingHeaders, outgoingView);
+        }
 
         incomingView.animate().cancel();
         incomingView.setVisibility(View.VISIBLE);
-        incomingView.setAlpha(0f);
-        incomingView.setTranslationX(forward ? shift : -shift);
+        incomingView.setAlpha(1f);
         incomingView.setScaleX(1f);
         incomingView.setScaleY(1f);
         incomingView.bringToFront();
-
-        final boolean liveGlassActive = attachedMiuixMode && ThemeConfig.isMiuixCustomBgActive(MainActivity.this);
-        if (liveGlassActive) {
-            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+        float initInX = forward ? (width - 1f) : -(width - 1f);
+        incomingView.setTranslationX(initInX);
+        // 第 0 帧直接切换为目的页标题并原地固定（同步澎湃时钟），下方内容整屏横滑
+        for (View h : incomingHeaders) {
+            h.setAlpha(1f);
+            h.setTranslationX(-initInX);
         }
-
-        incomingView.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(220L)
-                .setInterpolator(TAB_TRANSITION_INTERPOLATOR)
-                .setUpdateListener(liveGlassActive
-                        ? anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView)
-                        : null)
-                .withEndAction(() -> {
-                    incomingView.animate().setUpdateListener(null);
-                    if (liveGlassActive) {
-                        com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
-                    }
-                })
-                .start();
 
         if (outgoingView != null) {
             outgoingView.animate().cancel();
             outgoingView.setVisibility(View.VISIBLE);
             outgoingView.setAlpha(1f);
-            outgoingView.setTranslationX(0f);
             outgoingView.setScaleX(1f);
             outgoingView.setScaleY(1f);
-            outgoingView.animate()
-                    .alpha(0f)
-                    .translationX(forward ? -shift * 0.7f : shift * 0.7f)
-                    .setDuration(150L)
-                    .setInterpolator(TAB_TRANSITION_INTERPOLATOR)
-                    .setUpdateListener(liveGlassActive
-                            ? anim -> com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(outgoingView)
-                            : null)
-                    .withEndAction(() -> {
-                        outgoingView.animate().setUpdateListener(null);
-                        if (outgoingId != currentTabId && !isFinishing() && !isDestroyed()) {
-                            outgoingView.setVisibility(View.GONE);
-                            outgoingView.setAlpha(1f);
-                            outgoingView.setTranslationX(0f);
-                            androidx.fragment.app.FragmentManager endFm = getSupportFragmentManager();
-                            if (!endFm.isStateSaved() && outgoingFrag.isAdded() && !outgoingFrag.isHidden()) {
-                                endFm.beginTransaction()
-                                        .hide(outgoingFrag)
-                                        .commitNowAllowingStateLoss();
-                            }
-                        } else {
-                            outgoingView.setAlpha(1f);
-                            outgoingView.setTranslationX(0f);
+            outgoingView.setTranslationX(0f);
+            for (View h : outgoingHeaders) {
+                h.setAlpha(0f);
+                h.setTranslationX(0f);
+            }
+        }
+
+        final boolean liveGlassActive = attachedMiuixMode && ThemeConfig.isMiuixCustomBgActive(MainActivity.this);
+        if (liveGlassActive) {
+            com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+            if (outgoingView != null) {
+                com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(outgoingView);
+            }
+        }
+
+        // 单一 ValueAnimator 驱动大画布整屏无缝平移（260ms）
+        android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(260L);
+        animator.setInterpolator(TAB_TRANSITION_INTERPOLATOR);
+        animator.addUpdateListener(anim -> {
+            float progress = (float) anim.getAnimatedValue();
+            float outX = forward ? (-width * progress) : (width * progress);
+            float inX = forward ? ((width - 1f) * (1f - progress)) : (-(width - 1f) * (1f - progress));
+            incomingView.setTranslationX(inX);
+            if (outgoingView != null) {
+                outgoingView.setTranslationX(outX);
+            }
+            for (View h : incomingHeaders) {
+                h.setTranslationX(-inX);
+            }
+            if (liveGlassActive) {
+                com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+                if (outgoingView != null) {
+                    com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(outgoingView);
+                }
+            }
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            private void finishTransition() {
+                if (activeTabAnimator == animator) {
+                    activeTabAnimator = null;
+                }
+                incomingView.setTranslationX(0f);
+                incomingView.setAlpha(1f);
+                for (View h : incomingHeaders) {
+                    h.setTranslationX(0f);
+                    h.setAlpha(1f);
+                }
+                if (liveGlassActive) {
+                    com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
+                }
+                if (outgoingView != null && outgoingFrag != null) {
+                    for (View h : outgoingHeaders) {
+                        h.setTranslationX(0f);
+                        h.setAlpha(1f);
+                    }
+                    if (outgoingId != currentTabId && !isFinishing() && !isDestroyed()) {
+                        outgoingView.setVisibility(View.GONE);
+                        outgoingView.setTranslationX(0f);
+                        outgoingView.setAlpha(1f);
+                        androidx.fragment.app.FragmentManager endFm = getSupportFragmentManager();
+                        if (!endFm.isStateSaved() && outgoingFrag.isAdded() && !outgoingFrag.isHidden()) {
+                            endFm.beginTransaction()
+                                    .hide(outgoingFrag)
+                                    .commitNowAllowingStateLoss();
                         }
-                    })
-                    .start();
+                    } else {
+                        outgoingView.setTranslationX(0f);
+                        outgoingView.setAlpha(1f);
+                    }
+                }
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                finishTransition();
+            }
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                finishTransition();
+            }
+        });
+        activeTabAnimator = animator;
+        animator.start();
+    }
+
+    private java.util.List<View> collectTabHeaderViews(View root, int tabId) {
+        java.util.List<View> headers = new java.util.ArrayList<>();
+        if (root == null) return headers;
+        if (tabId == R.id.nav_record) {
+            View topBar = root.findViewById(R.id.layout_top_bar);
+            View monthLabel = root.findViewById(R.id.tv_month_label);
+            if (topBar != null) headers.add(topBar);
+            if (monthLabel != null) headers.add(monthLabel);
+            return headers;
+        }
+        View titleView = root.findViewById(R.id.tv_top_title);
+        if (titleView == null) return headers;
+        Object tag = titleView.getTag();
+        if ("miuix_header_actions_applied".equals(tag) && titleView.getParent() instanceof android.view.ViewGroup) {
+            headers.add((View) titleView.getParent());
+        } else if (titleView.getParent() instanceof android.widget.FrameLayout
+                && titleView.getParent() != root) {
+            android.widget.FrameLayout overlay = (android.widget.FrameLayout) titleView.getParent();
+            for (int i = 0; i < overlay.getChildCount(); i++) {
+                View child = overlay.getChildAt(i);
+                int cid = child.getId();
+                if (cid == R.id.scroll_view_details || cid == R.id.scroll_view_stats) continue;
+                if (child.findViewById(R.id.scroll_view_details) != null
+                        || child.findViewById(R.id.scroll_view_stats) != null) continue;
+                if (child instanceof androidx.compose.ui.platform.ComposeView) continue;
+                headers.add(child);
+            }
+        } else {
+            headers.add(titleView);
+        }
+        return headers;
+    }
+
+    private void disableClippingForHeaders(java.util.List<View> headers, View fragmentRoot) {
+        for (View h : headers) {
+            android.view.ViewParent p = h.getParent();
+            while (p instanceof android.view.ViewGroup) {
+                android.view.ViewGroup vg = (android.view.ViewGroup) p;
+                vg.setClipChildren(false);
+                vg.setClipToPadding(false);
+                if (vg == fragmentRoot) break;
+                p = vg.getParent();
+            }
+        }
+    }
+
+    private void resetTabHeaderViews(View root, int tabId) {
+        for (View h : collectTabHeaderViews(root, tabId)) {
+            h.setTranslationX(0f);
+            h.setAlpha(1f);
         }
     }
 
@@ -883,29 +1023,9 @@ public class MainActivity extends AppCompatActivity {
         if (rootLayout == null || !(rootLayout.getParent() instanceof android.widget.FrameLayout)) return;
         android.widget.FrameLayout outer = (android.widget.FrameLayout) rootLayout.getParent();
         View existing = outer.findViewWithTag("miuix_status_bar_blur");
-        boolean shouldShow = attachedMiuixMode && ThemeConfig.isMiuixCustomBgActive(this);
-        if (!shouldShow) {
-            if (existing != null) outer.removeView(existing);
-            return;
+        if (existing != null) {
+            outer.removeView(existing);
         }
-        com.example.budgetapp.miuix.MiuixStatusBarBlurView blurView;
-        if (existing instanceof com.example.budgetapp.miuix.MiuixStatusBarBlurView) {
-            blurView = (com.example.budgetapp.miuix.MiuixStatusBarBlurView) existing;
-        } else {
-            blurView = new com.example.budgetapp.miuix.MiuixStatusBarBlurView(this);
-            blurView.setTag("miuix_status_bar_blur");
-            outer.addView(blurView);
-        }
-        int extraPx = Math.round(36f * getResources().getDisplayMetrics().density);
-        int targetHeight = Math.max(statusBarTop, extraPx) + extraPx;
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                targetHeight,
-                android.view.Gravity.TOP
-        );
-        blurView.setLayoutParams(lp);
-        MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(this);
-        blurView.bind(rootLayout, palette.getBackground(), 18f);
     }
 
     private int getMiuixTabOrderIndex(int destId) {

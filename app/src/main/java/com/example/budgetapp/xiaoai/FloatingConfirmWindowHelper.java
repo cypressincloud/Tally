@@ -448,7 +448,8 @@ public final class FloatingConfirmWindowHelper {
                 });
 
                 HapticUtils.confirm(v);
-                Toast.makeText(appCtx, "记账成功", Toast.LENGTH_SHORT).show();
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                        appCtx, "AI记账", txType, finalAmount, txCat, finalSub, finalRemark);
                 dismissAndNext.run();
             });
 

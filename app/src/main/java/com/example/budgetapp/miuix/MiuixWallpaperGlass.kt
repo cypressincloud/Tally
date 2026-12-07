@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -52,6 +53,66 @@ object MiuixWallpaperGlass {
 
     @Volatile
     private var cachedWallpaperBitmap: Bitmap? = null
+
+    @Volatile
+    private var cachedTopDarkUri: String? = null
+
+    @Volatile
+    private var cachedTopDarkResult: Boolean = false
+
+    /**
+     * Sample the top 25% of the active custom wallpaper to determine whether bare text
+     * placed directly over the wallpaper should be light (white) or dark (black).
+     */
+    @JvmStatic
+    fun isActiveWallpaperTopDark(context: Context): Boolean {
+        val uriStr = ThemeConfig.resolveActiveMiuixCustomBgUri(context)
+            ?: return ThemeConfig.isMiuixEffectiveDark(context)
+        if (uriStr == cachedTopDarkUri) {
+            return cachedTopDarkResult
+        }
+        if (cachedWallpaperUri != uriStr || cachedWallpaperBitmap == null || cachedWallpaperBitmap?.isRecycled == true) {
+            loadActiveWallpaperDrawable(context)
+        }
+        val bmp = cachedWallpaperBitmap
+        if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
+            return ThemeConfig.isMiuixEffectiveDark(context)
+        }
+        val w = bmp.width
+        val topH = (bmp.height * 0.25f).toInt().coerceAtLeast(1)
+        val cols = 24
+        val rows = 8
+        var lumSum = 0.0
+        var count = 0
+        for (r in 0 until rows) {
+            val y = ((r + 0.5f) * topH / rows).toInt().coerceIn(0, topH - 1)
+            for (c in 0 until cols) {
+                val x = ((c + 0.5f) * w / cols).toInt().coerceIn(0, w - 1)
+                lumSum += ColorUtils.calculateLuminance(bmp.getPixel(x, y))
+                count++
+            }
+        }
+        val avgLum = if (count > 0) lumSum / count else 0.5
+        val isDarkTop = avgLum < 0.46
+        cachedTopDarkUri = uriStr
+        cachedTopDarkResult = isDarkTop
+        return isDarkTop
+    }
+
+    /**
+     * Effective bare-text polarity over custom wallpaper (honoring user's Auto / Dark / Light preference).
+     */
+    @JvmStatic
+    fun shouldUseLightBareText(context: Context): Boolean {
+        if (!ThemeConfig.isMiuixCustomBgActive(context)) {
+            return ThemeConfig.isMiuixEffectiveDark(context)
+        }
+        return when (ThemeConfig.getMiuixCustomBgTextMode(context)) {
+            ThemeConfig.MIUIX_BG_TEXT_DARK -> false
+            ThemeConfig.MIUIX_BG_TEXT_LIGHT -> true
+            else -> isActiveWallpaperTopDark(context)
+        }
+    }
 
     @JvmStatic
     fun loadActiveWallpaperDrawable(context: Context): Drawable? {
@@ -100,6 +161,7 @@ object MiuixWallpaperGlass {
         cachedBlurredBitmap = null
         cachedWallpaperUri = null
         cachedWallpaperBitmap = null
+        cachedTopDarkUri = null
     }
 
     @JvmStatic
@@ -143,6 +205,20 @@ object MiuixWallpaperGlass {
         }
     }
 
+    const val NAV_GLASS_BLUR_DP: Float = 25f
+    const val NAV_GLASS_TINT_ALPHA: Int = 171 // 0.67f, matching MiuixFloatingNavBar
+
+    @JvmStatic
+    fun resolveNavGlassBorderColors(palette: MiuixViewStyler.Palette): Pair<Int, Int> {
+        return if (palette.isDark) {
+            ColorUtils.setAlphaComponent(palette.outline, 115) to
+                ColorUtils.setAlphaComponent(palette.outline, 31)
+        } else {
+            ColorUtils.setAlphaComponent(palette.cardSurface, 235) to
+                ColorUtils.setAlphaComponent(palette.outline, 115)
+        }
+    }
+
     /**
      * Apply real-time GPU frosted glass to a [CardView].
      * Note: CardView overrides setBackground() as a no-op, so we clear cardBackgroundColor
@@ -155,7 +231,7 @@ object MiuixWallpaperGlass {
         palette: MiuixViewStyler.Palette,
         radiusPx: Float,
         customTintAlpha: Int? = null,
-        blurRadiusDp: Float = 24f
+        blurRadiusDp: Float = NAV_GLASS_BLUR_DP
     ) {
         card.radius = radiusPx
         card.cardElevation = 0f
@@ -171,9 +247,9 @@ object MiuixWallpaperGlass {
             target = target.getChildAt(0)
         }
         val radii = FloatArray(8) { radiusPx }
-        val tintAlpha = customTintAlpha ?: if (palette.isDark) 128 else 148
+        val tintAlpha = customTintAlpha ?: NAV_GLASS_TINT_ALPHA
         val tint = ColorUtils.setAlphaComponent(palette.cardSurface, tintAlpha)
-        val border = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 52 else 196)
+        val (borderTop, borderBottom) = resolveNavGlassBorderColors(palette)
         val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 1f, card.resources.displayMetrics
         ).coerceAtLeast(1f)
@@ -181,7 +257,8 @@ object MiuixWallpaperGlass {
             hostView = target,
             radii = radii,
             tintColor = tint,
-            borderColor = border,
+            borderColor = borderTop,
+            borderBottomColor = borderBottom,
             borderWidthPx = strokePx,
             drawBorder = true,
             blurRadiusDp = blurRadiusDp
@@ -197,9 +274,9 @@ object MiuixWallpaperGlass {
         drawBorder: Boolean = true,
         customTintAlpha: Int? = null
     ): Drawable {
-        val alpha = customTintAlpha ?: if (palette.isDark) 128 else 148
+        val alpha = customTintAlpha ?: NAV_GLASS_TINT_ALPHA
         val tint = ColorUtils.setAlphaComponent(palette.cardSurface, alpha)
-        val border = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 52 else 196)
+        val (borderTop, borderBottom) = resolveNavGlassBorderColors(palette)
         val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 1f, hostView.resources.displayMetrics
         ).coerceAtLeast(1f)
@@ -207,10 +284,11 @@ object MiuixWallpaperGlass {
             hostView = hostView,
             radii = radii,
             tintColor = tint,
-            borderColor = border,
+            borderColor = borderTop,
+            borderBottomColor = borderBottom,
             borderWidthPx = strokePx,
             drawBorder = drawBorder,
-            blurRadiusDp = 24f
+            blurRadiusDp = NAV_GLASS_BLUR_DP
         )
     }
 
@@ -249,14 +327,22 @@ object MiuixWallpaperGlass {
         val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 1f, hostView.resources.displayMetrics
         ).coerceAtLeast(1f)
+        val palette = MiuixViewStyler.resolvePalette(hostView.context)
+        val useNavGradient = borderColor == palette.glassBorderColor
+        val (bTop, bBottom) = if (useNavGradient) {
+            resolveNavGlassBorderColors(palette)
+        } else {
+            borderColor to borderColor
+        }
         return MiuixFrostedGlassDrawable(
             hostView = hostView,
             radii = FloatArray(8) { r },
             tintColor = ColorUtils.setAlphaComponent(baseColor, tintAlpha.coerceIn(0, 255)),
-            borderColor = borderColor,
+            borderColor = bTop,
+            borderBottomColor = bBottom,
             borderWidthPx = strokePx,
             drawBorder = drawBorder,
-            blurRadiusDp = 24f
+            blurRadiusDp = NAV_GLASS_BLUR_DP
         )
     }
 
@@ -304,13 +390,25 @@ object MiuixWallpaperGlass {
             parent.addView(backdrop, fabIndex)
         }
         backdrop.visibility = fab.visibility
-        backdrop.background = createTintedGlassDrawable(
+        val (borderTop, borderBottom) = resolveNavGlassBorderColors(palette)
+        val radiusPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 16f, fab.resources.displayMetrics
+        )
+        fab.shapeAppearanceModel = fab.shapeAppearanceModel.toBuilder()
+            .setAllCornerSizes(radiusPx)
+            .build()
+        val strokePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, 1f, fab.resources.displayMetrics
+        ).coerceAtLeast(1f)
+        backdrop.background = MiuixFrostedGlassDrawable(
             hostView = backdrop,
-            baseColor = palette.primary,
-            tintAlpha = 168,
-            borderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 96 else 210),
-            radiusDp = 16f,
-            drawBorder = true
+            radii = FloatArray(8) { radiusPx },
+            tintColor = ColorUtils.setAlphaComponent(palette.primary, NAV_GLASS_TINT_ALPHA),
+            borderColor = borderTop,
+            borderBottomColor = borderBottom,
+            borderWidthPx = strokePx,
+            drawBorder = true,
+            blurRadiusDp = NAV_GLASS_BLUR_DP
         )
         fab.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
         fab.imageTintList = android.content.res.ColorStateList.valueOf(palette.onPrimary)
@@ -330,7 +428,8 @@ object MiuixWallpaperGlass {
         private val borderColor: Int,
         private val borderWidthPx: Float,
         private val drawBorder: Boolean,
-        private val blurRadiusDp: Float = 24f
+        private val blurRadiusDp: Float = NAV_GLASS_BLUR_DP,
+        private val borderBottomColor: Int = borderColor
     ) : Drawable() {
 
         private val hostRef = WeakReference(hostView)
@@ -347,6 +446,7 @@ object MiuixWallpaperGlass {
             color = borderColor
             strokeWidth = borderWidthPx
         }
+        private var cachedBorderShaderH: Float = -1f
         private val viewLoc = IntArray(2)
         private val bgLoc = IntArray(2)
         private val dstRect = Rect()
@@ -405,6 +505,14 @@ object MiuixWallpaperGlass {
             if (drawBorder && borderWidthPx > 0f) {
                 val half = borderWidthPx * 0.5f
                 rectF.inset(half, half)
+                if (borderBottomColor != borderColor && cachedBorderShaderH != rectF.height()) {
+                    cachedBorderShaderH = rectF.height()
+                    borderPaint.shader = LinearGradient(
+                        0f, rectF.top, 0f, rectF.bottom,
+                        borderColor, borderBottomColor,
+                        Shader.TileMode.CLAMP
+                    )
+                }
                 clipPath.reset()
                 clipPath.addRoundRect(rectF, radii, Path.Direction.CW)
                 canvas.drawPath(clipPath, borderPaint)
@@ -471,6 +579,7 @@ object MiuixWallpaperGlass {
      * (via `drawContext.canvas.nativeCanvas`) aligned to exact screen coordinates.
      */
     @JvmStatic
+    @JvmOverloads
     fun drawLiveGlassOnCanvas(
         canvas: Canvas,
         hostView: View,
@@ -482,7 +591,8 @@ object MiuixWallpaperGlass {
         radiusPx: Float,
         tintColor: Int,
         borderColor: Int,
-        blurRadiusDp: Float = 24f
+        blurRadiusDp: Float = NAV_GLASS_BLUR_DP,
+        borderBottomColor: Int = borderColor
     ) {
         val w = widthPx.toInt()
         val h = heightPx.toInt()
@@ -566,12 +676,19 @@ object MiuixWallpaperGlass {
         val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 1f, hostView.resources.displayMetrics
         ).coerceAtLeast(1f)
+        rectF.inset(strokePx * 0.5f, strokePx * 0.5f)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = borderColor
             strokeWidth = strokePx
+            if (borderBottomColor != borderColor) {
+                shader = LinearGradient(
+                    0f, rectF.top, 0f, rectF.bottom,
+                    borderColor, borderBottomColor,
+                    Shader.TileMode.CLAMP
+                )
+            }
         }
-        rectF.inset(strokePx * 0.5f, strokePx * 0.5f)
         canvas.drawRoundRect(rectF, radiusPx, radiusPx, borderPaint)
     }
 

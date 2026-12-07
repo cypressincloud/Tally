@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 public final class XiaoAiHookConfig {
     private static final String PREF_NAME = "xiaoai_hook_prefs";
     private static final String KEY_ENABLED = "xiaoai_hijack_enabled";
+    private static final String KEY_AUTO_BOOKKEEPING_ENABLED = "xiaoai_auto_bookkeeping_enabled";
     private static final String KEY_FORCE_BOOKKEEPING = "xiaoai_force_bookkeeping";
     private static final String KEY_FALLBACK_AI_ENABLED = "xiaoai_fallback_ai_enabled";
     private static final String KEY_FALLBACK_AI_SILENT = "xiaoai_fallback_ai_silent";
@@ -22,6 +23,7 @@ public final class XiaoAiHookConfig {
     public static final String CONFIG_METHOD_GET = "getConfig";
     public static final String CONFIG_METHOD_SAVE_SCREENSHOT = "saveScreenshot";
     public static final String CONFIG_KEY_ENABLED = "enabled";
+    public static final String CONFIG_KEY_AUTO_BOOKKEEPING = "auto_bookkeeping_enabled";
     public static final String CONFIG_KEY_FORCE_BOOKKEEPING = "force_bookkeeping";
     public static final String CONFIG_KEY_FALLBACK_AI = "fallback_ai_enabled";
 
@@ -41,6 +43,7 @@ public final class XiaoAiHookConfig {
     public static final String EXTRA_RAW_PAYLOAD = "raw_payload";
     public static final String EXTRA_SCREENSHOT_BYTES = "screenshot_bytes";
     public static final String EXTRA_SCREENSHOT_PATH = "screenshot_path";
+    public static final String EXTRA_SOURCE_AUTO_BOOKKEEPING = "is_auto_bookkeeping";
 
     public static final String TARGET_BUDGET_PKG = "com.example.budgetapp";
     public static final String TARGET_VOICEASSIST_PKG = "com.miui.voiceassist";
@@ -59,6 +62,21 @@ public final class XiaoAiHookConfig {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_ENABLED, enabled)
+                .apply();
+    }
+
+    /** 是否接管小米钱包「自动记账」（微信/支付宝/短信/美团/抖音/滴滴/云闪付/小米支付） */
+    public static boolean isAutoBookkeepingEnabled(Context context) {
+        if (context == null) return false;
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_AUTO_BOOKKEEPING_ENABLED, false);
+    }
+
+    public static void setAutoBookkeepingEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_AUTO_BOOKKEEPING_ENABLED, enabled)
                 .apply();
     }
 
