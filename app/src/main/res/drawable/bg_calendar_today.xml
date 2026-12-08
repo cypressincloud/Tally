@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:insetLeft="4dp"
-    android:insetTop="4dp"
+    android:insetTop="3dp"
     android:insetRight="4dp"
-    android:insetBottom="4dp">
+    android:insetBottom="3dp">
 
     <shape android:shape="rectangle">
         <solid android:color="#FFFFFF" />
-        <corners android:radius="12dp"/>
+        <corners android:radius="11.5dp"/>
     </shape>
 </inset>

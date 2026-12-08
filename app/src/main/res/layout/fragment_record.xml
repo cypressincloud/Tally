@@ -285,7 +285,7 @@
         android:layout_below="@id/layout_week_header"
         android:layout_above="@id/btn_quick_record"
         android:layout_marginTop="2dp"
-        android:layout_marginBottom="28dp"
+        android:layout_marginBottom="56dp"
         android:overScrollMode="never"/>
 
     <androidx.cardview.widget.CardView
