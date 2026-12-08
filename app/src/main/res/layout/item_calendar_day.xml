@@ -5,8 +5,8 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp"
+    android:paddingTop="8.5dp"
+    android:paddingBottom="8.5dp"
     android:background="?attr/selectableItemBackground">
 
     <TextView
@@ -22,7 +22,8 @@
         android:id="@+id/tv_net_amount"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="11sp"   android:layout_marginTop="2dp"
+        android:textSize="10.5sp"
+        android:layout_marginTop="1.5dp"
         android:maxLines="1"
         android:textStyle="bold"
         android:ellipsize="end"

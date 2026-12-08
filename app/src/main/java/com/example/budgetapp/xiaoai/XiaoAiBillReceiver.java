@@ -8,6 +8,7 @@ import android.content.ServiceConnection;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
@@ -25,7 +26,9 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -39,6 +42,8 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
     private static final ExecutorService SERIAL_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final ExecutorService AI_REFINE_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    // 只在 SERIAL_EXECUTOR 上访问。
+    private static final RecentFallbackTransactions RECENT_FALLBACK_TRANSACTIONS = new RecentFallbackTransactions();
 
     // 匹配超级小爱卡片标题，例如 "支出38元-餐饮"、"收入120.5元-工资"
     private static final Pattern TITLE_PATTERN = Pattern.compile("(支出|收入)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*元?(?:\\s*[-—:：]\\s*(.+))?");
@@ -64,6 +69,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         }
 
         final Context appContext = context.getApplicationContext();
+        final long receivedAt = SystemClock.elapsedRealtime();
         final PendingResult pendingResult = goAsync();
 
         SERIAL_EXECUTOR.execute(() -> {
@@ -73,7 +79,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                 } else if (XiaoAiHookConfig.ACTION_XIAOAI_BILL_DETAIL.equals(action)) {
                     handleDetailBill(appContext, intent);
                 } else if (XiaoAiHookConfig.ACTION_XIAOAI_SCREENSHOT_FALLBACK.equals(action)) {
-                    handleFallbackScreenshot(appContext, intent);
+                    handleFallbackScreenshot(appContext, intent, receivedAt);
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "Failed to process XiaoAi bill broadcast", t);
@@ -454,7 +460,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
      * - 默认（静默入库关闭）：直接拉起 AiChatActivity，展示识别出的账单确认卡片（向量优先分类 + AI 兜底）；
      * - 开启静默入库后：后台调用内置 AI（视觉优先，OCR+文本降级）+ 本地向量模型优先分类，直接静默入账并联动资产与云同步。
      */
-    private void handleFallbackScreenshot(Context context, Intent intent) {
+    private void handleFallbackScreenshot(Context context, Intent intent, long receivedAt) {
         if (!XiaoAiHookConfig.isFallbackAiEnabled(context)) {
             return;
         }
@@ -591,19 +597,38 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
 
             // 静默入库模式：后台直接落库
             AppDatabase db = AppDatabase.getDatabase(context);
+            Map<String, Integer> occurrences = new HashMap<>();
             int savedCount = 0;
             String lastSummary = "";
             for (com.example.budgetapp.ai.TransactionDraft draft : validDrafts) {
                 Transaction tx = draft.toTransaction();
-                long txId = db.transactionDao().insertAndReturnId(tx);
-                if (tx.assetId > 0) {
-                    AssetAccount asset = db.assetAccountDao().getAssetByIdSync(tx.assetId);
-                    if (asset != null) {
-                        if (tx.type == 1) asset.amount += tx.amount;
-                        else if (tx.type == 0) asset.amount -= tx.amount;
-                        asset.updateTime = System.currentTimeMillis();
-                        db.assetAccountDao().update(asset);
+                String key = RecentFallbackTransactions.keyFor(tx);
+                String entryKey = null;
+                if (key != null) {
+                    // 按出现次数匹配上一批账单，允许一张截图里含有相同的多笔账单。
+                    entryKey = occurrences.merge(key, 1, Integer::sum) + "|" + key;
+                    int previousId = RECENT_FALLBACK_TRANSACTIONS.find(entryKey, receivedAt);
+                    if (previousId > 0 && key.equals(RecentFallbackTransactions.keyFor(
+                            db.transactionDao().getByIdSync(previousId)))) {
+                        logTrack(context, "[AI兜底] 跳过重复账单 txId=" + previousId);
+                        continue;
                     }
+                }
+                long txId = db.runInTransaction(() -> {
+                    long id = db.transactionDao().insertAndReturnId(tx);
+                    if (tx.assetId > 0) {
+                        AssetAccount asset = db.assetAccountDao().getAssetByIdSync(tx.assetId);
+                        if (asset != null) {
+                            if (tx.type == 1) asset.amount += tx.amount;
+                            else if (tx.type == 0) asset.amount -= tx.amount;
+                            asset.updateTime = System.currentTimeMillis();
+                            db.assetAccountDao().update(asset);
+                        }
+                    }
+                    return id;
+                });
+                if (entryKey != null) {
+                    RECENT_FALLBACK_TRANSACTIONS.remember(entryKey, (int) txId, receivedAt);
                 }
                 savedCount++;
                 String typeStr = tx.type == 1 ? "收入" : "支出";
