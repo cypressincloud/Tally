@@ -701,7 +701,7 @@ public class SettingsActivity extends AppCompatActivity {
         view.findViewById(R.id.tv_export).setOnClickListener(v -> {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             String timeStr = sdf.format(new Date()).replace(":", "-");
-            String fileName = "Tally " + timeStr + ".zip";
+            String fileName = "柏芸记账 " + timeStr + ".zip";
             exportLauncher.launch(fileName);
             dialog.dismiss();
         });
@@ -709,7 +709,7 @@ public class SettingsActivity extends AppCompatActivity {
         view.findViewById(R.id.tv_export_excel).setOnClickListener(v -> {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
             String timeStr = sdf.format(new Date());
-            String fileName = "Tally_账单_" + timeStr + ".csv";
+            String fileName = "柏芸记账_账单_" + timeStr + ".csv";
             exportExcelLauncher.launch(fileName);
             dialog.dismiss();
         });
@@ -785,7 +785,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (tvExportCategory != null) {
             tvExportCategory.setOnClickListener(v -> {
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", Locale.getDefault());
-                String fileName = "Tally_分类预设_" + sdf.format(new Date()) + ".json";
+                String fileName = "柏芸记账_分类预设_" + sdf.format(new Date()) + ".json";
                 exportCategoryJsonLauncher.launch(fileName);
                 dialog.dismiss();
             });

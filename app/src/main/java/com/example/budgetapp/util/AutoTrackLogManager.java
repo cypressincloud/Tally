@@ -611,7 +611,7 @@ public class AutoTrackLogManager {
 
     public static String formatExportText(List<LogEntry> entries, String filterSummary) {
         StringBuilder sb = new StringBuilder();
-        sb.append("--- Tally 运行日志 ---\n");
+        sb.append("--- 柏芸记账 运行日志 ---\n");
         if (filterSummary != null && !filterSummary.isEmpty()) {
             sb.append("筛选条件: ").append(filterSummary).append("\n");
         }

@@ -433,7 +433,7 @@ public class MainActivity extends AppCompatActivity {
                     if (which == 0) {
                         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
                         String timeStr = sdf.format(new Date()).replace(":", "-"); 
-                        String fileName = "Tally " + timeStr + ".zip";
+                        String fileName = "柏芸记账 " + timeStr + ".zip";
                         exportLauncher.launch(fileName);
                     }
                     else {

@@ -48,7 +48,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Tally 个人信息保护政策"
+                    android:text="柏芸记账 个人信息保护政策"
                     android:textStyle="bold"
                     android:textSize="18sp"
                     android:textColor="?android:attr/colorPrimary"/>
@@ -78,7 +78,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Tally（以下简称&quot;本应用&quot;或&quot;我们&quot;）深知个人信息对您的重要性，我们将按照法律法规要求，采取相应的安全保护措施，尽力保护您的个人信息安全可控。\n\n本政策适用于 Tally 应用的所有版本和功能。请您在使用本应用前，仔细阅读并充分理解本政策。如果您不同意本政策的内容，将可能导致本应用无法正常运行，或者无法达到我们拟达到的服务效果，您应立即停止访问/使用本应用。\n\n您使用或继续使用本应用，即意味着您同意我们按照本政策收集、使用、储存和分享您的相关信息。"
+                    android:text="柏芸记账（以下简称&quot;本应用&quot;或&quot;我们&quot;）深知个人信息对您的重要性，我们将按照法律法规要求，采取相应的安全保护措施，尽力保护您的个人信息安全可控。\n\n本政策适用于 柏芸记账 应用的所有版本和功能。请您在使用本应用前，仔细阅读并充分理解本政策。如果您不同意本政策的内容，将可能导致本应用无法正常运行，或者无法达到我们拟达到的服务效果，您应立即停止访问/使用本应用。\n\n您使用或继续使用本应用，即意味着您同意我们按照本政策收集、使用、储存和分享您的相关信息。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="6dp"
                     android:layout_marginTop="10dp"
@@ -277,7 +277,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="感谢您信任并使用 Tally！"
+                    android:text="感谢您信任并使用 柏芸记账！"
                     android:textSize="15sp"
                     android:textStyle="bold"
                     android:gravity="center"

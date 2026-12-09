@@ -224,7 +224,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="1. 进入千问开放平台「API Keys」页面\n2. 或直接访问：https://platform.qianwenai.com/home/api-keys\n3. 点击「创建 API Key」按钮\n4. 输入密钥名称（任意命名，如：Tally记账）\n5. 点击创建，复制生成的 Key"
+                        android:text="1. 进入千问开放平台「API Keys」页面\n2. 或直接访问：https://platform.qianwenai.com/home/api-keys\n3. 点击「创建 API Key」按钮\n4. 输入密钥名称（任意命名，如：柏芸记账记账）\n5. 点击创建，复制生成的 Key"
                         android:textSize="14sp"
                         android:lineSpacingExtra="6dp"
                         android:layout_marginTop="8dp"

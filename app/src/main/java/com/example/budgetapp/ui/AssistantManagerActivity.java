@@ -438,7 +438,7 @@ public class AssistantManagerActivity extends AppCompatActivity {
         com.example.budgetapp.util.CustomDialogHelper.builder(this)
                 .title("未获得 Shizuku 授权")
                 .message("需要 Shizuku 授权，才能免跳转激活无障碍服务并保持后台存活。")
-                .extra("如果之前误点了「拒绝」，请打开 Shizuku → 授权管理 → 找到 Tally → 允许；\n也可以直接点下方「重新申请」。")
+                .extra("如果之前误点了「拒绝」，请打开 Shizuku → 授权管理 → 找到 柏芸记账 → 允许；\n也可以直接点下方「重新申请」。")
                 .cancelText("取消")
                 .confirmText("重新申请")
                 .confirmColorRes(R.color.app_blue)

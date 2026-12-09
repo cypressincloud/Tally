@@ -89,7 +89,7 @@ public class AiAccountingClient {
      */
     public String answerLedgerQuestion(Context context, String question, String ledgerContext, List<String[]> recentQaHistory) throws Exception {
         ensureTextReady();
-        String systemPrompt = "你是 Tally 个人记账与查账助手。请严格依据下面提供的【本机账本真实数据】回答用户的查账、统计、预算与资产问题。\n"
+        String systemPrompt = "你是 柏芸记账 个人记账与查账助手。请严格依据下面提供的【本机账本真实数据】回答用户的查账、统计、预算与资产问题。\n"
                 + "规则：\n"
                 + "1. 严禁编造数据中不存在的账单、金额或日期；若数据中没有相关记录，请如实说明。\n"
                 + "2. 输出采用清晰易读的轻量 Markdown 结构：\n"

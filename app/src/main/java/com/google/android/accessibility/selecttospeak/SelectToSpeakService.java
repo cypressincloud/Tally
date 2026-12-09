@@ -1090,7 +1090,7 @@ public class SelectToSpeakService extends AccessibilityService {
             Notification.Builder builder = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ?
                     new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
             Notification notification = builder.setSmallIcon(R.drawable.ic_app_logo)
-                    .setContentTitle("Tally").setContentText("招财进宝 财源广进").setContentIntent(pendingIntent).setOngoing(true).build();
+                    .setContentTitle("柏芸记账").setContentText("招财进宝 财源广进").setContentIntent(pendingIntent).setOngoing(true).build();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
             } else {

@@ -33,7 +33,7 @@ public class UserNoticeActivity extends AppCompatActivity {
         // Github 链接复制逻辑
         findViewById(R.id.btn_copy_github).setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setText("https://github.com/cypressincloud/Tally");
+            cm.setText("https://github.com/cypressincloud/柏芸记账");
             Toast.makeText(this, "链接已复制到剪切板", Toast.LENGTH_SHORT).show();
         });
 
