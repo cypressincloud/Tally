@@ -28,7 +28,7 @@ import com.example.budgetapp.database.RenewalItem;
 import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.miuix.MiuixViewStyler;
 import com.example.budgetapp.miuix.MiuixWallpaperGlass;
-import com.example.budgetapp.util.CategoryManager;
+import com.example.budgetapp.util.MonthlyBudget;
 import com.example.budgetapp.util.HapticUtils;
 import com.example.budgetapp.util.ThemeConfig;
 
@@ -374,31 +374,6 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         return false;
     }
 
-    private float resolveMonthlyBudget(Context context, YearMonth month) {
-        SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        if (!prefs.getBoolean("is_budget_enabled", false)) return 0f;
-
-        long budgetStartTime = prefs.getLong("budget_start_time", 0);
-        if (budgetStartTime > 0) {
-            YearMonth startYM = YearMonth.from(Instant.ofEpochMilli(budgetStartTime)
-                    .atZone(ZoneId.systemDefault()).toLocalDate());
-            if (month.isBefore(startYM)) return 0f;
-        }
-
-        if (prefs.getBoolean("is_detailed_budget_enabled", false)) {
-            float sum = 0f;
-            List<String> cats = CategoryManager.getExpenseCategories(context);
-            for (String cat : cats) {
-                sum += prefs.getFloat("budget_cat_" + cat, 0f);
-            }
-            return sum;
-        } else {
-            String key = "budget_" + month.getYear() + "_" + month.getMonthValue();
-            float defaultBudget = prefs.getFloat("monthly_budget", 0f);
-            return prefs.getFloat(key, defaultBudget);
-        }
-    }
-
     @NonNull
     @Override
     public MonthPageViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -521,7 +496,7 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         int budgetSafeColor = ContextCompat.getColor(context, R.color.budget_safe_bg);
         MiuixViewStyler.Palette palette = isMiuixGlass ? MiuixViewStyler.resolvePalette(context) : null;
 
-        float monthlyBudget = resolveMonthlyBudget(context, month);
+        float monthlyBudget = MonthlyBudget.resolve(context, month);
         boolean isBudgetEnabled = monthlyBudget > 0f;
         LocalDate today = LocalDate.now();
         float density = context.getResources().getDisplayMetrics().density;

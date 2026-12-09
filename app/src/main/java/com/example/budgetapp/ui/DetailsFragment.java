@@ -370,6 +370,10 @@ public class DetailsFragment extends Fragment {
         if (appBarDetails != null) {
             final int collapseThresholdPx = Math.round(72f * getResources().getDisplayMetrics().density);
             appBarDetails.addOnOffsetChangedListener((appBar, verticalOffset) -> {
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(appBar.getContext())
+                        && vpDetailsPages != null) {
+                    com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(vpDetailsPages);
+                }
                 boolean collapsed = Math.abs(verticalOffset) > collapseThresholdPx;
                 if (collapsed != isTopBarCollapsed) {
                     isTopBarCollapsed = collapsed;

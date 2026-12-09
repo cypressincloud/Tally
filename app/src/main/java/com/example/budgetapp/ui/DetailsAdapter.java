@@ -120,7 +120,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
     }
 
     @NonNull
-    public ViewHolder createTransactionRow(@NonNull Context context, boolean includeGroupSpacing) {
+    public ViewHolder createTransactionRow(@NonNull Context context, boolean includeDateHeader) {
         // 动态创建一个 LinearLayout 包裹器，避免修改 XML
         LinearLayout wrapper = new LinearLayout(context);
         wrapper.setOrientation(LinearLayout.VERTICAL);
@@ -128,21 +128,22 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 动态创建一个日期头部 TextView
-        TextView tvHeader = new TextView(context);
-        tvHeader.setTextSize(13);
-        tvHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
-        tvHeader.setPadding(dpToPx(context, 20), includeGroupSpacing ? dpToPx(context, 16) : 0,
-                dpToPx(context, 20), dpToPx(context, 8));
-        tvHeader.setVisibility(View.GONE);
+        TextView tvHeader = null;
+        if (includeDateHeader) {
+            tvHeader = new TextView(context);
+            tvHeader.setTextSize(13);
+            tvHeader.setPadding(dpToPx(context, 20), dpToPx(context, 16),
+                    dpToPx(context, 20), dpToPx(context, 8));
+            tvHeader.setVisibility(View.GONE);
+            wrapper.addView(tvHeader);
+        }
 
         // 加载原本的卡片布局
         View cardView = LayoutInflater.from(context).inflate(R.layout.item_transaction_detail, wrapper, false);
 
-        wrapper.addView(tvHeader);
         wrapper.addView(cardView);
 
-        return new ViewHolder(wrapper, tvHeader, cardView, includeGroupSpacing);
+        return new ViewHolder(wrapper, tvHeader, cardView);
     }
 
     private float swipeTranslationX = 0f;
@@ -199,18 +200,19 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         boolean showCurrency = prefs.getBoolean("enable_currency", false);
 
-        if (isTop) {
-            holder.tvHeader.setVisibility(View.VISIBLE);
-            holder.tvHeader.setText(displayFormat.format(new Date(current.date)));
-            if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context)) {
-                boolean useLightBare = com.example.budgetapp.miuix.MiuixWallpaperGlass.shouldUseLightBareText(context);
-                com.example.budgetapp.miuix.MiuixViewStyler.applyBareWallpaperText(holder.tvHeader, useLightBare, true);
-            } else {
-                holder.tvHeader.setShadowLayer(0f, 0f, 0f, android.graphics.Color.TRANSPARENT);
-                holder.tvHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
+        TextView dateHeader = holder.tvHeader;
+        if (dateHeader != null) {
+            dateHeader.setVisibility(isTop ? View.VISIBLE : View.GONE);
+            if (isTop) {
+                dateHeader.setText(displayFormat.format(new Date(current.date)));
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context)) {
+                    boolean useLightBare = com.example.budgetapp.miuix.MiuixWallpaperGlass.shouldUseLightBareText(context);
+                    com.example.budgetapp.miuix.MiuixViewStyler.applyBareWallpaperText(dateHeader, useLightBare, true);
+                } else {
+                    dateHeader.setShadowLayer(0f, 0f, 0f, android.graphics.Color.TRANSPARENT);
+                    dateHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
+                }
             }
-        } else {
-            holder.tvHeader.setVisibility(View.GONE);
         }
 
         // ================= 2. 完美还原动态圆角与间距 =================
@@ -247,8 +249,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         }
 
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.cardView.getLayoutParams();
-        params.setMargins(dpToPx(context, 16), isTop ? dpToPx(context, 4) : 0, dpToPx(context, 16),
-                isBottom && holder.includeGroupSpacing ? dpToPx(context, 12) : 0);
+        params.setMargins(dpToPx(context, 16), isTop && dateHeader != null ? dpToPx(context, 4) : 0,
+                dpToPx(context, 16), isBottom && dateHeader != null ? dpToPx(context, 12) : 0);
         holder.cardView.setLayoutParams(params);
 
         // ================= 3. 数据绑定 =================
@@ -297,13 +299,9 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             holder.cardView.setEnabled(true);
             
             // 设置金额颜色
-            if (current.type == 2) {
-                holder.tvAmount.setTextColor(context.getColor(R.color.app_blue));
-            } else if (current.type == 1) {
-                holder.tvAmount.setTextColor(context.getColor(R.color.income_red));
-            } else {
-                holder.tvAmount.setTextColor(context.getColor(R.color.expense_green));
-            }
+            int amountColor = current.type == 2 ? R.color.app_blue
+                    : current.type == 1 ? R.color.income_red : R.color.expense_green;
+            holder.tvAmount.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, amountColor));
             
             // 恢复其他文字的正常颜色
             int textColorPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_primary);
@@ -403,17 +401,15 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
-        final boolean includeGroupSpacing;
-        TextView tvHeader;
+        final TextView tvHeader;
         View cardView;
         TextView tvDate, tvSubCategory, tvAmount, tvNote, tvAssetName;
         View viewIndicator;
         android.widget.ImageView ivAssetIcon;
         android.widget.LinearLayout llAssetInfo;
 
-        ViewHolder(View wrapper, TextView header, View card, boolean includeGroupSpacing) {
+        ViewHolder(View wrapper, TextView header, View card) {
             super(wrapper);
-            this.includeGroupSpacing = includeGroupSpacing;
             tvHeader = header;
             cardView = card;
             tvDate = card.findViewById(R.id.tv_detail_date);

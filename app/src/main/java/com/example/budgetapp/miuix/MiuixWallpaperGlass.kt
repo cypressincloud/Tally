@@ -23,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.cardview.widget.CardView
 import androidx.core.graphics.ColorUtils
+import androidx.recyclerview.widget.RecyclerView
 import com.example.budgetapp.R
 import com.example.budgetapp.util.ThemeConfig
 import java.lang.ref.WeakReference
@@ -59,191 +60,6 @@ object MiuixWallpaperGlass {
 
     @Volatile
     private var cachedTopDarkResult: Boolean = false
-
-    private val cachedSeedColors = java.util.concurrent.ConcurrentHashMap<String, Int>()
-
-    data class WallpaperMonetTones(
-        val primary: Int,
-        val onPrimary: Int,
-        val primaryContainer: Int,
-        val secondaryContainer: Int,
-        val onSecondaryContainer: Int,
-        val surfaceContainerHigh: Int,
-        val background: Int
-    )
-
-    /**
-     * Extract a vibrant Monet seed color from the active custom wallpaper for the current day/night mode.
-     */
-    @JvmStatic
-    fun extractActiveWallpaperSeedColor(context: Context): Int? {
-        val uriStr = ThemeConfig.resolveActiveMiuixCustomBgUri(context) ?: return null
-        return extractWallpaperSeedColor(context, uriStr)
-    }
-
-    /**
-     * Extract and cache a vibrant Monet seed color for a specific wallpaper URI (day or night),
-     * so switching between day/night wallpapers immediately switches the Monet palette.
-     */
-    @JvmStatic
-    fun extractWallpaperSeedColor(context: Context, uriStr: String?): Int? {
-        if (uriStr.isNullOrEmpty()) return null
-        cachedSeedColors[uriStr]?.let { return it }
-
-        val bmp: Bitmap?
-        var shouldRecycle = false
-        if (cachedWallpaperUri == uriStr && cachedWallpaperBitmap != null && cachedWallpaperBitmap?.isRecycled == false) {
-            bmp = cachedWallpaperBitmap
-        } else {
-            bmp = decodeSmallBitmapForUri(context, uriStr)
-            shouldRecycle = bmp != null
-        }
-        if (bmp == null || bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
-            return null
-        }
-        val seed = try {
-            val scale = min(112f / bmp.width, 112f / bmp.height).coerceAtMost(1f)
-            val sw = (bmp.width * scale).toInt().coerceAtLeast(16)
-            val sh = (bmp.height * scale).toInt().coerceAtLeast(16)
-            val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, sw, sh, true) else bmp
-            val extracted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                val wc = android.app.WallpaperColors.fromBitmap(small)
-                val candidates = listOfNotNull(
-                    wc.primaryColor.toArgb(),
-                    wc.secondaryColor?.toArgb(),
-                    wc.tertiaryColor?.toArgb()
-                )
-                pickBestAccentColor(candidates)
-            } else {
-                extractDominantColorFallback(small)
-            }
-            if (small !== bmp && !small.isRecycled) {
-                small.recycle()
-            }
-            extracted
-        } catch (_: Throwable) {
-            null
-        } finally {
-            if (shouldRecycle && !bmp.isRecycled) {
-                bmp.recycle()
-            }
-        }
-        if (seed != null) {
-            cachedSeedColors[uriStr] = seed
-        }
-        return seed
-    }
-
-    private fun decodeSmallBitmapForUri(context: Context, uriStr: String): Bitmap? {
-        return try {
-            val uri = Uri.parse(uriStr)
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            }
-            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
-            var sample = 1
-            while (opts.outWidth / sample > 224 || opts.outHeight / sample > 224) {
-                sample *= 2
-            }
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, decodeOpts)
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun pickBestAccentColor(candidates: List<Int>): Int? {
-        if (candidates.isEmpty()) return null
-        val hsl = FloatArray(3)
-        var best = candidates.first()
-        var bestScore = -1f
-        for ((idx, c) in candidates.withIndex()) {
-            ColorUtils.colorToHSL(c, hsl)
-            val sat = hsl[1]
-            val lum = hsl[2]
-            // Favor rich saturation and avoid near-black/near-white; slight preference for earlier rank
-            val lumPenalty = if (lum < 0.12f || lum > 0.90f) 0.35f else 1f
-            val rankBonus = if (idx == 0) 0.08f else 0f
-            val score = sat * lumPenalty + rankBonus
-            if (score > bestScore) {
-                bestScore = score
-                best = c
-            }
-        }
-        return best
-    }
-
-    private fun extractDominantColorFallback(bmp: Bitmap): Int {
-        val hsl = FloatArray(3)
-        var best = 0xFF3482FF.toInt()
-        var bestSat = -1f
-        val stepX = (bmp.width / 16).coerceAtLeast(1)
-        val stepY = (bmp.height / 16).coerceAtLeast(1)
-        var y = 0
-        while (y < bmp.height) {
-            var x = 0
-            while (x < bmp.width) {
-                val c = bmp.getPixel(x, y)
-                ColorUtils.colorToHSL(c, hsl)
-                if (hsl[2] in 0.18f..0.82f && hsl[1] > bestSat) {
-                    bestSat = hsl[1]
-                    best = c
-                }
-                x += stepX
-            }
-            y += stepY
-        }
-        return best
-    }
-
-    @JvmStatic
-    fun deriveMonetTones(seedColor: Int, isDark: Boolean): WallpaperMonetTones {
-        val hsl = FloatArray(3)
-        ColorUtils.colorToHSL(seedColor, hsl)
-        val hue = hsl[0]
-        val baseSat = hsl[1]
-        val accentSat = baseSat.coerceIn(0.32f, 0.78f)
-        val neutralSat = (baseSat * 0.16f).coerceIn(0.04f, 0.16f)
-
-        val primary = ColorUtils.HSLToColor(floatArrayOf(hue, accentSat, if (isDark) 0.74f else 0.42f))
-        val onPrimary = if (isDark) {
-            ColorUtils.HSLToColor(floatArrayOf(hue, (accentSat * 0.6f).coerceAtMost(0.5f), 0.16f))
-        } else {
-            Color.WHITE
-        }
-        val primaryContainer = ColorUtils.HSLToColor(
-            floatArrayOf(hue, (accentSat * 0.68f).coerceAtMost(0.65f), if (isDark) 0.28f else 0.90f)
-        )
-        val secondaryContainer = ColorUtils.HSLToColor(
-            floatArrayOf(hue, (accentSat * 0.36f).coerceAtMost(0.35f), if (isDark) 0.24f else 0.92f)
-        )
-        val onSecondaryContainer = ColorUtils.HSLToColor(
-            floatArrayOf(hue, (accentSat * 0.45f).coerceAtMost(0.45f), if (isDark) 0.90f else 0.18f)
-        )
-        val surfaceContainerHigh = ColorUtils.HSLToColor(
-            floatArrayOf(hue, neutralSat, if (isDark) 0.18f else 0.94f)
-        )
-        val background = if (isDark) {
-            Color.BLACK
-        } else {
-            ColorUtils.HSLToColor(floatArrayOf(hue, neutralSat * 0.7f, 0.97f))
-        }
-        return WallpaperMonetTones(
-            primary = primary,
-            onPrimary = onPrimary,
-            primaryContainer = primaryContainer,
-            secondaryContainer = secondaryContainer,
-            onSecondaryContainer = onSecondaryContainer,
-            surfaceContainerHigh = surfaceContainerHigh,
-            background = background
-        )
-    }
 
     /**
      * Sample the top 25% of the active custom wallpaper to determine whether bare text
@@ -347,7 +163,6 @@ object MiuixWallpaperGlass {
         cachedWallpaperUri = null
         cachedWallpaperBitmap = null
         cachedTopDarkUri = null
-        cachedSeedColors.clear()
     }
 
     @JvmStatic
@@ -378,10 +193,15 @@ object MiuixWallpaperGlass {
                 BitmapFactory.decodeStream(it, null, decodeOpts)
             } ?: return null
 
-            val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
-            if (scaled !== decoded) decoded.recycle()
+            val scaled = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            Canvas(scaled).drawBitmap(
+                decoded, null, Rect(0, 0, targetW, targetH), Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+            decoded.recycle()
 
-            fastStackBlur(scaled, 18)
+            val radius = (NAV_GLASS_BLUR_DP * dm.density * targetW / dm.widthPixels.coerceAtLeast(1))
+                .toInt().coerceAtLeast(1)
+            fastStackBlur(scaled, radius)
 
             cachedKey = key
             cachedBlurredBitmap = scaled
@@ -393,6 +213,30 @@ object MiuixWallpaperGlass {
 
     const val NAV_GLASS_BLUR_DP: Float = 25f
     const val NAV_GLASS_TINT_ALPHA: Int = 171 // 0.67f, matching MiuixFloatingNavBar
+
+    // Main tabs share a static wallpaper. A single blurred texture also works when Haze
+    // records a scrolling view hierarchy into its own render target.
+    private fun drawMainWallpaperBlur(
+        canvas: Canvas,
+        view: View,
+        screenX: Float,
+        screenY: Float,
+        hostLocation: IntArray,
+        destination: RectF,
+        paint: Paint
+    ): Boolean {
+        val root = view.rootView ?: return false
+        if (root.findViewById<View>(R.id.nav_host_fragment) == null) return false
+        val host = root.findViewById<View>(R.id.root_layout) ?: return false
+        if (host.width <= 0 || host.height <= 0) return false
+        val wallpaper = getBlurredWallpaper(view.context) ?: return false
+        host.getLocationOnScreen(hostLocation)
+        val left = hostLocation[0] - screenX
+        val top = hostLocation[1] - screenY
+        destination.set(left, top, left + host.width, top + host.height)
+        canvas.drawBitmap(wallpaper, null, destination, paint)
+        return true
+    }
 
     @JvmStatic
     fun resolveNavGlassBorderColors(palette: MiuixViewStyler.Palette): Pair<Int, Int> {
@@ -634,8 +478,11 @@ object MiuixWallpaperGlass {
         }
         private var cachedBorderShaderH: Float = -1f
         private val viewLoc = IntArray(2)
+        private var sampledScreenX = Int.MIN_VALUE
+        private var sampledScreenY = Int.MIN_VALUE
         private val bgLoc = IntArray(2)
         private val dstRect = Rect()
+        private val wallpaperDestination = RectF()
 
         private val blurNode: RenderNode? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RenderNode("MiuixRealTimeGlass")
@@ -672,8 +519,13 @@ object MiuixWallpaperGlass {
             val save = canvas.save()
             canvas.clipPath(clipPath)
 
-            val drewLiveGpu = drawRealTimeGpuBlur(canvas, view, b)
-            if (!drewLiveGpu) {
+            view.getLocationOnScreen(viewLoc)
+            sampledScreenX = viewLoc[0]
+            sampledScreenY = viewLoc[1]
+            val drewBlur = drawMainWallpaperBlur(
+                canvas, view, viewLoc[0].toFloat(), viewLoc[1].toFloat(), bgLoc, wallpaperDestination, bmpPaint
+            ) || drawRealTimeGpuBlur(canvas, view, b)
+            if (!drewBlur) {
                 val blurred = getBlurredWallpaper(view.context)
                 if (blurred != null && !blurred.isRecycled) {
                     view.getLocationOnScreen(viewLoc)
@@ -702,6 +554,16 @@ object MiuixWallpaperGlass {
                 clipPath.reset()
                 clipPath.addRoundRect(rectF, radii, Path.Direction.CW)
                 canvas.drawPath(clipPath, borderPaint)
+            }
+        }
+
+        internal fun invalidateIfMoved() {
+            val view = hostRef.get() ?: return
+            view.getLocationOnScreen(viewLoc)
+            if (viewLoc[0] != sampledScreenX || viewLoc[1] != sampledScreenY) {
+                sampledScreenX = viewLoc[0]
+                sampledScreenY = viewLoc[1]
+                invalidateSelf()
             }
         }
 
@@ -791,7 +653,13 @@ object MiuixWallpaperGlass {
         canvas.clipPath(clipPath)
 
         var drewLive = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        if (drawMainWallpaperBlur(
+                canvas, hostView, screenX, screenY, IntArray(2), RectF(),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+        ) {
+            drewLive = true
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             canvas.isHardwareAccelerated &&
             renderNode != null
         ) {
@@ -906,6 +774,29 @@ object MiuixWallpaperGlass {
                 invalidateGlassChildren(parent.getChildAt(i))
             }
         }
+    }
+
+    internal fun invalidateMovedGlassChildren(view: View) {
+        if (view.visibility != View.VISIBLE) return
+        (view.background as? MiuixFrostedGlassDrawable)?.invalidateIfMoved()
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                invalidateMovedGlassChildren(view.getChildAt(i))
+            }
+        }
+    }
+
+    @JvmStatic
+    fun refreshOnScroll(recyclerView: RecyclerView) {
+        if (!ThemeConfig.isMiuixCustomBgActive(recyclerView.context) ||
+            recyclerView.getTag(R.id.tag_miuix_glass_scroll) == true
+        ) return
+        recyclerView.setTag(R.id.tag_miuix_glass_scroll, true)
+        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dx != 0 || dy != 0) invalidateGlassChildren(rv)
+            }
+        })
     }
 
     private fun fastStackBlur(bitmap: Bitmap, radius: Int) {

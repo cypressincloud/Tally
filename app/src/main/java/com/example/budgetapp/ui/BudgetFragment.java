@@ -311,6 +311,7 @@ public class BudgetFragment extends Fragment {
             rv.setClipToPadding(false);
             rv.setPadding(0, 0, 0, 300); // 留出底部悬浮按钮的空间
             rv.setLayoutManager(new LinearLayoutManager(parent.getContext()));
+            com.example.budgetapp.miuix.MiuixWallpaperGlass.refreshOnScroll(rv);
             return new RecyclerView.ViewHolder(rv) {};
         }
 

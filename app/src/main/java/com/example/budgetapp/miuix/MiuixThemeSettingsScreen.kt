@@ -290,7 +290,7 @@ fun MiuixThemeSettingsScreen(
                                 }
                             }
                             Text(
-                                text = "仅设置单张壁纸时将全天候显示该模式；同时设置两张时自动随深浅色切换。",
+                                text = "仅设置一张壁纸时全天使用该壁纸，主题配色仍跟随深浅色与 Monet 设置。设置两张壁纸时随深浅色切换。",
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)

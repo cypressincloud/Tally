@@ -137,20 +137,9 @@ object ThemeConfig {
         else prefs.edit().putString(KEY_MIUIX_CUSTOM_BG_NIGHT, uri).apply()
     }
 
-    /**
-     * Resolve effective dark state in Miuix mode:
-     * When Miuix custom background is enabled and only day or only night wallpaper is set,
-     * lock to that mode (matching the default theme's custom background behavior).
-     */
     @JvmStatic
     fun isMiuixEffectiveDark(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_MIUIX_CUSTOM_BG_ENABLED, false)) {
-            val dayUri = prefs.getString(KEY_MIUIX_CUSTOM_BG_DAY, null)
-            val nightUri = prefs.getString(KEY_MIUIX_CUSTOM_BG_NIGHT, null)
-            if (dayUri != null && nightUri == null) return false
-            if (nightUri != null && dayUri == null) return true
-        }
         val colorMode = getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)
         val systemDark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -315,26 +304,10 @@ object ThemeConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val themeMode = resolveThemeMode(prefs)
         val delegateMode = when (themeMode) {
-            THEME_MODE_MIUIX -> {
-                if (prefs.getBoolean(KEY_MIUIX_CUSTOM_BG_ENABLED, false)) {
-                    val dayUri = prefs.getString(KEY_MIUIX_CUSTOM_BG_DAY, null)
-                    val nightUri = prefs.getString(KEY_MIUIX_CUSTOM_BG_NIGHT, null)
-                    when {
-                        dayUri != null && nightUri == null -> AppCompatDelegate.MODE_NIGHT_NO
-                        nightUri != null && dayUri == null -> AppCompatDelegate.MODE_NIGHT_YES
-                        else -> when (getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)) {
-                            MIUIX_COLOR_LIGHT, MIUIX_COLOR_MONET_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-                            MIUIX_COLOR_DARK, MIUIX_COLOR_MONET_DARK -> AppCompatDelegate.MODE_NIGHT_YES
-                            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                        }
-                    }
-                } else {
-                    when (getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)) {
-                        MIUIX_COLOR_LIGHT, MIUIX_COLOR_MONET_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-                        MIUIX_COLOR_DARK, MIUIX_COLOR_MONET_DARK -> AppCompatDelegate.MODE_NIGHT_YES
-                        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                    }
-                }
+            THEME_MODE_MIUIX -> when (getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)) {
+                MIUIX_COLOR_LIGHT, MIUIX_COLOR_MONET_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+                MIUIX_COLOR_DARK, MIUIX_COLOR_MONET_DARK -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
             THEME_MODE_CUSTOM_BG -> {
                 val dayUri = prefs.getString("custom_bg_day_uri", null)

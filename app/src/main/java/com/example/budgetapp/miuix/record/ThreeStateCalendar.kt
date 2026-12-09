@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -62,10 +64,13 @@ import com.nlf.calendar.Solar
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.RenewalItem
 import com.example.budgetapp.database.Transaction
+import com.example.budgetapp.miuix.FinanceColors
 import com.example.budgetapp.ui.DetailsAdapter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
@@ -166,6 +171,10 @@ internal fun ThreeStateCalendar(
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     summaries: Map<LocalDate, RecordCalendarTotals>,
+    dailyBudgets: Map<LocalDate, RecordDayBudget>,
+    showBudgetDates: Boolean,
+    showBudgetCard: Boolean,
+    budgetLoaded: Boolean,
     lunar: Map<LocalDate, String>,
     monthly: RecordCalendarTotals,
     filter: Int,
@@ -200,6 +209,7 @@ internal fun ThreeStateCalendar(
             val week = minOf((56.dp * scaledFont).roundToPx(), month / 6)
             CalendarAnchors(week, month, stretched)
         }
+        val backdropHeight = with(density) { anchors.stretched.toDp() } + footerHeight
         val motion = remember(anchors) { CalendarMotion(anchors, mode) }
         DisposableEffect(motion) { onDispose { motion.interrupt() } }
         val scope = rememberCoroutineScope()
@@ -252,9 +262,8 @@ internal fun ThreeStateCalendar(
             }
         )
         val colors = MiuixTheme.colorScheme
+        val wallpaper = LocalRecordWallpaper.current
         val calendarShape = RoundedCornerShape(bottomStart = calendarCorner, bottomEnd = calendarCorner)
-        val incomeColor = Color(0xFFE34E4E)
-        val expenseColor = Color(0xFF269B62)
         val onBill by rememberUpdatedState(openBill)
         val onBillLongPress by rememberUpdatedState(billActions)
         val billRows = remember {
@@ -266,36 +275,51 @@ internal fun ThreeStateCalendar(
         Layout(
             modifier = Modifier.fillMaxSize().clipToBounds(),
             content = {
-                Column(
-                    Modifier.fillMaxSize().clip(calendarShape).background(calendarBackground).then(dragModifier)
+                Box(
+                    Modifier.fillMaxSize().clip(calendarShape).then(dragModifier)
                 ) {
-                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                        CalendarPager(
-                            motion, inWeek, selection, today, summaries, lunar, filter, renewalItems,
-                            onPageDate, onSelectDate
+                    if (wallpaper) {
+                        // Keep the blur layer the same size as the calendar expands and collapses.
+                        RecordWallpaperBackdrop(
+                            Modifier.matchParentSize()
+                                .wrapContentHeight(Alignment.Top, unbounded = true)
+                                .height(backdropHeight)
                         )
                     }
-                    Box(
-                        Modifier.fillMaxWidth().height(footerHeight).semantics {
-                            contentDescription = "日历拖拽手柄"
-                            customActions = CalendarMode.entries.map { target ->
-                                val label = when (target) {
-                                    CalendarMode.WEEK -> "收起为周历"
-                                    CalendarMode.MONTH -> "显示普通月历"
-                                    CalendarMode.STRETCHED -> "拉伸月历"
-                                }
-                                CustomAccessibilityAction(label) {
-                                    motion.settle(scope, onSettled, target)
-                                    true
-                                }
-                            }
-                        },
-                        contentAlignment = Alignment.TopCenter
+                    Column(
+                        Modifier.fillMaxSize()
+                            .background(if (!wallpaper) calendarBackground else Color.Transparent)
                     ) {
+                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                            CalendarPager(
+                                motion, inWeek, selection, today, summaries,
+                                if (showBudgetDates) dailyBudgets else emptyMap(), lunar, filter, renewalItems,
+                                onPageDate, onSelectDate
+                            )
+                        }
                         Box(
-                            Modifier.padding(top = handleTop).size(36.dp, handleHeight)
-                                .clip(CircleShape).background(colors.outline.copy(alpha = 0.5f))
-                        )
+                            Modifier.fillMaxWidth().height(footerHeight).semantics {
+                                contentDescription = "日历拖拽手柄"
+                                customActions = CalendarMode.entries.map { target ->
+                                    val label = when (target) {
+                                        CalendarMode.WEEK -> "收起为周历"
+                                        CalendarMode.MONTH -> "显示普通月历"
+                                        CalendarMode.STRETCHED -> "拉伸月历"
+                                    }
+                                    CustomAccessibilityAction(label) {
+                                        motion.settle(scope, onSettled, target)
+                                        true
+                                    }
+                                }
+                            },
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(
+                                Modifier.padding(top = handleTop).size(36.dp, handleHeight)
+                                    .clip(CircleShape)
+                                    .background(colors.outline.copy(alpha = 0.5f))
+                            )
+                        }
                     }
                 }
                 LazyColumn(
@@ -306,10 +330,15 @@ internal fun ThreeStateCalendar(
                     contentPadding = PaddingValues(bottom = bottomClearance)
                 ) {
                     item(key = "monthly_totals") {
-                        MonthlySummary(monthly, filter, onFilter, incomeColor, expenseColor, summaryBackground)
+                        MonthlySummary(monthly, filter, onFilter, summaryBackground)
                     }
                     item(key = "lunar_date") {
                         LunarDateCard(selectedDate, summaryBackground)
+                    }
+                    if (showBudgetCard) {
+                        item(key = "day_budget") {
+                            DailyBudgetCard(selectedDate, today, dailyBudgets[selectedDate], budgetLoaded, summaryBackground)
+                        }
                     }
                     if (bills.isEmpty()) {
                         item(key = "empty_day") {
@@ -317,7 +346,16 @@ internal fun ThreeStateCalendar(
                                 Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("当日暂无账单", color = colors.onSurfaceVariantSummary, fontSize = 14.sp)
+                                Box {
+                                    if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize(), 16f)
+                                    Text(
+                                        "当日暂无账单",
+                                        modifier = if (!wallpaper) Modifier
+                                            else Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        color = colors.onSurfaceVariantSummary,
+                                        fontSize = 14.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -360,30 +398,71 @@ internal fun ThreeStateCalendar(
 }
 
 @Composable
+private fun DailyBudgetCard(
+    date: LocalDate,
+    today: LocalDate,
+    budget: RecordDayBudget?,
+    loaded: Boolean,
+    background: Color,
+) {
+    val colors = MiuixTheme.colorScheme
+    val title = if (date == today) "今日预算" else "${date.monthValue}月${date.dayOfMonth}日预算"
+    RecordSummaryCard(background) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(title, color = colors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (budget == null) {
+                Text(
+                    if (loaded) "当月暂无可用预算" else "正在加载",
+                    color = colors.onSurfaceVariantSummary,
+                    fontSize = 13.sp
+                )
+            } else {
+                val statusColor = if (budget.exceeded) FinanceColors.incomeRed else FinanceColors.expenseGreen
+                val amounts = String.format(Locale.getDefault(), "已用 %.2f / 日预算 %.2f", budget.spent, budget.limit)
+                Text(amounts, color = colors.onSurfaceVariantSummary, fontSize = 13.sp)
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    progress = budget.progress,
+                    height = 5.dp,
+                    colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = statusColor)
+                )
+                val status = if (budget.exceeded) "已超支" else "剩余"
+                Text(
+                    String.format(Locale.getDefault(), "%s %.2f", status, abs(budget.limit - budget.spent)),
+                    color = statusColor,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun LunarDateCard(date: LocalDate, background: Color) {
     val lunar = remember(date) {
         runCatching { Solar.fromYmd(date.year, date.monthValue, date.dayOfMonth).lunar }.getOrNull()
     } ?: return
     val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth()
-            .padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(background)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            "${lunar.monthInChinese}月${lunar.dayInChinese}",
-            color = colors.primary,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            "${lunar.yearInGanZhi}年 ${lunar.monthInGanZhi}月 ${lunar.dayInGanZhi}日",
-            color = colors.onSurfaceVariantSummary,
-            fontSize = 13.sp
-        )
+    RecordSummaryCard(background) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "${lunar.monthInChinese}月${lunar.dayInChinese}",
+                color = colors.primary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "${lunar.yearInGanZhi}年 ${lunar.monthInGanZhi}月 ${lunar.dayInGanZhi}日",
+                color = colors.onSurfaceVariantSummary,
+                fontSize = 13.sp
+            )
+        }
     }
 }
 
@@ -392,11 +471,11 @@ private fun MonthlySummary(
     totals: RecordCalendarTotals,
     filter: Int,
     onFilter: (Int) -> Unit,
-    incomeColor: Color,
-    expenseColor: Color,
     background: Color,
 ) {
     val colors = MiuixTheme.colorScheme
+    val pressColor = colors.onSurface.copy(alpha = 0.62f)
+    val pressIndication = remember(pressColor) { RecordSummaryIndication(pressColor) }
     val displaysHours = filter == 4
     val labels = listOf("收入", "支出", "结余", "加班")
     val filters = listOf(1, 2, 0, 3)
@@ -406,26 +485,51 @@ private fun MonthlySummary(
         formatSummary(totals.balance),
         if (displaysHours) String.format(Locale.US, "%.1fh", totals.overtimeHours) else formatSummary(totals.overtimePay)
     )
-    val valueColors = listOf(incomeColor, expenseColor, colors.primary, Color(0xFFE28A19))
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp)
-            .clip(RoundedCornerShape(16.dp)).background(background).padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        labels.indices.forEach { index ->
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
-                    .clickable { onFilter(filters[index]) }
-                    .padding(horizontal = 3.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(labels[index], color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
-                Text(
-                    values[index], color = valueColors[index], fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+    val valueColors = listOf(
+        FinanceColors.incomeRed,
+        FinanceColors.expenseGreen,
+        colors.primary,
+        FinanceColors.warning
+    )
+    RecordSummaryCard(background) {
+        Row(
+            Modifier.fillMaxWidth().padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            labels.indices.forEach { index ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                        .clickable(
+                            interactionSource = null,
+                            indication = pressIndication,
+                            role = Role.Button,
+                            onClick = { onFilter(filters[index]) }
+                        )
+                        .padding(horizontal = 3.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(labels[index], color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                    Text(
+                        values[index], color = valueColors[index], fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun RecordSummaryCard(background: Color, content: @Composable () -> Unit) {
+    val wallpaper = LocalRecordWallpaper.current
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (!wallpaper) background else Color.Transparent)
+    ) {
+        if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize(), 16f)
+        content()
     }
 }
 

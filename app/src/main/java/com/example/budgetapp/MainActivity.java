@@ -359,6 +359,7 @@ public class MainActivity extends AppCompatActivity {
                     if (inputStream != null) inputStream.close();
                     if (drawable != null) {
                         rootLayout.setBackground(drawable);
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.getBlurredWallpaper(this);
                         if (navHostFragment != null) {
                             navHostFragment.setBackgroundColor(android.graphics.Color.TRANSPARENT);
                         }
