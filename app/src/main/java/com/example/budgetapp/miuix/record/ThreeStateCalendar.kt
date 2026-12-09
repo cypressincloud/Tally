@@ -1,8 +1,8 @@
 package com.example.budgetapp.miuix.record
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -152,7 +152,7 @@ internal class CalendarMotion(val anchors: CalendarAnchors, initialMode: Calenda
             animate(
                 initialValue = height,
                 targetValue = end,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
             ) { value, _ -> height = value }
             height = end
             isSettling = false

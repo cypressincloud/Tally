@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright 2026, compose-miuix-ui contributors
+    SPDX-License-Identifier: Apache-2.0
+    JumpPrevious regular-weight outline, converted from Miuix's variable symbol to VectorDrawable.
+    Source: https://github.com/compose-miuix-ui/miuix/blob/16612b4c5830d8d6acd2d7ebea7bdb56161b512b/miuix-icons-symbol/src/commonMain/kotlin/top/yukonga/miuix/kmp/icon/symbol/JumpPrevious.kt
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1330"
+    android:viewportHeight="1330">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M673,223 Q663,213 652,213 Q641,213 631,224 L613,243 Q603,253 603,264 Q603,275 613,285 L987,659 L600,1046 Q590,1056 590,1067 Q590,1078 601,1088 L620,1106 Q631,1116 641.5,1116 Q652,1116 662,1106 L1088,680 Q1099,669 1099,658.5 Q1099,648 1088,638 Z
+                          M325,223 Q315,213 304,213 Q293,213 283,224 L265,243 Q255,253 255,264 Q255,275 265,285 L639,659 L252,1046 Q242,1056 242,1067 Q242,1078 253,1088 L272,1106 Q283,1116 293.5,1116 Q304,1116 314,1106 L740,680 Q751,669 751,658.5 Q751,648 740,638 Z" />
+</vector>

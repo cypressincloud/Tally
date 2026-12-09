@@ -881,7 +881,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                             (if (searchKeyword.isNotBlank()) ", 关键词=$searchKeyword" else "")
                         val text = AutoTrackLogManager.formatExportText(logs.reversed(), summary)
                         val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("Tally_Log", text))
+                        cm?.setPrimaryClip(ClipData.newPlainText("柏芸记账_Log", text))
                         Toast.makeText(activity, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
                     }
                 },
@@ -1166,7 +1166,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                                                     com.example.budgetapp.util.HapticUtils.tap(hostView)
                                                     val single = "[${entry.time}] [${entry.level}] [${entry.module}] $displaySource: ${entry.message}"
                                                     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cm?.setPrimaryClip(ClipData.newPlainText("Tally_Log_Item", single))
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("柏芸记账_Log_Item", single))
                                                     Toast.makeText(activity, "已复制该条日志", Toast.LENGTH_SHORT).show()
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 4.dp)

@@ -76,6 +76,23 @@ internal fun monthRows(month: YearMonth): Int =
 
 internal fun calendarRowSpacing(gridHeight: Float, rows: Int): Float = gridHeight / rows
 
+internal fun foldedCalendarRowTop(
+    row: Int,
+    selectedRow: Int,
+    monthSpacing: Float,
+    weekHeight: Float,
+    progress: Float,
+): Float {
+    // Both row groups share the fold progress, with a slightly quicker lift above the selected week.
+    val easedAmount = progress * (1f - progress)
+    val upperProgress = progress + 0.28f * easedAmount
+    val lowerProgress = progress + 0.10f * easedAmount
+    val spacingProgress = if (row < selectedRow) upperProgress else lowerProgress
+    val spacing = monthSpacing + (weekHeight - monthSpacing) * spacingProgress
+    val selectedTop = selectedRow * monthSpacing * (1f - upperProgress)
+    return selectedTop + (row - selectedRow) * spacing
+}
+
 private fun calendarPage(date: LocalDate, weekly: Boolean): Int {
     val delta = if (weekly) ChronoUnit.WEEKS.between(referenceStart, weekStart(date))
     else ChronoUnit.MONTHS.between(referenceMonth, YearMonth.from(date))
@@ -228,18 +245,13 @@ private fun CalendarGrid(
         val cellConstraints = bounds.copy(minHeight = cellHeight, maxHeight = cellHeight)
         val cells = measurables.map { it.measure(cellConstraints) }
         layout(bounds.maxWidth, bounds.maxHeight) {
-            val progress = if (rows == 1) 0f else motion.fold
-            val remaining = 1f - progress
-            val spacing = if (rows > 1 && motion.height > motion.anchors.month) {
-                calendarRowSpacing(motion.height, rows)
-            } else {
-                monthSpacing + (weekHeight - monthSpacing) * progress
-            }
-            val lift = selectedRow * spacing * (1f - remaining * remaining * remaining)
             cells.forEachIndexed { index, row ->
-                row.placeRelativeWithLayer(0, (index * spacing - lift).roundToInt()) {
-                    alpha = if (index < selectedRow) (1f - 1.65f * progress).coerceIn(0f, 1f) else 1f
+                val top = when {
+                    rows == 1 -> 0f
+                    motion.height > motion.anchors.month -> index * calendarRowSpacing(motion.height, rows)
+                    else -> foldedCalendarRowTop(index, selectedRow, monthSpacing, weekHeight, motion.fold)
                 }
+                row.placeRelative(0, top.roundToInt())
             }
         }
     }
@@ -305,9 +317,10 @@ private fun CalendarDay(
     val corner = 11.dp
     val shape = RoundedCornerShape(corner)
     val outlineTarget = if (selected && !isToday) 1f else 0f
+    val animateSelection = outlineTarget > 0f && animateOutline
     val animatedOutline by animateFloatAsState(
         targetValue = outlineTarget,
-        animationSpec = if (animateOutline) tween(durationMillis = 220, easing = FastOutSlowInEasing) else snap(),
+        animationSpec = if (animateSelection) tween(durationMillis = 220, easing = FastOutSlowInEasing) else snap(),
         label = "calendarDateOutline"
     )
     Box(
@@ -321,9 +334,8 @@ private fun CalendarDay(
                 }
             )
             .drawWithContent {
-                val progress = if (animateOutline) animatedOutline else outlineTarget
+                val progress = if (animateSelection) animatedOutline else outlineTarget
                 val selectionScale = 0.88f + 0.12f * progress
-                // A departing budget cell keeps its full-size fill while the outline fades.
                 val cellScale = if (budget != null && !selected) 1f else selectionScale
                 val cornerRadiusPx = corner.toPx()
                 if (budget != null) {
@@ -332,10 +344,10 @@ private fun CalendarDay(
                     }
                 }
                 drawContent()
-                if (isToday || selectedDate == today) return@drawWithContent
+                if (progress <= 0f) return@drawWithContent
                 val strokeWidth = 1.5.dp.toPx()
                 val inset = strokeWidth / 2f
-                if (progress > 0f && size.minDimension > strokeWidth) {
+                if (size.minDimension > strokeWidth) {
                     scale(cellScale) {
                         drawRoundRect(
                             color = accent,

@@ -4,9 +4,9 @@
 
 ## 1. 目标和范围
 
-让用户在 Tally 的记账页用一次纵向手势，在「看整月」「看所选日期的账单」和「展开月历」之间移动。手指拖到哪里，日历和账单面板就跟到哪里。选中的日期在三个状态间保持连续，收起时能看清它所在的那一行逐渐成为周历。
+让用户在 柏芸记账 的记账页用一次纵向手势，在「看整月」「看所选日期的账单」和「展开月历」之间移动。手指拖到哪里，日历和账单面板就跟到哪里。选中的日期在三个状态间保持连续，收起时能看清它所在的那一行逐渐成为周历。
 
-改动适用于 **MIUIX 主题的记账主页**。传统主题继续使用现有页面。外观采用 Tally 自己的日期格、收支标记、配色和账单样式。小米日历作为手势、裁剪和动画节奏的参考。
+改动适用于 **MIUIX 主题的记账主页**。传统主题继续使用现有页面。外观采用 柏芸记账 自己的日期格、收支标记、配色和账单样式。小米日历作为手势、裁剪和动画节奏的参考。
 
 ## 2. 页面与状态
 
@@ -83,4 +83,4 @@
 
 - 原始需求稿《Tally（MIUIX 主题）记账模块三段式日历重构方案》及后续评审意见。
 - 用户提供的小米日历视频和 `com.android.calendar` 真机对照。相同起点的对照中，约 190 像素、95 毫秒的短滑回到拉伸态，约 1870 像素、2 秒的长拖经过普通月态后进入周态。这两次操作用于对照手感，具体距离仅对应当时的设备和页面。
-- 现有 Tally 记账页、月历适配器及区间账单查询。[RecordFragment.java](../app/src/main/java/com/example/budgetapp/ui/RecordFragment.java) · [CalendarMonthPagerAdapter.java](../app/src/main/java/com/example/budgetapp/ui/CalendarMonthPagerAdapter.java) · [FinanceViewModel.java](../app/src/main/java/com/example/budgetapp/viewmodel/FinanceViewModel.java)
+- 现有 柏芸记账 记账页、月历适配器及区间账单查询。[RecordFragment.java](../app/src/main/java/com/example/budgetapp/ui/RecordFragment.java) · [CalendarMonthPagerAdapter.java](../app/src/main/java/com/example/budgetapp/ui/CalendarMonthPagerAdapter.java) · [FinanceViewModel.java](../app/src/main/java/com/example/budgetapp/viewmodel/FinanceViewModel.java)
