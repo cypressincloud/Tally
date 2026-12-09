@@ -157,6 +157,7 @@ private fun MiuixDateDetailScreen(
 
     var showOvertimeDialog by remember { mutableStateOf(false) }
     var deletingTransfer by remember { mutableStateOf<Transaction?>(null) }
+    val hideOvertime = remember(context) { ThemeConfig.isHideOvertimeEnabled(context) }
 
     val isDark = ThemeConfig.isMiuixEffectiveDark(context)
     val incomeColor = Color(if (isDark) 0xFFFF6B6B else 0xFFE53935)
@@ -171,14 +172,16 @@ private fun MiuixDateDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(end = 10.dp)
             ) {
-                MiuixTopBarCircleButton(
-                    imageVector = miuixOvertimeIcon,
-                    contentDescription = "记加班",
-                    onClick = {
-                        com.example.budgetapp.util.HapticUtils.tap(hostView)
-                        showOvertimeDialog = true
-                    }
-                )
+                if (!hideOvertime) {
+                    MiuixTopBarCircleButton(
+                        imageVector = miuixOvertimeIcon,
+                        contentDescription = "记加班",
+                        onClick = {
+                            com.example.budgetapp.util.HapticUtils.tap(hostView)
+                            showOvertimeDialog = true
+                        }
+                    )
+                }
                 MiuixTopBarCircleButton(
                     imageVector = MiuixIcons.Regular.Add,
                     contentDescription = "记一笔",

@@ -569,6 +569,32 @@ public class SettingsActivity extends AppCompatActivity {
             }
         }
 
+        // 隐藏加班逻辑
+        View btnOvertimeSetting = findViewById(R.id.btn_overtime_setting);
+        View dividerOvertimeSetting = findViewById(R.id.divider_overtime_setting);
+        boolean isHideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(this);
+        if (btnOvertimeSetting != null) {
+            btnOvertimeSetting.setVisibility(isHideOvertime ? View.GONE : View.VISIBLE);
+        }
+        if (dividerOvertimeSetting != null) {
+            dividerOvertimeSetting.setVisibility(isHideOvertime ? View.GONE : View.VISIBLE);
+        }
+        SwitchCompat switchHideOvertime = findViewById(R.id.switch_hide_overtime);
+        if (switchHideOvertime != null) {
+            switchHideOvertime.setChecked(isHideOvertime);
+            switchHideOvertime.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
+                com.example.budgetapp.util.ThemeConfig.setHideOvertimeEnabled(this, isChecked);
+                if (btnOvertimeSetting != null) {
+                    btnOvertimeSetting.setVisibility(isChecked ? View.GONE : View.VISIBLE);
+                }
+                if (dividerOvertimeSetting != null) {
+                    dividerOvertimeSetting.setVisibility(isChecked ? View.GONE : View.VISIBLE);
+                }
+                Toast.makeText(this, isChecked ? "已隐藏加班元素" : "已显示加班元素", Toast.LENGTH_SHORT).show();
+            });
+        }
+
         // 极简模式逻辑
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
         switchMinimalist = findViewById(R.id.switch_minimalist);
@@ -1384,8 +1410,16 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         android.widget.RadioGroup rgDisplay = view.findViewById(R.id.rg_default_display);
+        View rbOvertime = view.findViewById(R.id.rb_display_overtime);
+        boolean hideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(this);
+        if (rbOvertime != null) {
+            rbOvertime.setVisibility(hideOvertime ? View.GONE : View.VISIBLE);
+        }
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
         int currentMode = prefs.getInt("default_record_mode", 0);
+        if (hideOvertime && currentMode >= 3) {
+            currentMode = 0;
+        }
 
         switch (currentMode) {
             case 1: rgDisplay.check(R.id.rb_display_income); break;

@@ -516,21 +516,22 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val items = remember {
         listOf(
-            MiuixLicenseItem("Miuix (compose-miuix-ui)", "Apache 2.0", "澎湃风格 Compose UI 组件与图标库", "https://github.com/compose-miuix-ui/miuix"),
+            MiuixLicenseItem("Miuix (compose-miuix-ui)", "Apache 2.0", "澎湃风格 Compose UI 组件与图标库（miuix-android / miuix-icons-android）", "https://github.com/compose-miuix-ui/miuix"),
             MiuixLicenseItem("Haze (chrisbanes/haze)", "Apache 2.0", "渐进式实时高斯模糊顶栏与毛玻璃效果引擎", "https://github.com/chrisbanes/haze"),
-            MiuixLicenseItem("Jetpack Compose", "Apache 2.0", "Android 声明式 UI 框架与动画引擎", "https://developer.android.com/compose"),
+            MiuixLicenseItem("Jetpack Compose", "Apache 2.0", "Android 声明式 UI 框架、三态记账日历手势、年月视图转场与 Material Icons Extended", "https://developer.android.com/compose"),
             MiuixLicenseItem("Kotlin", "Apache 2.0", "Kotlin 编程语言与标准库支持", "https://kotlinlang.org/"),
-            MiuixLicenseItem("AndroidX & Jetpack", "Apache 2.0", "Room 数据库、ViewPager2、CoordinatorLayout、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile", "https://developer.android.com/jetpack"),
+            MiuixLicenseItem("Kotlin Coroutines", "Apache 2.0", "异步协程、状态流与后台线程调度支持", "https://github.com/Kotlin/kotlinx.coroutines"),
+            MiuixLicenseItem("AndroidX & Jetpack", "Apache 2.0", "Room 数据库、DocumentFile、ViewPager2、CoordinatorLayout、ConstraintLayout、CardView、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile", "https://developer.android.com/jetpack"),
             MiuixLicenseItem("Material Components for Android", "Apache 2.0", "Material Design 界面组件与主题样式", "https://github.com/material-components/material-components-android"),
             MiuixLicenseItem("MPAndroidChart", "Apache 2.0", "收支统计图表与可视化展示", "https://github.com/PhilJay/MPAndroidChart"),
             MiuixLicenseItem("Gson", "Apache 2.0", "JSON 数据序列化与备份解析", "https://github.com/google/gson"),
             MiuixLicenseItem("Apache POI", "Apache 2.0", "Excel 账单文件导入与导出支持", "https://poi.apache.org/"),
             MiuixLicenseItem("FlexboxLayout", "Apache 2.0", "分类与标签流式弹性布局", "https://github.com/google/flexbox-layout"),
-            MiuixLicenseItem("lunar-java (6tail)", "MIT", "农历与节假日日期计算", "https://github.com/6tail/lunar-java"),
-            MiuixLicenseItem("AndroidSVG", "Apache 2.0", "矢量图标渲染支持", "https://github.com/BigBadaboom/androidsvg"),
+            MiuixLicenseItem("lunar-java (6tail)", "MIT", "农历、干支纪年与节假日日期计算", "https://github.com/6tail/lunar-java"),
+            MiuixLicenseItem("AndroidSVG", "Apache 2.0", "资产自定义 SVG 矢量图标渲染支持", "https://github.com/BigBadaboom/androidsvg"),
             MiuixLicenseItem("Shizuku API", "Apache 2.0", "无障碍自动保活与免权限激活支持", "https://github.com/RikkaApps/Shizuku-API"),
             MiuixLicenseItem("ONNX Runtime", "MIT", "本地离线文本向量推理引擎", "https://github.com/microsoft/onnxruntime"),
-            MiuixLicenseItem("BAAI/bge-small-zh-v1.5", "MIT", "本地离线中文文本向量嵌入模型（智能分类）", "https://huggingface.co/BAAI/bge-small-zh-v1.5"),
+            MiuixLicenseItem("BAAI/bge-small-zh-v1.5", "MIT", "本地离线中文文本向量嵌入模型（无障碍智能分类）", "https://huggingface.co/BAAI/bge-small-zh-v1.5"),
             MiuixLicenseItem("ML Kit Text Recognition", "Apache 2.0", "本地中文 OCR 文字识别支持", "https://developers.google.com/ml-kit/vision/text-recognition"),
             MiuixLicenseItem("Xposed Framework API", "Apache 2.0", "澎湃 OS 小爱自动记账接管与 AI 记账劫持模块编译期接口", "https://github.com/rovo89/XposedBridge")
         )

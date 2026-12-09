@@ -99,6 +99,7 @@ fun MiuixSettingsScreen(
     val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
 
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
+    var hideOvertime by remember { mutableStateOf(ThemeConfig.isHideOvertimeEnabled(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
     var singleLineRemark by remember { mutableStateOf(ThemeConfig.isSingleLineRemarkEnabled(context)) }
     var hapticEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
@@ -112,10 +113,16 @@ fun MiuixSettingsScreen(
     val hostView = androidx.compose.ui.platform.LocalView.current
 
     val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
-    val displayItems = remember { listOf("结余", "收入", "支出", "加班") }
+    val displayItems = remember(hideOvertime) {
+        if (hideOvertime) listOf("结余", "收入", "支出") else listOf("结余", "收入", "支出", "加班")
+    }
     val quickItems = remember { listOf("进入账单详情页", "直接进入记一笔", "直接进入AI记账助手") }
     var displayMode by remember {
-        mutableIntStateOf(appPrefs.getInt("default_record_mode", 0).coerceIn(0, displayItems.lastIndex))
+        mutableIntStateOf(
+            appPrefs.getInt("default_record_mode", 0)
+                .let { if (hideOvertime && it >= 3) 0 else it }
+                .coerceIn(0, displayItems.lastIndex)
+        )
     }
     var quickMode by remember {
         mutableIntStateOf(appPrefs.getInt("quick_record_mode", 0).coerceIn(0, quickItems.lastIndex))
@@ -238,6 +245,24 @@ fun MiuixSettingsScreen(
                             }
                         )
                         SuperSwitch(
+                            title = "隐藏加班",
+                            summary = "开启后隐藏所有加班相关入口与统计",
+                            checked = hideOvertime,
+                            onCheckedChange = { checked ->
+                                hideOvertime = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
+                                ThemeConfig.setHideOvertimeEnabled(context, checked)
+                                if (checked && displayMode >= 3) {
+                                    displayMode = 0
+                                }
+                                Toast.makeText(
+                                    context,
+                                    if (checked) "已隐藏加班元素" else "已显示加班元素",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                        SuperSwitch(
                             title = "极简模式",
                             summary = "精简主界面视觉元素",
                             checked = minimalist,
@@ -282,10 +307,12 @@ fun MiuixSettingsScreen(
                             title = "自动续费设置",
                             onClick = { context.startActivity(Intent(context, AutoRenewalActivity::class.java)) }
                         )
-                        SuperArrow(
-                            title = "加班薪资标准",
-                            onClick = { subPage = 1 }
-                        )
+                        if (!hideOvertime) {
+                            SuperArrow(
+                                title = "加班薪资标准",
+                                onClick = { subPage = 1 }
+                            )
+                        }
                     }
                 }
 

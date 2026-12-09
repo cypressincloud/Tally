@@ -64,6 +64,8 @@ private val referenceStart = LocalDate.of(2000, 1, 3)
 private val referenceMonth = YearMonth.from(referenceStart)
 private const val referencePage = 12_000
 private const val pageCount = 24_001
+internal val recordCalendarMonths = referenceMonth.minusMonths(referencePage.toLong())..
+    referenceMonth.plusMonths((pageCount - 1 - referencePage).toLong())
 
 internal data class CalendarDateSelection(val date: LocalDate, val animateOutline: Boolean = false)
 

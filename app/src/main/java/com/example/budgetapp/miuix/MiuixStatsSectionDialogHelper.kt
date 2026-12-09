@@ -270,7 +270,11 @@ object MiuixStatsSectionDialogHelper {
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = item.subtitle,
+                                        text = if (item.key == "show_summary" && ThemeConfig.isHideOvertimeEnabled(context)) {
+                                            "文字版收支与结余汇总"
+                                        } else {
+                                            item.subtitle
+                                        },
                                         fontSize = 11.5.sp,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )

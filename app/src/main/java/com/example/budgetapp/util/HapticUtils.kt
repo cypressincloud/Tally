@@ -20,7 +20,7 @@ object HapticUtils {
         val summary: String
     ) {
         NAV_BAR("haptic_scope_nav_bar", "底部导航栏", "切换记账/预算/资产/明细/统计模块"),
-        CALENDAR("haptic_scope_calendar", "日历与日期切换", "点击日历日期、切换上/下月或周期"),
+        CALENDAR("haptic_scope_calendar", "日历与日期切换", "点击日历日期、跳转日期、切换上/下月或周期"),
         PICKER("haptic_scope_picker", "时间与滚轮选择器", "滚动年月日/时分滚轮与确认选择"),
         TAB_FILTER("haptic_scope_tab_filter", "分段标签与筛选", "切换年/月/周、收支类型及分类筛选"),
         BUTTON_ACTION("haptic_scope_button_action", "按钮与保存操作", "点击记一笔、保存账单、确认与错误提示"),

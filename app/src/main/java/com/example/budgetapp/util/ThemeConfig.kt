@@ -193,6 +193,7 @@ object ThemeConfig {
 
     const val KEY_UNIFIED_REMARK_MODE = "unified_remark_mode"
     const val KEY_SINGLE_LINE_REMARK = "single_line_remark"
+    const val KEY_HIDE_OVERTIME = "hide_overtime"
 
     /**
      * 统一备注与资产原色模式：
@@ -233,6 +234,23 @@ object ThemeConfig {
             .edit()
             .putBoolean(KEY_SINGLE_LINE_REMARK, enabled)
             .apply()
+    }
+
+    /** 隐藏加班开关（开启后隐藏项目中所有加班相关元素与入口） */
+    @JvmStatic
+    fun isHideOvertimeEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HIDE_OVERTIME, false)
+    }
+
+    @JvmStatic
+    fun setHideOvertimeEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit().putBoolean(KEY_HIDE_OVERTIME, enabled)
+        if (enabled && prefs.getInt("default_record_mode", 0) >= 3) {
+            editor.putInt("default_record_mode", 0)
+        }
+        editor.apply()
     }
 
     private val LEADING_NOTE_TIME_REGEX = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s*")
