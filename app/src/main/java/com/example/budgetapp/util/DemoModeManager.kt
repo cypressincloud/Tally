@@ -674,7 +674,7 @@ object DemoModeManager {
                 color = Color.parseColor("#9AA0AD")
                 textSize = 28f
             }
-            canvas.drawText("Tally 演示凭证 · 仅用于界面功能展示", 108f, (h - 140).toFloat(), footerPaint)
+            canvas.drawText("柏芸记账 演示凭证 · 仅用于界面功能展示", 108f, (h - 140).toFloat(), footerPaint)
 
             FileOutputStream(outFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)

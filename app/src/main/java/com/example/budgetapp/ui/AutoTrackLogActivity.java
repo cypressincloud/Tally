@@ -218,7 +218,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("--- Tally 自动记账适配日志 ---\n");
+        sb.append("--- 柏芸记账 自动记账适配日志 ---\n");
         sb.append("筛选应用: ").append(getAppName(currentFilter)).append("\n\n");
 
         for (AutoTrackLogManager.LogEntry entry : logs) {
@@ -296,7 +296,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
                     if (currentPos == RecyclerView.NO_POSITION) return;
 
                     StringBuilder sb = new StringBuilder();
-                    sb.append("--- Tally 单页适配日志 ---\n");
+                    sb.append("--- 柏芸记账 单页适配日志 ---\n");
                     sb.append("[").append(entry.time).append("] ").append(entry.message).append("\n\n");
 
                     int count = 0;

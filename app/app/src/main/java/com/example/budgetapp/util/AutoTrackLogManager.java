@@ -39,13 +39,13 @@ public class AutoTrackLogManager {
 
     public static boolean isLogEnabled(Context context) {
         if (context == null) return false;
-        return context.getSharedPreferences("TallySettings", Context.MODE_PRIVATE)
+        return context.getSharedPreferences("柏芸记账Settings", Context.MODE_PRIVATE)
                 .getBoolean("enable_auto_track_log", false);
     }
 
     public static void setLogEnabled(Context context, boolean enabled) {
         if (context == null) return;
-        context.getSharedPreferences("TallySettings", Context.MODE_PRIVATE)
+        context.getSharedPreferences("柏芸记账Settings", Context.MODE_PRIVATE)
                 .edit().putBoolean("enable_auto_track_log", enabled).apply();
     }
 

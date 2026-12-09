@@ -396,7 +396,7 @@ public class BackupManager {
                 if ("income".equals(typeStr)) {
                     t.type = 1;
                 } else if ("transfer".equals(typeStr)) {
-                    t.type = 2; // Tally 使用 2 代表互转
+                    t.type = 2; // 柏芸记账 使用 2 代表互转
                 } else {
                     t.type = 0;
                 }
@@ -440,7 +440,7 @@ public class BackupManager {
                 t.remark = ""; // 贯彻策略：原生备注留空
 
                 if (t.type == 2) {
-                    // 如果是资产互转，Tally的规则是 "类别为资产互转，note为 A账户 -> B账户"
+                    // 如果是资产互转，柏芸记账的规则是 "类别为资产互转，note为 A账户 -> B账户"
                     t.category = "资产互转";
                     t.subCategory = "";
                     String toAccId = entry.optString("toAccountId", "");

@@ -213,7 +213,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("--- Tally 自动记账适配日志 ---\n");
+        sb.append("--- 柏芸记账 自动记账适配日志 ---\n");
         sb.append("筛选应用: ").append(getAppName(currentFilter)).append("\n\n");
 
         for (AutoTrackLogManager.LogEntry entry : logs) {
@@ -222,7 +222,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
         }
 
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip = ClipData.newPlainText("Tally_AutoTrack_Log", sb.toString());
+        ClipData clip = ClipData.newPlainText("柏芸记账_AutoTrack_Log", sb.toString());
         if (clipboard != null) {
             clipboard.setPrimaryClip(clip);
             Toast.makeText(this, "已复制 " + logs.size() + " 条日志到剪贴板", Toast.LENGTH_SHORT).show();
@@ -284,7 +284,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
                     if (currentPos == RecyclerView.NO_POSITION) return;
 
                     StringBuilder sb = new StringBuilder();
-                    sb.append("--- Tally 单页适配日志 ---\n");
+                    sb.append("--- 柏芸记账 单页适配日志 ---\n");
                     sb.append("[").append(entry.time).append("] ").append(entry.message).append("\n\n");
 
                     int count = 0;
@@ -301,7 +301,7 @@ public class AutoTrackLogActivity extends AppCompatActivity {
                     }
 
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager) v.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                    android.content.ClipData clip = android.content.ClipData.newPlainText("Tally_Page_Log", sb.toString());
+                    android.content.ClipData clip = android.content.ClipData.newPlainText("柏芸记账_Page_Log", sb.toString());
                     if (clipboard != null) {
                         clipboard.setPrimaryClip(clip);
                         android.widget.Toast.makeText(v.getContext(), "已复制本页 " + count + " 条节点(含时间戳)", android.widget.Toast.LENGTH_SHORT).show();
