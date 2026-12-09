@@ -122,7 +122,7 @@ object MiuixDefaultPageEntry {
 }
 
 @Composable
-private fun MiuixDefaultPageScreen(onBack: () -> Unit) {
+internal fun MiuixDefaultPageScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(DefaultPageActivity.PREF_NAME, Context.MODE_PRIVATE) }
     val pageLabels = remember { listOf("记账", "明细", "预算", "资产", "统计") }
@@ -195,8 +195,9 @@ object MiuixAboutEntry {
 }
 
 @Composable
-private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
+internal fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
+    val navigator = LocalMiuixSettingsNavigator.current
     val transactions by viewModel.allTransactions.observeAsState(emptyList())
     val versionName = remember {
         try {
@@ -480,12 +481,18 @@ private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                         SuperArrow(
                             title = "用户须知",
                             summary = "功能说明与默认配置",
-                            onClick = { context.startActivity(Intent(context, UserNoticeActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.UserNotice)
+                                    ?: context.startActivity(Intent(context, UserNoticeActivity::class.java))
+                            }
                         )
                         SuperArrow(
                             title = "AI 记账使用指南",
                             summary = "API 配置与使用技巧",
-                            onClick = { context.startActivity(Intent(context, AiGuideActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.AiGuide)
+                                    ?: context.startActivity(Intent(context, AiGuideActivity::class.java))
+                            }
                         )
                     }
                 }
@@ -500,7 +507,10 @@ private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                         SuperArrow(
                             title = "隐私政策",
                             summary = "本地存储与数据安全说明",
-                            onClick = { context.startActivity(Intent(context, PrivacyPolicyActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.PrivacyPolicy)
+                                    ?: context.startActivity(Intent(context, PrivacyPolicyActivity::class.java))
+                            }
                         )
                         SuperArrow(
                             title = "GitHub 开源地址",
@@ -518,12 +528,18 @@ private fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                         SuperArrow(
                             title = "开源许可",
                             summary = "Miuix、Room、MPAndroidChart 等",
-                            onClick = { context.startActivity(Intent(context, OpenSourceLicenseActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.OpenSourceLicense)
+                                    ?: context.startActivity(Intent(context, OpenSourceLicenseActivity::class.java))
+                            }
                         )
                         SuperArrow(
                             title = "赞赏与支持",
                             summary = "请开发者喝杯咖啡",
-                            onClick = { context.startActivity(Intent(context, DonateActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.Donate)
+                                    ?: context.startActivity(Intent(context, DonateActivity::class.java))
+                            }
                         )
                     }
                 }
@@ -607,7 +623,7 @@ object MiuixPhotoBackupEntry {
 }
 
 @Composable
-private fun MiuixPhotoBackupScreen(
+internal fun MiuixPhotoBackupScreen(
     pathText: String,
     onPickFolder: () -> Unit,
     onBack: () -> Unit
@@ -685,7 +701,7 @@ object MiuixSecurityEntry {
 }
 
 @Composable
-private fun MiuixSecurityScreen(
+internal fun MiuixSecurityScreen(
     biometricState: MutableState<Boolean>,
     onRequestEnableBiometric: () -> Unit,
     onBack: () -> Unit
@@ -809,7 +825,7 @@ object MiuixBudgetManagementEntry {
 }
 
 @Composable
-private fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
+internal fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
 
@@ -986,7 +1002,7 @@ object MiuixWebdavEntry {
 }
 
 @Composable
-private fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) {
+internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) {
     val prefs = remember { activity.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE) }
     var url by remember { mutableStateOf(prefs.getString("webdav_url", "") ?: "") }
     var username by remember { mutableStateOf(prefs.getString("webdav_username", "") ?: "") }

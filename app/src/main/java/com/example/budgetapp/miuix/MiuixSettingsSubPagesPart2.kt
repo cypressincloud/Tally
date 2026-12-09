@@ -88,8 +88,9 @@ object MiuixAutoAssetEntry {
 }
 
 @Composable
-private fun MiuixAutoAssetScreen(onBack: () -> Unit) {
+internal fun MiuixAutoAssetScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val navigator = LocalMiuixSettingsNavigator.current
     val displayPrefs = remember { context.getSharedPreferences("asset_display_prefs", Context.MODE_PRIVATE) }
 
     var autoEnabled by remember { mutableStateOf(AutoAssetManager.isEnabled(context)) }
@@ -168,7 +169,10 @@ private fun MiuixAutoAssetScreen(onBack: () -> Unit) {
                         )
                         SuperArrow(
                             title = "资产分类设置",
-                            onClick = { context.startActivity(Intent(context, AssetCategorySettingsActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.AssetCategorySettings)
+                                    ?: context.startActivity(Intent(context, AssetCategorySettingsActivity::class.java))
+                            }
                         )
                     }
                 }
@@ -346,7 +350,7 @@ private val AllCurrencies = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MiuixCurrencySettingsScreen(onBack: () -> Unit) {
+internal fun MiuixCurrencySettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
 
@@ -494,7 +498,7 @@ object MiuixCategorySettingsEntry {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
+internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var subCatEnabled by remember { mutableStateOf(CategoryManager.isSubCategoryEnabled(context)) }
     var detailedEnabled by remember { mutableStateOf(CategoryManager.isDetailedCategoryEnabled(context)) }
@@ -800,7 +804,7 @@ object MiuixAutoTrackLogEntry {
 }
 
 @Composable
-private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> Unit) {
+internal fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> Unit) {
     val hostView = androidx.compose.ui.platform.LocalView.current
     var appLogEnabled by remember { mutableStateOf(AutoTrackLogManager.isAppLogEnabled(activity)) }
     var a11yCaptureEnabled by remember { mutableStateOf(AutoTrackLogManager.isLogEnabled(activity)) }

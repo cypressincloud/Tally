@@ -88,7 +88,7 @@ import kotlin.math.roundToInt
 
 internal val MiuixModuleTopBarHeight = 56.dp
 internal val MiuixModuleTopBarContentOffset = 4.dp
-internal val MiuixModuleTitleStartPadding = 22.dp
+internal val MiuixModuleTitleStartPadding = 28.dp
 internal val MiuixModuleContentTopSpacing = 16.dp
 internal val MiuixTopBarActionSize = 42.dp
 internal val MiuixTopBarActionIconSize = 24.dp
@@ -1417,7 +1417,7 @@ object MiuixViewStyler {
         if (quickRecordFab != null) {
             row.addView(
                 buildPillBtn(
-                    icon = MiuixIcons.Regular.Edit,
+                    icon = MiuixIcons.Regular.Add,
                     desc = "记一笔",
                     marginEnd = 0,
                     onClick = { quickRecordFab.performClick() },
@@ -1470,7 +1470,7 @@ object MiuixViewStyler {
             setContent {
                 BudgetMiuixTheme {
                     Icon(
-                        imageVector = MiuixIcons.Regular.Edit,
+                        imageVector = MiuixIcons.Regular.Add,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.size(21.dp)

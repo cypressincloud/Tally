@@ -4,38 +4,22 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,31 +27,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.budgetapp.ui.AboutActivity
-import com.example.budgetapp.ui.AiSettingActivity
+import com.example.budgetapp.MainActivity
 import com.example.budgetapp.ui.AssistantManagerActivity
-import com.example.budgetapp.ui.AutoAssetActivity
-import com.example.budgetapp.ui.AutoRenewalActivity
-import com.example.budgetapp.ui.AutoTrackLogActivity
-import com.example.budgetapp.ui.BudgetManagementActivity
-import com.example.budgetapp.ui.CategorySettingsActivity
-import com.example.budgetapp.ui.CurrencySettingsActivity
-import com.example.budgetapp.ui.DefaultPageActivity
-import com.example.budgetapp.ui.PhotoBackupSettingsActivity
-import com.example.budgetapp.ui.RecurringTransactionActivity
-import com.example.budgetapp.ui.SecuritySettingsActivity
-import com.example.budgetapp.ui.ThemeSettingsActivity
-import com.example.budgetapp.ui.WebdavSettingsActivity
 import com.example.budgetapp.util.ThemeConfig
+import com.example.budgetapp.viewmodel.FinanceViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
@@ -82,6 +52,7 @@ object MiuixSettingsEntry {
     fun attach(activity: ComponentActivity, callbacks: MiuixSettingsCallbacks) {
         activity.setContent {
             MiuixSettingsScreen(
+                activity = activity,
                 onBack = { activity.finish() },
                 callbacks = callbacks
             )
@@ -91,6 +62,7 @@ object MiuixSettingsEntry {
 
 @Composable
 fun MiuixSettingsScreen(
+    activity: ComponentActivity,
     onBack: () -> Unit,
     callbacks: MiuixSettingsCallbacks
 ) {
@@ -99,6 +71,7 @@ fun MiuixSettingsScreen(
     val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
 
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
+    var customBgActive by remember { mutableStateOf(ThemeConfig.isMiuixCustomBgActive(context)) }
     var hideOvertime by remember { mutableStateOf(ThemeConfig.isHideOvertimeEnabled(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
     var singleLineRemark by remember { mutableStateOf(ThemeConfig.isSingleLineRemarkEnabled(context)) }
@@ -128,10 +101,17 @@ fun MiuixSettingsScreen(
         mutableIntStateOf(appPrefs.getInt("quick_record_mode", 0).coerceIn(0, quickItems.lastIndex))
     }
 
+    val refreshRootSummary: () -> Unit = {
+        colorMode = ThemeConfig.getMiuixColorMode(context)
+        customBgActive = ThemeConfig.isMiuixCustomBgActive(context)
+        hapticEnabled = com.example.budgetapp.util.HapticUtils.isEnabled(context)
+        hapticScopeVersion++
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                colorMode = ThemeConfig.getMiuixColorMode(context)
+                refreshRootSummary()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -139,60 +119,53 @@ fun MiuixSettingsScreen(
     }
 
     val colorModeLabel = ThemeConfig.MIUIX_COLOR_MODE_LABELS.getOrElse(colorMode) { "跟随系统" }
-
-    var subPage by remember { mutableIntStateOf(0) } // 0=主设置, 1=加班薪资标准, 2=数据备份与恢复, 3=振动控件细分
-    var renderedSubPage by remember { mutableIntStateOf(0) }
-    if (subPage != 0) {
-        renderedSubPage = subPage
-    }
-    val mainParallax by animateFloatAsState(
-        targetValue = if (subPage != 0) 1f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        label = "settingsSubPageParallax"
-    )
-    BackHandler(enabled = subPage != 0) {
-        hapticEnabled = com.example.budgetapp.util.HapticUtils.isEnabled(context)
-        hapticScopeVersion++
-        subPage = 0
+    val navState = rememberMiuixNavStackState<MiuixSettingsRoute>(MiuixSettingsRoute.Root)
+    val financeViewModel = remember(activity) {
+        ViewModelProvider(activity)[FinanceViewModel::class.java]
     }
 
-    // 主设置页始终保持在组合树中，退出子页时完整保留滚动位置与标题栏折叠状态
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = -size.width * 0.12f * mainParallax
+    CompositionLocalProvider(
+        LocalMiuixSettingsNavigator provides { route -> navState.push(route) }
+    ) {
+        MiuixNavStackHost(
+            state = navState,
+            onPoppedToRoot = refreshRootSummary
+        ) { route ->
+            val popPage: () -> Unit = {
+                if (!navState.pop()) {
+                    onBack()
                 }
-        ) {
-            MiuixAdaptiveScaffold(
-            title = "设置",
-            onBack = onBack,
-            colorMode = colorMode
-        ) { paddingValues, listState ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                end = 12.dp,
-                top = paddingValues.calculateTopPadding() + 10.dp,
-                bottom = paddingValues.calculateBottomPadding() + 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-                item {
-                    SmallTitle(text = "外观与体验")
-                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        SuperArrow(
-                            title = "主题设置",
-                            summary = "Miuix · $colorModeLabel",
-                            onClick = { context.startActivity(Intent(context, ThemeSettingsActivity::class.java)) }
-                        )
-                        SuperArrow(
-                            title = "应用默认页面设置",
-                            onClick = { context.startActivity(Intent(context, DefaultPageActivity::class.java)) }
-                        )
+            }
+            when (route) {
+                MiuixSettingsRoute.Root -> key(customBgActive) {
+                    MiuixAdaptiveScaffold(
+                        title = "设置",
+                        onBack = onBack,
+                        colorMode = colorMode
+                    ) { paddingValues, listState ->
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = paddingValues.calculateTopPadding() + 10.dp,
+                                bottom = paddingValues.calculateBottomPadding() + 16.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item {
+                                SmallTitle(text = "外观与体验")
+                                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                                    SuperArrow(
+                                        title = "主题设置",
+                                        summary = "Miuix · $colorModeLabel",
+                                        onClick = { navState.push(MiuixSettingsRoute.ThemeSettings) }
+                                    )
+                                    SuperArrow(
+                                        title = "应用默认页面设置",
+                                        onClick = { navState.push(MiuixSettingsRoute.DefaultPage) }
+                                    )
                         SuperDropdown(
                             title = "记账界面默认显示",
                             summary = displayItems[displayMode],
@@ -231,7 +204,7 @@ fun MiuixSettingsScreen(
                             SuperArrow(
                                 title = "振动控件细分",
                                 summary = "已开启 $enabledHapticScopeCount/${hapticScopes.size} 项（导航栏、日历、选择器等）",
-                                onClick = { subPage = 3 }
+                                onClick = { navState.push(MiuixSettingsRoute.HapticSettings) }
                             )
                         }
                         SuperSwitch(
@@ -264,7 +237,7 @@ fun MiuixSettingsScreen(
                         )
                         SuperSwitch(
                             title = "极简模式",
-                            summary = "精简主界面视觉元素",
+                            summary = "开启后隐藏记账页设置按钮，改为长按底部「统计」进入设置",
                             checked = minimalist,
                             onCheckedChange = { checked ->
                                 minimalist = checked
@@ -285,32 +258,32 @@ fun MiuixSettingsScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "分类预设设置",
-                            onClick = { context.startActivity(Intent(context, CategorySettingsActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.CategorySettings) }
                         )
                         SuperArrow(
                             title = "预算管理设置",
-                            onClick = { context.startActivity(Intent(context, BudgetManagementActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.BudgetManagement) }
                         )
                         SuperArrow(
                             title = "资产设置",
-                            onClick = { context.startActivity(Intent(context, AutoAssetActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.AutoAsset) }
                         )
                         SuperArrow(
                             title = "货币单位设置",
-                            onClick = { context.startActivity(Intent(context, CurrencySettingsActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.CurrencySettings) }
                         )
                         SuperArrow(
                             title = "周期记账设置",
-                            onClick = { context.startActivity(Intent(context, RecurringTransactionActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.RecurringTransaction) }
                         )
                         SuperArrow(
                             title = "自动续费设置",
-                            onClick = { context.startActivity(Intent(context, AutoRenewalActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.AutoRenewal) }
                         )
                         if (!hideOvertime) {
                             SuperArrow(
                                 title = "加班薪资标准",
-                                onClick = { subPage = 1 }
+                                onClick = { navState.push(MiuixSettingsRoute.OvertimeSettings) }
                             )
                         }
                     }
@@ -321,7 +294,7 @@ fun MiuixSettingsScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "AI 记账配置",
-                            onClick = { context.startActivity(Intent(context, AiSettingActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.AiSetting) }
                         )
                         SuperArrow(
                             title = "记账助手设置",
@@ -329,7 +302,7 @@ fun MiuixSettingsScreen(
                         )
                         SuperArrow(
                             title = "日志",
-                            onClick = { context.startActivity(Intent(context, AutoTrackLogActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.AutoTrackLog) }
                         )
                     }
                 }
@@ -339,19 +312,19 @@ fun MiuixSettingsScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "数据备份与恢复",
-                            onClick = { subPage = 2 }
+                            onClick = { navState.push(MiuixSettingsRoute.BackupRestore) }
                         )
                         SuperArrow(
                             title = "WebDAV 云端备份",
-                            onClick = { context.startActivity(Intent(context, WebdavSettingsActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.WebdavSettings) }
                         )
                         SuperArrow(
                             title = "照片备注设置",
-                            onClick = { context.startActivity(Intent(context, PhotoBackupSettingsActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.PhotoBackup) }
                         )
                         SuperArrow(
                             title = "密码与生物识别",
-                            onClick = { context.startActivity(Intent(context, SecuritySettingsActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.SecuritySettings) }
                         )
                         SuperSwitch(
                             title = "演示数据",
@@ -386,49 +359,167 @@ fun MiuixSettingsScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "关于",
-                            onClick = { context.startActivity(Intent(context, AboutActivity::class.java)) }
+                            onClick = { navState.push(MiuixSettingsRoute.About) }
                         )
                     }
                 }
-            }
-        }
-        }
+                        }
+                    }
+                }
 
-        if (mainParallax > 0.001f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.14f * mainParallax))
-            )
-        }
-
-        AnimatedVisibility(
-            visible = subPage != 0,
-            enter = slideInHorizontally(
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                initialOffsetX = { fullWidth -> fullWidth }
-            ) + fadeIn(animationSpec = tween(durationMillis = 160)),
-            exit = slideOutHorizontally(
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                targetOffsetX = { fullWidth -> fullWidth }
-            ) + fadeOut(animationSpec = tween(durationMillis = 180))
-        ) {
-            when (renderedSubPage) {
-                1 -> MiuixOvertimeSettingsPage(onBack = { subPage = 0 })
-                2 -> MiuixBackupRestorePage(
-                    onBack = { subPage = 0 },
-                    onAction = { key -> callbacks.onBackupAction(key) }
-                )
-                3 -> MiuixHapticSettingsPage(
-                    onBack = {
-                        hapticEnabled = com.example.budgetapp.util.HapticUtils.isEnabled(context)
-                        hapticScopeVersion++
-                        subPage = 0
+                MiuixSettingsRoute.ThemeSettings -> MiuixThemeSettingsScreen(
+                    onBack = popPage,
+                    onSwitchOutOfMiuix = {
+                        val intent = Intent(activity, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        }
+                        activity.startActivity(intent)
+                        activity.finish()
                     }
                 )
+                MiuixSettingsRoute.DefaultPage -> MiuixDefaultPageScreen(onBack = popPage)
+                MiuixSettingsRoute.HapticSettings -> MiuixHapticSettingsPage(
+                    onBack = {
+                        refreshRootSummary()
+                        popPage()
+                    }
+                )
+                MiuixSettingsRoute.CategorySettings -> MiuixCategorySettingsScreen(onBack = popPage)
+                MiuixSettingsRoute.BudgetManagement -> MiuixBudgetManagementScreen(onBack = popPage)
+                MiuixSettingsRoute.AutoAsset -> MiuixAutoAssetScreen(onBack = popPage)
+                MiuixSettingsRoute.AssetCategorySettings -> MiuixAssetCategorySettingsScreen(onBack = popPage)
+                MiuixSettingsRoute.CurrencySettings -> MiuixCurrencySettingsScreen(onBack = popPage)
+                MiuixSettingsRoute.RecurringTransaction -> MiuixRecurringTransactionScreen(
+                    viewModel = financeViewModel,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.AutoRenewal -> MiuixAutoRenewalScreen(onBack = popPage)
+                MiuixSettingsRoute.OvertimeSettings -> MiuixOvertimeSettingsPage(onBack = popPage)
+                MiuixSettingsRoute.AiSetting -> MiuixAiSettingScreen(onBack = popPage)
+                is MiuixSettingsRoute.AiModelManager -> MiuixAiModelManagerScreen(
+                    modelType = route.modelType,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.AiCategoryRule -> MiuixAiCategoryRuleScreen(onBack = popPage)
+                MiuixSettingsRoute.AiGuide -> MiuixAiGuideScreen(onBack = popPage)
+                MiuixSettingsRoute.AutoTrackLog -> MiuixAutoTrackLogScreen(
+                    activity = activity,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.BackupRestore -> MiuixBackupRestorePage(
+                    onBack = popPage,
+                    onAction = { key -> callbacks.onBackupAction(key) }
+                )
+                MiuixSettingsRoute.WebdavSettings -> MiuixWebdavScreen(
+                    activity = activity,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.PhotoBackup -> MiuixPhotoBackupHost(onBack = popPage)
+                MiuixSettingsRoute.SecuritySettings -> MiuixSecurityHost(
+                    activity = activity,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.About -> MiuixAboutScreen(
+                    viewModel = financeViewModel,
+                    onBack = popPage
+                )
+                MiuixSettingsRoute.UserNotice -> MiuixUserNoticeScreen(onBack = popPage)
+                MiuixSettingsRoute.PrivacyPolicy -> MiuixPrivacyPolicyScreen(onBack = popPage)
+                MiuixSettingsRoute.OpenSourceLicense -> MiuixOpenSourceLicenseScreen(onBack = popPage)
+                MiuixSettingsRoute.Donate -> MiuixDonateScreen(onBack = popPage)
+                MiuixSettingsRoute.KeywordSetting -> MiuixKeywordSettingScreen(onBack = popPage)
             }
         }
     }
+}
+
+@Composable
+private fun MiuixPhotoBackupHost(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
+    var pathText by remember {
+        mutableStateOf(
+            MiuixPhotoBackupEntry.resolveDisplayPath(context, prefs.getString("photo_backup_uri", "") ?: "")
+        )
+    }
+    val openDocTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+            }
+            prefs.edit().putString("photo_backup_uri", uri.toString()).apply()
+            pathText = MiuixPhotoBackupEntry.resolveDisplayPath(context, uri.toString())
+            Toast.makeText(context, "路径已设置", Toast.LENGTH_SHORT).show()
+        }
+    }
+    MiuixPhotoBackupScreen(
+        pathText = pathText,
+        onPickFolder = { openDocTreeLauncher.launch(null) },
+        onBack = onBack
+    )
+}
+
+@Composable
+private fun MiuixSecurityHost(activity: ComponentActivity, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
+    val biometricState = remember { mutableStateOf(prefs.getBoolean("biometric_enabled", false)) }
+
+    val requestEnableBiometric: () -> Unit = {
+        val biometricManager = BiometricManager.from(context)
+        val status = biometricManager.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        )
+        val hostActivity = activity as? FragmentActivity
+        if (status == BiometricManager.BIOMETRIC_SUCCESS && hostActivity != null) {
+            val executor = ContextCompat.getMainExecutor(context)
+            val biometricPrompt = BiometricPrompt(
+                hostActivity,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        Toast.makeText(context.applicationContext, "验证错误: $errString", Toast.LENGTH_SHORT).show()
+                        biometricState.value = false
+                    }
+
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        prefs.edit().putBoolean("biometric_enabled", true).apply()
+                        Toast.makeText(context.applicationContext, "指纹验证成功，已开启", Toast.LENGTH_SHORT).show()
+                        biometricState.value = true
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                        Toast.makeText(context.applicationContext, "验证失败，请重试", Toast.LENGTH_SHORT).show()
+                        biometricState.value = false
+                    }
+                }
+            )
+            val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("验证指纹")
+                .setSubtitle("请验证以开启生物识别登录功能")
+                .setNegativeButtonText("取 消")
+                .build()
+            biometricPrompt.authenticate(promptInfo)
+        } else {
+            Toast.makeText(context, "设备不支持或未录入指纹识别", Toast.LENGTH_LONG).show()
+            biometricState.value = false
+        }
+    }
+
+    MiuixSecurityScreen(
+        biometricState = biometricState,
+        onRequestEnableBiometric = requestEnableBiometric,
+        onBack = onBack
+    )
 }
 
 @Composable

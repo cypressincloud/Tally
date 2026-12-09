@@ -90,7 +90,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
@@ -306,7 +306,7 @@ class MiuixRecordPage(
                     onClick = { openDatePicker(hostView) }
                 )
                 MiuixTopBarCircleButton(
-                    imageVector = MiuixIcons.Regular.Edit,
+                    imageVector = MiuixIcons.Regular.Add,
                     contentDescription = "记一笔",
                     onClick = { quickRecord.accept(view) },
                     onLongClickLabel = "AI 记账",

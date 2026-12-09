@@ -381,7 +381,7 @@
         android:layout_alignParentEnd="true"
         android:layout_marginEnd="24dp"
         android:layout_marginBottom="0dp"
-        android:src="@drawable/ic_qs_record"
+        android:src="@android:drawable/ic_input_add"
         android:contentDescription="记一笔"
         app:backgroundTint="@color/app_blue"
         app:tint="@color/real_white"

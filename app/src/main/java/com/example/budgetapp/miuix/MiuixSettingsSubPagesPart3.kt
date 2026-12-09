@@ -91,8 +91,9 @@ object MiuixAiSettingEntry {
 }
 
 @Composable
-private fun MiuixAiSettingScreen(onBack: () -> Unit) {
+internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val navigator = LocalMiuixSettingsNavigator.current
     val initial = remember { AiConfig.load(context) }
     val screenshotMgr = remember { ScreenshotAutoSaveManager(context) }
     val appPrefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
@@ -132,7 +133,10 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
             MiuixTopBarCircleButton(
                 imageVector = MiuixIcons.Regular.Help,
                 contentDescription = "配置指南",
-                onClick = { context.startActivity(Intent(context, AiGuideActivity::class.java)) },
+                onClick = {
+                    navigator?.invoke(MiuixSettingsRoute.AiGuide)
+                        ?: context.startActivity(Intent(context, AiGuideActivity::class.java))
+                },
                 modifier = Modifier.padding(end = 14.dp)
             )
         }
@@ -361,11 +365,17 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = "模型预设管理",
-                            onClick = { context.startActivity(Intent(context, AiModelManagerActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.AiModelManager())
+                                    ?: context.startActivity(Intent(context, AiModelManagerActivity::class.java))
+                            }
                         )
                         SuperArrow(
                             title = "AI 分类关键字规则",
-                            onClick = { context.startActivity(Intent(context, AiCategoryRuleActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.AiCategoryRule)
+                                    ?: context.startActivity(Intent(context, AiCategoryRuleActivity::class.java))
+                            }
                         )
                         SuperArrow(
                             title = "AI 识别提示词编辑",
@@ -373,7 +383,10 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
                         )
                         SuperArrow(
                             title = "AI 记账配置指南",
-                            onClick = { context.startActivity(Intent(context, AiGuideActivity::class.java)) }
+                            onClick = {
+                                navigator?.invoke(MiuixSettingsRoute.AiGuide)
+                                    ?: context.startActivity(Intent(context, AiGuideActivity::class.java))
+                            }
                         )
                     }
                 }
@@ -448,10 +461,11 @@ private fun MiuixAiSettingScreen(onBack: () -> Unit) {
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
                         showProfilePicker = false
-                        context.startActivity(
-                            Intent(context, AiModelManagerActivity::class.java)
-                                .putExtra("model_type", currentModelType)
-                        )
+                        navigator?.invoke(MiuixSettingsRoute.AiModelManager(currentModelType))
+                            ?: context.startActivity(
+                                Intent(context, AiModelManagerActivity::class.java)
+                                    .putExtra("model_type", currentModelType)
+                            )
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -685,7 +699,7 @@ object MiuixAutoRenewalEntry {
 }
 
 @Composable
-private fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
+internal fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val config = remember { AssistantConfig(context) }
     var itemsList by remember { mutableStateOf(config.renewalList) }
@@ -915,7 +929,7 @@ object MiuixRecurringTransactionEntry {
 }
 
 @Composable
-private fun MiuixRecurringTransactionScreen(
+internal fun MiuixRecurringTransactionScreen(
     viewModel: FinanceViewModel,
     onBack: () -> Unit
 ) {
