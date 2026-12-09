@@ -745,6 +745,10 @@ public class FinanceViewModel extends AndroidViewModel {
         return rangeTransactions;
     }
 
+    public LiveData<List<Transaction>> observeTransactionsInRange(long startMillis, long endMillis) {
+        return transactionDao.getTransactionsByRangeLive(startMillis, endMillis);
+    }
+
     /**
      * 直接获取指定时间段的总收支（用于顶部面板统计）
      */

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +84,7 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -434,18 +436,43 @@ fun MiuixTopBarCircleButton(
     imageVector: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val progress = LocalMiuixTopBarBlurProgress.current
     val isDark = LocalMiuixTopBarIsDark.current || ThemeConfig.isMiuixEffectiveDark(context)
+    val icon: @Composable () -> Unit = {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.size(MiuixTopBarActionIconSize)
+        )
+    }
+    val button: @Composable () -> Unit = {
+        if (onLongClick == null) {
+            IconButton(onClick = onClick, modifier = Modifier.size(MiuixTopBarActionSize), content = icon)
+        } else {
+            Box(
+                Modifier.size(MiuixTopBarActionSize).combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClickLabel = onLongClickLabel,
+                    onLongClick = onLongClick
+                ),
+                contentAlignment = Alignment.Center
+            ) { icon() }
+        }
+    }
 
     if (isCustomBg) {
         val alphaInt = ((if (isDark) 128 else 156) + (28 * progress).toInt()).coerceIn(0, 255)
         Box(
             modifier = modifier
-                .size(42.dp)
+                .size(MiuixTopBarActionSize)
                 .miuixLiveGlass(
                     isCircle = true,
                     tintAlpha = alphaInt,
@@ -454,17 +481,7 @@ fun MiuixTopBarCircleButton(
                 .clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            IconButton(
-                onClick = onClick,
-                modifier = Modifier.size(42.dp)
-            ) {
-                Icon(
-                    imageVector = imageVector,
-                    contentDescription = contentDescription,
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            button()
         }
         return
     }
@@ -478,7 +495,7 @@ fun MiuixTopBarCircleButton(
 
     Box(
         modifier = modifier
-            .size(42.dp)
+            .size(MiuixTopBarActionSize)
             .shadow(
                 elevation = (4f * progress).dp,
                 shape = CircleShape,
@@ -490,17 +507,7 @@ fun MiuixTopBarCircleButton(
             .border(0.6.dp, pillBorderColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.size(42.dp)
-        ) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = contentDescription,
-                tint = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+        button()
     }
 }
 
@@ -868,7 +875,7 @@ fun MiuixAdaptiveScaffold(
                                     imageVector = MiuixIcons.Regular.ChevronBackward,
                                     contentDescription = "返回",
                                     onClick = onBack,
-                                    modifier = Modifier.padding(start = 14.dp)
+                                    modifier = Modifier.padding(start = MiuixTopBarActionEdgePadding)
                                 )
                             },
                             actions = actions

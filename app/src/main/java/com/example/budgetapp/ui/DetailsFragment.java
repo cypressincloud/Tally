@@ -507,26 +507,29 @@ public class DetailsFragment extends Fragment {
         CharSequence current = tvTopTitle.getText();
         if (current != null && target.contentEquals(current)) return;
 
+        final float titleOffset = com.example.budgetapp.miuix.MiuixViewStyler.moduleTopBarContentOffsetPx(tvTopTitle.getContext());
         tvTopTitle.animate().cancel();
         if (!animate) {
+            com.example.budgetapp.miuix.MiuixViewStyler.applyModuleTitleTypography(tvTopTitle, isTopBarCollapsed);
             tvTopTitle.setText(target);
             tvTopTitle.setAlpha(1f);
-            tvTopTitle.setTranslationY(0f);
+            tvTopTitle.setTranslationY(titleOffset);
             return;
         }
         final float slidePx = 6f * getResources().getDisplayMetrics().density;
         final boolean toPeriod = isTopBarCollapsed;
         tvTopTitle.animate()
                 .alpha(0f)
-                .translationY(toPeriod ? -slidePx : slidePx)
+                .translationY(titleOffset + (toPeriod ? -slidePx : slidePx))
                 .setDuration(110)
                 .withEndAction(() -> {
                     if (tvTopTitle == null) return;
+                    com.example.budgetapp.miuix.MiuixViewStyler.applyModuleTitleTypography(tvTopTitle, toPeriod);
                     tvTopTitle.setText(target);
-                    tvTopTitle.setTranslationY(toPeriod ? slidePx : -slidePx);
+                    tvTopTitle.setTranslationY(titleOffset + (toPeriod ? slidePx : -slidePx));
                     tvTopTitle.animate()
                             .alpha(1f)
-                            .translationY(0f)
+                            .translationY(titleOffset)
                             .setDuration(140)
                             .start();
                 })

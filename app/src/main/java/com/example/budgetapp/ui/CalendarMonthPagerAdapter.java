@@ -298,7 +298,7 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         return map;
     }
 
-    private static String getLunarText(LocalDate date) {
+    public static String getLunarText(LocalDate date) {
         String cached = LUNAR_CACHE.get(date);
         if (cached != null) return cached;
         String netText = "";
@@ -341,7 +341,7 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         return Color.GRAY;
     }
 
-    private static boolean isRenewalDate(RenewalItem item, LocalDate targetDate) {
+    public static boolean isRenewalDate(RenewalItem item, LocalDate targetDate) {
         if ("Month".equals(item.period)) {
             return targetDate.getDayOfMonth() == item.day;
         } else if ("Year".equals(item.period)) {

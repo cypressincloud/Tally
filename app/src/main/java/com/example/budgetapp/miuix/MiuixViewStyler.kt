@@ -86,6 +86,18 @@ import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
+import kotlin.math.roundToInt
+
+internal val MiuixModuleTopBarHeight = 56.dp
+internal val MiuixModuleTopBarContentOffset = 4.dp
+internal val MiuixModuleTitleStartPadding = 22.dp
+internal val MiuixModuleContentTopSpacing = 16.dp
+internal val MiuixTopBarActionSize = 42.dp
+internal val MiuixTopBarActionIconSize = 24.dp
+internal val MiuixTopBarActionEdgePadding = 14.dp
+internal val MiuixTopBarActionSpacing = 6.dp
+internal const val MIUIX_MODULE_TITLE_SIZE_SP = 28
+internal const val MIUIX_MODULE_TITLE_WEIGHT = 600
 
 object MiuixViewStyler {
 
@@ -653,6 +665,14 @@ object MiuixViewStyler {
             }
             attachMiuixTopBarActions(context, root.findViewById(R.id.tv_top_title), palette, actions, statusBarTopPx)
         }
+        root.findViewById<View>(R.id.card_month_summary)?.let { summary ->
+            val params = summary.layoutParams as? ViewGroup.MarginLayoutParams
+            val spacing = dpToPx(context, MiuixModuleContentTopSpacing.value).toInt()
+            if (params != null && params.topMargin != spacing) {
+                params.topMargin = spacing
+                summary.layoutParams = params
+            }
+        }
         root.findViewById<ViewPager2>(R.id.vp_budget)?.let { vp ->
             root.findViewById<com.google.android.material.tabs.TabLayout>(R.id.tab_layout_budget)?.let { tabLayout ->
                 if (tabLayout.visibility == View.VISIBLE) {
@@ -919,7 +939,7 @@ object MiuixViewStyler {
         statusBarTopPx: Int = 0
     ) {
         if (titleView == null || actions.isEmpty()) return
-        val titleHeightPx = dpToPx(context, 56f).toInt()
+        val titleHeightPx = dpToPx(context, MiuixModuleTopBarHeight.value).toInt()
         if (titleView.tag == "miuix_header_actions_applied") {
             val headerHost = titleView.parent as? FrameLayout
             if (headerHost != null) {
@@ -958,14 +978,15 @@ object MiuixViewStyler {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_VERTICAL or Gravity.END
+                Gravity.TOP or Gravity.END
             ).apply {
-                marginEnd = dpToPx(context, 10f).toInt()
+                marginEnd = dpToPx(context, MiuixTopBarActionEdgePadding.value).roundToInt()
+                topMargin = moduleActionTopInsetPx(context)
             }
             setContent {
                 BudgetMiuixTheme {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         actions.forEach { (icon, desc, onClick) ->
@@ -1005,7 +1026,7 @@ object MiuixViewStyler {
             context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 .getBoolean("details_quick_button", true)
         val hasAnyAction = showRightAction || secondaryActionView != null
-        val titleHeightPx = dpToPx(context, 56f).toInt()
+        val titleHeightPx = dpToPx(context, MiuixModuleTopBarHeight.value).toInt()
 
         if (style != ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR) {
             val plainHeaderBg = if (palette.isCustomBgActive) Color.TRANSPARENT else palette.background
@@ -1041,8 +1062,7 @@ object MiuixViewStyler {
                         context = context,
                         palette = palette,
                         filterView = secondaryActionView,
-                        quickRecordFab = if (showRightAction) rightActionFab else null,
-                        blurDriven = false
+                        quickRecordFab = if (showRightAction) rightActionFab else null
                     )
                     headerHost.addView(actionsRow)
                     parent.addView(headerHost, idx)
@@ -1054,7 +1074,7 @@ object MiuixViewStyler {
             return
         }
         val blurExtraPx = dpToPx(context, 60f).toInt()
-        val actionTopOffsetPx = dpToPx(context, 9f).toInt()
+        val actionTopOffsetPx = moduleActionTopInsetPx(context)
         // If already reparented, just update status-bar top offsets cleanly on inset changes
         val existingHolder = titleView.tag as? TopBarBlurHolder
         if (existingHolder != null) {
@@ -1194,8 +1214,7 @@ object MiuixViewStyler {
                 context = context,
                 palette = palette,
                 filterView = secondaryActionView,
-                quickRecordFab = if (showRightAction) rightActionFab else null,
-                blurDriven = true
+                quickRecordFab = if (showRightAction) rightActionFab else null
             )
             (actionsRow.layoutParams as? FrameLayout.LayoutParams)?.topMargin = statusBarTopPx + actionTopOffsetPx
             createdActionBtn = actionsRow
@@ -1365,17 +1384,22 @@ object MiuixViewStyler {
         parent.addView(composeBtn, idx)
     }
 
+    private fun moduleActionTopInsetPx(context: Context): Int {
+        val titleHeight = dpToPx(context, MiuixModuleTopBarHeight.value).roundToInt()
+        val actionHeight = dpToPx(context, MiuixTopBarActionSize.value).roundToInt()
+        return ((titleHeight - actionHeight) / 2f).roundToInt() + moduleTopBarContentOffsetPx(context)
+    }
+
     private fun createTopBarActionRow(
         context: Context,
         palette: Palette,
         filterView: View?,
-        quickRecordFab: View?,
-        blurDriven: Boolean
+        quickRecordFab: View?
     ): LinearLayout {
-        val sizePx = dpToPx(context, 42f).toInt()
-        val gapPx = dpToPx(context, 6f).toInt()
-        val marginEndPx = dpToPx(context, 12f).toInt()
-        val topMarginPx = dpToPx(context, 7f).toInt()
+        val sizePx = dpToPx(context, MiuixTopBarActionSize.value).roundToInt()
+        val iconSizePx = dpToPx(context, MiuixTopBarActionIconSize.value).roundToInt()
+        val iconInsetPx = ((sizePx - iconSizePx) / 2f).roundToInt()
+        val gapPx = dpToPx(context, MiuixTopBarActionSpacing.value).roundToInt()
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1384,10 +1408,10 @@ object MiuixViewStyler {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                if (blurDriven) Gravity.TOP or Gravity.END else Gravity.CENTER_VERTICAL or Gravity.END
+                Gravity.TOP or Gravity.END
             ).apply {
-                marginEnd = marginEndPx
-                if (blurDriven) topMargin = topMarginPx
+                marginEnd = dpToPx(context, MiuixTopBarActionEdgePadding.value).roundToInt()
+                topMargin = moduleActionTopInsetPx(context)
             }
         }
         fun buildPillBtn(
@@ -1414,7 +1438,7 @@ object MiuixViewStyler {
                 MiuixWallpaperGlass.createUniformGlassDrawable(
                     hostView = btn,
                     palette = palette,
-                    radiusDp = 21f,
+                    radiusDp = MiuixTopBarActionSize.value / 2f,
                     drawBorder = true,
                     customTintAlpha = if (palette.isDark) 136 else 160
                 )
@@ -1427,10 +1451,13 @@ object MiuixViewStyler {
             val iconCompose = ComposeView(context).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
                 layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
+                    iconSizePx,
+                    iconSizePx,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    topMargin = iconInsetPx
+                    marginStart = iconInsetPx
+                }
                 isClickable = false
                 isFocusable = false
                 setContent {
@@ -1439,7 +1466,7 @@ object MiuixViewStyler {
                             imageVector = icon,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(MiuixTopBarActionIconSize)
                         )
                     }
                 }
@@ -2324,6 +2351,23 @@ object MiuixViewStyler {
         }
     }
 
+    @JvmStatic
+    fun moduleTopBarContentOffsetPx(context: Context): Int =
+        if (ThemeConfig.isMiuixMode(context)) {
+            dpToPx(context, MiuixModuleTopBarContentOffset.value).roundToInt()
+        } else 0
+
+    @JvmStatic
+    fun applyModuleTitleTypography(title: TextView, compact: Boolean) {
+        if (!ThemeConfig.isMiuixMode(title.context)) return
+        title.gravity = Gravity.CENTER_VERTICAL or (if (compact) Gravity.CENTER_HORIZONTAL else Gravity.START)
+        val start = if (compact) 0 else dpToPx(title.context, MiuixModuleTitleStartPadding.value).toInt()
+        title.setPaddingRelative(start, title.paddingTop, title.paddingEnd, title.paddingBottom)
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else MIUIX_MODULE_TITLE_SIZE_SP.toFloat())
+        title.typeface = miuixTypeface(if (compact) 500 else MIUIX_MODULE_TITLE_WEIGHT)
+        title.translationY = moduleTopBarContentOffsetPx(title.context).toFloat()
+    }
+
     /**
      * Normalize TextView font size & weight to Miuix typography standards while preserving
      * the original project's visual hierarchy (and keeping compact calendar cells <= 11sp untouched).
@@ -2343,8 +2387,7 @@ object MiuixViewStyler {
         }
 
         if (tv.id == R.id.tv_top_title) {
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            tv.typeface = miuixTypeface(500)
+            applyModuleTitleTypography(tv, compact = false)
             return
         }
         if (tv.id == R.id.tv_month_title) {

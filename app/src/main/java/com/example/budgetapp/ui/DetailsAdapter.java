@@ -32,6 +32,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
     private List<Transaction> transactions = new ArrayList<>();
     private Map<Integer, AssetAccount> assetMap = new HashMap<>();
     private OnTransactionClickListener listener;
+    private OnTransactionClickListener longClickListener;
 
     private final SimpleDateFormat displayFormat = new SimpleDateFormat("MM月dd日 EEEE", Locale.CHINA);
     private final SimpleDateFormat compareFormat = new SimpleDateFormat("yyyyMMdd", Locale.CHINA);
@@ -43,6 +44,10 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
 
     public void setOnTransactionClickListener(OnTransactionClickListener listener) {
         this.listener = listener;
+    }
+
+    public void setOnTransactionLongClickListener(OnTransactionClickListener listener) {
+        longClickListener = listener;
     }
 
     // 使用 DiffUtil 增量刷新，避免大数据量下 notifyDataSetChanged 整屏重建
@@ -111,8 +116,11 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        Context context = parent.getContext();
+        return createTransactionRow(parent.getContext(), true);
+    }
 
+    @NonNull
+    public ViewHolder createTransactionRow(@NonNull Context context, boolean includeGroupSpacing) {
         // 动态创建一个 LinearLayout 包裹器，避免修改 XML
         LinearLayout wrapper = new LinearLayout(context);
         wrapper.setOrientation(LinearLayout.VERTICAL);
@@ -124,7 +132,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         TextView tvHeader = new TextView(context);
         tvHeader.setTextSize(13);
         tvHeader.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.text_secondary));
-        tvHeader.setPadding(dpToPx(context, 20), dpToPx(context, 16), dpToPx(context, 20), dpToPx(context, 8));
+        tvHeader.setPadding(dpToPx(context, 20), includeGroupSpacing ? dpToPx(context, 16) : 0,
+                dpToPx(context, 20), dpToPx(context, 8));
         tvHeader.setVisibility(View.GONE);
 
         // 加载原本的卡片布局
@@ -133,7 +142,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         wrapper.addView(tvHeader);
         wrapper.addView(cardView);
 
-        return new ViewHolder(wrapper, tvHeader, cardView);
+        return new ViewHolder(wrapper, tvHeader, cardView, includeGroupSpacing);
     }
 
     private float swipeTranslationX = 0f;
@@ -166,11 +175,6 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
 
         Transaction current = transactions.get(position);
 
-        Context context = holder.itemView.getContext();
-        SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
-        boolean showCurrency = prefs.getBoolean("enable_currency", false);
-
         // ================= 1. 动态头部逻辑 =================
         Transaction previous = position > 0 ? transactions.get(position - 1) : null;
         Transaction next = position < getItemCount() - 1 ? transactions.get(position + 1) : null;
@@ -182,6 +186,18 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         // 判断当前元素是否处于一天的顶部或底部
         boolean isTop = (previous == null || !currentDateStr.equals(previousDateStr));
         boolean isBottom = (next == null || !currentDateStr.equals(nextDateStr));
+        AssetAccount asset = current.assetId == 0 ? null : assetMap.get(current.assetId);
+        bindTransactionRow(holder, current, asset, isTop, isBottom);
+    }
+
+    public void bindTransactionRow(
+            @NonNull ViewHolder holder, @NonNull Transaction current, AssetAccount assetAccount,
+            boolean isTop, boolean isBottom
+    ) {
+        Context context = holder.itemView.getContext();
+        SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+        boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
+        boolean showCurrency = prefs.getBoolean("enable_currency", false);
 
         if (isTop) {
             holder.tvHeader.setVisibility(View.VISIBLE);
@@ -231,7 +247,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         }
 
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.cardView.getLayoutParams();
-        params.setMargins(dpToPx(context, 16), isTop ? dpToPx(context, 4) : 0, dpToPx(context, 16), isBottom ? dpToPx(context, 12) : 0);
+        params.setMargins(dpToPx(context, 16), isTop ? dpToPx(context, 4) : 0, dpToPx(context, 16),
+                isBottom && holder.includeGroupSpacing ? dpToPx(context, 12) : 0);
         holder.cardView.setLayoutParams(params);
 
         // ================= 3. 数据绑定 =================
@@ -265,6 +282,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             holder.cardView.setClickable(false);
             holder.cardView.setEnabled(false);
             holder.cardView.setOnClickListener(null);
+            holder.cardView.setOnLongClickListener(null);
+            holder.cardView.setLongClickable(false);
             
             // 阻止触摸事件传播
             holder.itemView.setOnTouchListener((v, event) -> true);
@@ -297,6 +316,11 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             holder.cardView.setOnClickListener(v -> {
                 if (listener != null) listener.onTransactionClick(current);
             });
+            holder.cardView.setOnLongClickListener(longClickListener == null ? null : v -> {
+                longClickListener.onTransactionClick(current);
+                return true;
+            });
+            holder.cardView.setLongClickable(longClickListener != null);
         }
 
         if (current.type == 2) {
@@ -339,8 +363,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             holder.tvNote.setVisibility(View.GONE);
         }
 
-        String assetName = (current.assetId != 0 && assetMap != null) ? assetMap.get(current.assetId) != null ? assetMap.get(current.assetId).name : null : null;
-        AssetAccount assetAccount = (current.assetId != 0 && assetMap != null) ? assetMap.get(current.assetId) : null;
+        String assetName = assetAccount == null ? null : assetAccount.name;
         boolean hasRemarkOrPhoto = !TextUtils.isEmpty(current.remark) || !TextUtils.isEmpty(current.photoPath);
         int statusColor = hasRemarkOrPhoto ? context.getColor(R.color.expense_green) : context.getColor(R.color.income_red);
 
@@ -379,7 +402,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         return transactions.size();
     }
 
-    static class ViewHolder extends RecyclerView.ViewHolder {
+    public static class ViewHolder extends RecyclerView.ViewHolder {
+        final boolean includeGroupSpacing;
         TextView tvHeader;
         View cardView;
         TextView tvDate, tvSubCategory, tvAmount, tvNote, tvAssetName;
@@ -387,8 +411,9 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         android.widget.ImageView ivAssetIcon;
         android.widget.LinearLayout llAssetInfo;
 
-        ViewHolder(View wrapper, TextView header, View card) {
+        ViewHolder(View wrapper, TextView header, View card, boolean includeGroupSpacing) {
             super(wrapper);
+            this.includeGroupSpacing = includeGroupSpacing;
             tvHeader = header;
             cardView = card;
             tvDate = card.findViewById(R.id.tv_detail_date);

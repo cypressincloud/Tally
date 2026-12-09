@@ -1278,8 +1278,7 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         android.widget.RadioGroup rgTheme = view.findViewById(R.id.rg_theme);
-        SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
-        int currentMode = prefs.getInt("theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int currentMode = com.example.budgetapp.util.ThemeConfig.getThemeMode(this);
 
         // 新增对 mode == 3 (自定义背景) 与 mode == 4 (Miuix) 的判断
         if (currentMode == AppCompatDelegate.MODE_NIGHT_NO) {
@@ -1311,10 +1310,7 @@ public class SettingsActivity extends AppCompatActivity {
                 selectedMode = com.example.budgetapp.util.ThemeConfig.THEME_MODE_MIUIX;
             }
 
-            // 用户如果切回了普通的主题模式，清除自定义背景标识
-            prefs.edit()
-                    .putInt("theme_mode", selectedMode)
-                    .apply();
+            com.example.budgetapp.util.ThemeConfig.setThemeMode(this, selectedMode);
 
             final int finalSelectedMode = selectedMode;
             com.example.budgetapp.util.ThemeConfig.applyNightMode(this);

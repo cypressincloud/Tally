@@ -214,7 +214,9 @@ public class MainActivity extends AppCompatActivity {
                                 @androidx.annotation.NonNull androidx.fragment.app.Fragment f,
                                 @androidx.annotation.NonNull View v,
                                 @androidx.annotation.Nullable Bundle savedInstanceState) {
-                            if (isMainTabFragment(f) && !(v instanceof androidx.compose.ui.platform.ComposeView)) {
+                            if (isMainTabFragment(f)
+                                    && !(v instanceof androidx.compose.ui.platform.ComposeView)
+                                    && v.getId() != R.id.miuix_record_page) {
                                 MiuixViewStyler.applyToFragmentRoot(MainActivity.this, v);
                             }
                         }
@@ -336,7 +338,7 @@ public class MainActivity extends AppCompatActivity {
     // 【修改】应用自定义背景（完美保留原有透明度适配逻辑，仅新增日/夜双图片判断）
     private void applyCustomBackground() {
         SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
-        int themeMode = getSafeInt(prefs, "theme_mode", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int themeMode = ThemeConfig.getThemeMode(this);
         View rootLayout = findViewById(R.id.root_layout);
         View navHostFragment = findViewById(R.id.nav_host_fragment); // 获取碎片容器
 

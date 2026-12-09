@@ -60,8 +60,11 @@ object ThemeConfig {
     @JvmStatic
     fun getThemeMode(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return getSafeInt(prefs, KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        return resolveThemeMode(prefs)
     }
+
+    internal fun resolveThemeMode(prefs: SharedPreferences): Int =
+        getSafeInt(prefs, KEY_THEME_MODE, THEME_MODE_MIUIX)
 
     @JvmStatic
     fun setThemeMode(context: Context, mode: Int) {
@@ -310,7 +313,7 @@ object ThemeConfig {
     @JvmStatic
     fun applyNightMode(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val themeMode = getSafeInt(prefs, KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        val themeMode = resolveThemeMode(prefs)
         val delegateMode = when (themeMode) {
             THEME_MODE_MIUIX -> {
                 if (prefs.getBoolean(KEY_MIUIX_CUSTOM_BG_ENABLED, false)) {
