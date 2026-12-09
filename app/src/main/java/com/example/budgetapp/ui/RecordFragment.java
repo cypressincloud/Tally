@@ -297,7 +297,7 @@ public class RecordFragment extends Fragment {
         if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
             miuixRecordPage = new com.example.budgetapp.miuix.record.MiuixRecordPage(
                     requireActivity(), viewModel, savedInstanceState,
-                    this::openYearCalendar, this::openQuickRecord, this::openQuickAi,
+                    this::openQuickRecord, this::openQuickAi,
                     this::showDateDetailDialog, this::openMiuixBill, this::showMiuixBillActions);
             return miuixRecordPage.getView();
         }
@@ -453,10 +453,16 @@ public class RecordFragment extends Fragment {
         });
 
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+        boolean hideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(requireContext());
+        if (layoutOvertime != null) {
+            layoutOvertime.setVisibility(hideOvertime ? View.GONE : View.VISIBLE);
+        }
         int defaultMode = prefs.getInt("default_record_mode", 0);
 
         // 新增：如果当前默认模式是加班，则读取用户上次记忆的是工资(3)还是工时(4)
-        if (defaultMode == 3 || defaultMode == 4) {
+        if (hideOvertime && (defaultMode == 3 || defaultMode == 4)) {
+            defaultMode = 0;
+        } else if (defaultMode == 3 || defaultMode == 4) {
             defaultMode = prefs.getInt("overtime_display_mode", 3);
         }
         switchFilterMode(defaultMode);
@@ -852,6 +858,13 @@ public class RecordFragment extends Fragment {
         }
         View view = getView();
         if (view != null) {
+            boolean hideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(requireContext());
+            if (layoutOvertime != null) {
+                layoutOvertime.setVisibility(hideOvertime ? View.GONE : View.VISIBLE);
+            }
+            if (hideOvertime && (currentFilterMode == 3 || currentFilterMode == 4)) {
+                switchFilterMode(0);
+            }
             ImageButton btnSettings = view.findViewById(R.id.btn_settings_menu);
             if (btnSettings != null) {
                 SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
@@ -1411,7 +1424,12 @@ public class RecordFragment extends Fragment {
         updateDetailDialogData(date);
 
         dialogView.findViewById(R.id.btn_add_transaction).setOnClickListener(v -> showAddOrEditDialog(null, date));
-        dialogView.findViewById(R.id.btn_add_overtime).setOnClickListener(v -> { dialog.dismiss(); showOvertimeDialog(date); });
+        View btnAddOvertime = dialogView.findViewById(R.id.btn_add_overtime);
+        if (com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(requireContext())) {
+            btnAddOvertime.setVisibility(View.GONE);
+        } else {
+            btnAddOvertime.setOnClickListener(v -> { dialog.dismiss(); showOvertimeDialog(date); });
+        }
         dialogView.findViewById(R.id.btn_close_dialog).setOnClickListener(v -> dialog.dismiss());
         dialog.setOnDismissListener(d -> {
             currentDetailAdapter = null;

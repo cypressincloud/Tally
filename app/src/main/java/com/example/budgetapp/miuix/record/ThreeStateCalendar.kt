@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -116,9 +119,20 @@ internal data class CalendarAnchors(val week: Int, val month: Int, val stretched
     }
 }
 
-internal class CalendarMotion(val anchors: CalendarAnchors, initialMode: CalendarMode) {
-    var height by mutableFloatStateOf(anchors.height(initialMode))
-        private set
+internal class CalendarMotion(
+    val anchors: CalendarAnchors,
+    initialMode: CalendarMode,
+    private val yearTransition: RecordYearTransition? = null,
+) {
+    private var gestureHeight by mutableFloatStateOf(anchors.height(initialMode))
+    val baseHeight: Float get() = gestureHeight
+    val height: Float
+        get() {
+            val transition = yearTransition ?: return gestureHeight
+            if (transition.stage == YearStage.MONTH) return gestureHeight
+            val base = if (transition.stage == YearStage.LEAVING) anchors.month.toFloat() else gestureHeight
+            return base + (anchors.stretched - base) * transition.motionProgress
+        }
     var isSettling by mutableStateOf(false)
         private set
     private var settling: Job? = null
@@ -132,11 +146,16 @@ internal class CalendarMotion(val anchors: CalendarAnchors, initialMode: Calenda
         isSettling = false
     }
 
+    fun snapTo(mode: CalendarMode) {
+        interrupt()
+        gestureHeight = anchors.height(mode)
+    }
+
     fun drag(delta: Float): Float {
         if (delta == 0f) return 0f
         interrupt()
         val before = height
-        height = (before + delta).coerceIn(anchors.week.toFloat(), anchors.stretched.toFloat())
+        gestureHeight = (before + delta).coerceIn(anchors.week.toFloat(), anchors.stretched.toFloat())
         return height - before
     }
 
@@ -153,8 +172,8 @@ internal class CalendarMotion(val anchors: CalendarAnchors, initialMode: Calenda
                 initialValue = height,
                 targetValue = end,
                 animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-            ) { value, _ -> height = value }
-            height = end
+            ) { value, _ -> gestureHeight = value }
+            gestureHeight = end
             isSettling = false
             onSettled(target)
         }
@@ -167,6 +186,8 @@ internal fun ThreeStateCalendar(
     selection: CalendarDateSelection,
     today: LocalDate,
     mode: CalendarMode,
+    yearTransition: RecordYearTransition,
+    yearTransitionGeometry: YearTransitionGeometry,
     onMode: (CalendarMode) -> Unit,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
@@ -178,6 +199,7 @@ internal fun ThreeStateCalendar(
     lunar: Map<LocalDate, String>,
     monthly: RecordCalendarTotals,
     filter: Int,
+    hideOvertime: Boolean,
     onFilter: (Int) -> Unit,
     renewalItems: List<RenewalItem>,
     bills: List<Transaction>,
@@ -209,9 +231,25 @@ internal fun ThreeStateCalendar(
             val week = minOf((56.dp * scaledFont).roundToPx(), month / 6)
             CalendarAnchors(week, month, stretched)
         }
-        val backdropHeight = with(density) { anchors.stretched.toDp() } + footerHeight
-        val motion = remember(anchors) { CalendarMotion(anchors, mode) }
+        val surfaceBackdropHeight = maxHeight
+        val motion = remember(anchors) { CalendarMotion(anchors, mode, yearTransition) }
         DisposableEffect(motion) { onDispose { motion.interrupt() } }
+        SideEffect {
+            yearTransition.stretchedGridHeightPx = anchors.stretched.toFloat()
+            yearTransition.baseGridHeightPx =
+                if (yearTransition.stage == YearStage.YEAR || yearTransition.stage == YearStage.LEAVING) {
+                    anchors.month.toFloat()
+                } else {
+                    motion.baseHeight
+                }
+        }
+        LaunchedEffect(motion, yearTransition.stage) {
+            when (yearTransition.stage) {
+                YearStage.ENTERING -> motion.interrupt()
+                YearStage.LEAVING -> motion.snapTo(CalendarMode.MONTH)
+                else -> Unit
+            }
+        }
         val scope = rememberCoroutineScope()
         val onSettled by rememberUpdatedState(onMode)
         val list = rememberLazyListState()
@@ -263,7 +301,12 @@ internal fun ThreeStateCalendar(
         )
         val colors = MiuixTheme.colorScheme
         val wallpaper = LocalRecordWallpaper.current
-        val calendarShape = RoundedCornerShape(bottomStart = calendarCorner, bottomEnd = calendarCorner)
+        val surfaceCorner = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
+            calendarCorner * (1f - yearTransition.motionProgress)
+        } else {
+            calendarCorner
+        }
+        val calendarShape = RoundedCornerShape(bottomStart = surfaceCorner, bottomEnd = surfaceCorner)
         val onBill by rememberUpdatedState(openBill)
         val onBillLongPress by rememberUpdatedState(billActions)
         val billRows = remember {
@@ -273,49 +316,49 @@ internal fun ThreeStateCalendar(
             }
         }
         Layout(
-            modifier = Modifier.fillMaxSize().clipToBounds(),
+            modifier = Modifier.fillMaxSize()
+                .then(if (yearTransition.stage == YearStage.MONTH) Modifier.clipToBounds() else Modifier),
             content = {
                 Box(
-                    Modifier.fillMaxSize().clip(calendarShape).then(dragModifier)
+                    Modifier.fillMaxSize()
+                        .clip(calendarShape)
+                        .then(dragModifier)
                 ) {
                     if (wallpaper) {
                         // Keep the blur layer the same size as the calendar expands and collapses.
                         RecordWallpaperBackdrop(
                             Modifier.matchParentSize()
                                 .wrapContentHeight(Alignment.Top, unbounded = true)
-                                .height(backdropHeight)
+                                .height(surfaceBackdropHeight)
                         )
                     }
-                    Column(
+                    Box(
                         Modifier.fillMaxSize()
                             .background(if (!wallpaper) calendarBackground else Color.Transparent)
                     ) {
-                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                            CalendarPager(
-                                motion, inWeek, selection, today, summaries,
-                                if (showBudgetDates) dailyBudgets else emptyMap(), lunar, filter, renewalItems,
-                                onPageDate, onSelectDate
-                            )
-                        }
                         Box(
-                            Modifier.fillMaxWidth().height(footerHeight).semantics {
-                                contentDescription = "日历拖拽手柄"
-                                customActions = CalendarMode.entries.map { target ->
-                                    val label = when (target) {
-                                        CalendarMode.WEEK -> "收起为周历"
-                                        CalendarMode.MONTH -> "显示普通月历"
-                                        CalendarMode.STRETCHED -> "拉伸月历"
+                            Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(footerHeight)
+                                .semantics {
+                                    contentDescription = "日历拖拽手柄"
+                                    customActions = CalendarMode.entries.map { target ->
+                                        val label = when (target) {
+                                            CalendarMode.WEEK -> "收起为周历"
+                                            CalendarMode.MONTH -> "显示普通月历"
+                                            CalendarMode.STRETCHED -> "拉伸月历"
+                                        }
+                                        CustomAccessibilityAction(label) {
+                                            motion.settle(scope, onSettled, target)
+                                            true
+                                        }
                                     }
-                                    CustomAccessibilityAction(label) {
-                                        motion.settle(scope, onSettled, target)
-                                        true
-                                    }
-                                }
-                            },
+                                },
                             contentAlignment = Alignment.TopCenter
                         ) {
                             Box(
                                 Modifier.padding(top = handleTop).size(36.dp, handleHeight)
+                                    .graphicsLayer { alpha = yearTransition.drawerAlpha }
                                     .clip(CircleShape)
                                     .background(colors.outline.copy(alpha = 0.5f))
                             )
@@ -324,13 +367,14 @@ internal fun ThreeStateCalendar(
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = yearTransition.drawerAlpha }
                         .background(drawerBackground)
                         .nestedScroll(connection),
                     state = list,
                     contentPadding = PaddingValues(bottom = bottomClearance)
                 ) {
                     item(key = "monthly_totals") {
-                        MonthlySummary(monthly, filter, onFilter, summaryBackground)
+                        MonthlySummary(monthly, filter, hideOvertime, onFilter, summaryBackground)
                     }
                     item(key = "lunar_date") {
                         LunarDateCard(selectedDate, summaryBackground)
@@ -381,17 +425,51 @@ internal fun ThreeStateCalendar(
                         )
                     }
                 }
+                Box(
+                    Modifier.fillMaxSize()
+                        .then(if (yearTransition.stage == YearStage.MONTH) Modifier.clipToBounds() else Modifier)
+                        .graphicsLayer {
+                            if (yearTransition.stage != YearStage.MONTH) {
+                                val progress = yearTransition.motionProgress
+                                val zoom = yearTransitionGeometry.zoomScale
+                                val scale = (1f + (zoom - 1f) * (1f - progress)) / zoom
+                                val monthCenter = yearTransitionGeometry.monthCenter(motion.height)
+                                transformOrigin = TransformOrigin.Center
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = (yearTransitionGeometry.tileCenter.x - monthCenter.x) * progress
+                                translationY = (yearTransitionGeometry.tileCenter.y - monthCenter.y) * progress
+                                alpha = yearTransition.monthAlpha
+                            }
+                        }
+                        .then(dragModifier)
+                ) {
+                    CalendarPager(
+                        motion, inWeek, selection, today, summaries,
+                        if (showBudgetDates) dailyBudgets else emptyMap(), lunar, filter, renewalItems,
+                        onPageDate, onSelectDate
+                    )
+                }
             }
         ) { measurables, bounds ->
             val footer = footerHeight.roundToPx()
-            val height = (motion.height.roundToInt() + footer).coerceAtMost(bounds.maxHeight)
-            val calendar = measurables[0].measure(bounds.copy(minHeight = height, maxHeight = height))
+            val gridHeight = motion.height.roundToInt().coerceAtMost((bounds.maxHeight - footer).coerceAtLeast(0))
+            val height = (gridHeight + footer).coerceAtMost(bounds.maxHeight)
+            val surfaceHeight = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
+                (height + ((bounds.maxHeight - height) * yearTransition.motionProgress).roundToInt())
+                    .coerceAtMost(bounds.maxHeight)
+            } else {
+                height
+            }
+            val calendarSurface = measurables[0].measure(bounds.copy(minHeight = surfaceHeight, maxHeight = surfaceHeight))
             // Measure the list at its settled size so drag frames only move it.
             val sheetHeight = (bounds.maxHeight - anchors.week - footer).coerceAtLeast(0)
             val sheet = measurables[1].measure(bounds.copy(minHeight = sheetHeight, maxHeight = sheetHeight))
+            val calendarGrid = measurables[2].measure(bounds.copy(minHeight = gridHeight, maxHeight = gridHeight))
             layout(bounds.maxWidth, bounds.maxHeight) {
-                calendar.placeRelative(0, 0)
-                sheet.placeRelative(0, height)
+                calendarSurface.placeRelative(0, 0)
+                sheet.placeRelative(0, surfaceHeight)
+                calendarGrid.placeRelative(0, 0)
             }
         }
     }
@@ -470,6 +548,7 @@ private fun LunarDateCard(date: LocalDate, background: Color) {
 private fun MonthlySummary(
     totals: RecordCalendarTotals,
     filter: Int,
+    hideOvertime: Boolean,
     onFilter: (Int) -> Unit,
     background: Color,
 ) {
@@ -477,20 +556,24 @@ private fun MonthlySummary(
     val pressColor = colors.onSurface.copy(alpha = 0.62f)
     val pressIndication = remember(pressColor) { RecordSummaryIndication(pressColor) }
     val displaysHours = filter == 4
-    val labels = listOf("收入", "支出", "结余", "加班")
-    val filters = listOf(1, 2, 0, 3)
-    val values = listOf(
-        formatSummary(totals.income),
-        formatSummary(-totals.expense, forceMinus = true),
-        formatSummary(totals.balance),
-        if (displaysHours) String.format(Locale.US, "%.1fh", totals.overtimeHours) else formatSummary(totals.overtimePay)
-    )
-    val valueColors = listOf(
-        FinanceColors.incomeRed,
-        FinanceColors.expenseGreen,
-        colors.primary,
-        FinanceColors.warning
-    )
+    val labels = if (hideOvertime) listOf("收入", "支出", "结余") else listOf("收入", "支出", "结余", "加班")
+    val filters = if (hideOvertime) listOf(1, 2, 0) else listOf(1, 2, 0, 3)
+    val values = buildList {
+        add(formatSummary(totals.income))
+        add(formatSummary(-totals.expense, forceMinus = true))
+        add(formatSummary(totals.balance))
+        if (!hideOvertime) {
+            add(if (displaysHours) String.format(Locale.US, "%.1fh", totals.overtimeHours) else formatSummary(totals.overtimePay))
+        }
+    }
+    val valueColors = buildList {
+        add(FinanceColors.incomeRed)
+        add(FinanceColors.expenseGreen)
+        add(colors.primary)
+        if (!hideOvertime) {
+            add(FinanceColors.warning)
+        }
+    }
     RecordSummaryCard(background) {
         Row(
             Modifier.fillMaxWidth().padding(5.dp),

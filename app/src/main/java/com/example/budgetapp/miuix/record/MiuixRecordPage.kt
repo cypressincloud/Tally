@@ -10,11 +10,14 @@ import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
@@ -36,19 +40,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.example.budgetapp.R
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.BudgetMiuixTheme
@@ -68,6 +82,7 @@ import com.example.budgetapp.miuix.usesMiuixMonet
 import com.example.budgetapp.ui.SettingsActivity
 import com.example.budgetapp.ui.CalendarMonthPagerAdapter
 import com.example.budgetapp.util.AssistantConfig
+import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.MonthlyBudget
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
@@ -98,7 +113,6 @@ class MiuixRecordPage(
     private val activity: Activity,
     private val viewModel: FinanceViewModel,
     savedState: Bundle?,
-    private val openYear: Consumer<YearMonth>,
     private val quickRecord: Consumer<View>,
     private val quickAi: BooleanSupplier,
     private val dayDetails: Consumer<LocalDate>,
@@ -117,7 +131,16 @@ class MiuixRecordPage(
         CalendarMode.entries.getOrNull(savedState?.getInt("miuix_record_mode", -1) ?: -1)
             ?: CalendarMode.MONTH
     )
-    private var filter by mutableIntStateOf(savedState?.getInt("miuix_record_filter", defaultFilter()) ?: defaultFilter())
+    private val yearTransition = RecordYearTransition(
+        YearMonth.from(selectedDate),
+        savedState?.takeIf { it.containsKey("miuix_record_year") }?.getInt("miuix_record_year")
+    )
+    private var filter by mutableIntStateOf(
+        (savedState?.getInt("miuix_record_filter", defaultFilter()) ?: defaultFilter()).let {
+            if (ThemeConfig.isHideOvertimeEnabled(activity) && it in 3..4) 0 else it
+        }
+    )
+    private var hideOvertime by mutableStateOf(ThemeConfig.isHideOvertimeEnabled(activity))
     private var showSettings by mutableStateOf(!prefs.getBoolean("minimalist_mode", false))
     private var renewalItems by mutableStateOf(assistantConfig.renewalList.toList())
     private var budgetRevision by mutableIntStateOf(0)
@@ -143,10 +166,28 @@ class MiuixRecordPage(
         dateSelection = CalendarDateSelection(month.atDay(selectedDate.dayOfMonth.coerceAtMost(month.lengthOfMonth())))
     }
 
-    private fun openDatePicker() {
+    private fun openYear(month: YearMonth) {
+        if (yearTransition.stage != YearStage.MONTH) return
+        yearTransition.year = month.year
+        yearTransition.anchorMonth = month.monthValue
+        yearTransition.stage = YearStage.ENTERING
+    }
+
+    private fun closeYear(month: YearMonth? = null) {
+        if (yearTransition.stage != YearStage.YEAR) return
+        if (month != null) selectMonth(month)
+        yearTransition.anchorMonth = selectedDate.monthValue
+        mode = CalendarMode.MONTH
+        yearTransition.stage = YearStage.LEAVING
+    }
+
+    private fun openDatePicker(hostView: View) {
+        if (yearTransition.stage == YearStage.ENTERING || yearTransition.stage == YearStage.LEAVING) return
+        HapticUtils.tap(hostView, HapticUtils.Scope.CALENDAR)
         val date = selectedDate
         MiuixDatePickerHelper.showDatePicker(activity, date.year, date.monthValue, date.dayOfMonth) { year, month, day ->
             dateSelection = CalendarDateSelection(LocalDate.of(year, month, day))
+            closeYear()
         }
     }
 
@@ -154,10 +195,15 @@ class MiuixRecordPage(
         state.putLong("miuix_record_date", selectedDate.toEpochDay())
         state.putInt("miuix_record_mode", mode.ordinal)
         state.putInt("miuix_record_filter", filter)
+        if (yearTransition.stage == YearStage.YEAR || yearTransition.stage == YearStage.ENTERING) {
+            state.putInt("miuix_record_year", yearTransition.year)
+        }
     }
 
     fun refresh() {
         today = LocalDate.now()
+        hideOvertime = ThemeConfig.isHideOvertimeEnabled(activity)
+        if (hideOvertime && filter in 3..4) filter = 0
         showSettings = !prefs.getBoolean("minimalist_mode", false)
         renewalItems = assistantConfig.renewalList.toList()
         budgetRevision++
@@ -165,10 +211,12 @@ class MiuixRecordPage(
 
     private fun defaultFilter(): Int {
         val mode = prefs.getInt("default_record_mode", 0)
+        if (ThemeConfig.isHideOvertimeEnabled(activity) && mode in 3..4) return 0
         return if (mode in 3..4) prefs.getInt("overtime_display_mode", 3) else mode
     }
 
     private fun changeFilter(value: Int) {
+        if (value == 3 && hideOvertime) return
         if (value != 3) {
             filter = value
             return
@@ -184,6 +232,7 @@ class MiuixRecordPage(
 
     @Composable
     private fun RecordTopBar() {
+        val hostView = LocalView.current
         val month = YearMonth.from(selectedDate)
         val title = if (month.year == today.year) "${month.monthValue}月" else "${month.year}/${month.monthValue}"
         val relativeDate = relativeCalendarDateLabel(today, selectedDate)
@@ -206,27 +255,46 @@ class MiuixRecordPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
             ) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        title,
-                        modifier = Modifier.alignByBaseline().clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = "打开年视图",
-                            onClick = { openYear.accept(month) }
-                        ),
-                        color = colors.onSurface,
-                        fontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp,
-                        fontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (relativeDate != null) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (yearTransition.stage != YearStage.YEAR) {
+                        Row(
+                            Modifier.fillMaxWidth().graphicsLayer { alpha = yearTransition.monthTitleAlpha },
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                title,
+                                modifier = Modifier.alignByBaseline().clickable(
+                                    enabled = yearTransition.stage == YearStage.MONTH,
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClickLabel = "打开年视图",
+                                    onClick = { openYear(month) }
+                                ),
+                                color = colors.onSurface,
+                                fontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp,
+                                fontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (relativeDate != null) {
+                                Text(
+                                    relativeDate,
+                                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                                    color = colors.onSurface,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (yearTransition.stage != YearStage.MONTH) {
                         Text(
-                            relativeDate,
-                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                            yearTransition.year.toString(),
+                            modifier = Modifier.graphicsLayer { alpha = yearTransition.yearTitleAlpha },
                             color = colors.onSurface,
-                            fontSize = 12.sp,
+                            fontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp,
+                            fontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -235,7 +303,7 @@ class MiuixRecordPage(
                 MiuixTopBarCircleButton(
                     imageVector = ImageVector.vectorResource(R.drawable.ic_miuix_jump_previous),
                     contentDescription = "跳转到日期",
-                    onClick = ::openDatePicker
+                    onClick = { openDatePicker(hostView) }
                 )
                 MiuixTopBarCircleButton(
                     imageVector = MiuixIcons.Regular.Edit,
@@ -257,6 +325,19 @@ class MiuixRecordPage(
 
     @Composable
     private fun RecordContent() {
+        val stage = yearTransition.stage
+        val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+        BackHandler(enabled = stage != YearStage.MONTH && lifecycleState == Lifecycle.State.RESUMED) {
+            closeYear()
+        }
+        LaunchedEffect(stage) {
+            if (stage != YearStage.ENTERING && stage != YearStage.LEAVING) return@LaunchedEffect
+            // Let both calendars lay out before starting their shared transition.
+            withFrameNanos { }
+            val entering = stage == YearStage.ENTERING
+            yearTransition.animate(entering)
+            yearTransition.stage = if (entering) YearStage.YEAR else YearStage.MONTH
+        }
         val month = YearMonth.from(selectedDate)
         val zone = ZoneId.systemDefault()
         // Preload the visible grids of the neighboring months for horizontal paging.
@@ -365,45 +446,138 @@ class MiuixRecordPage(
             else -> colors.surface
         }
         CompositionLocalProvider(LocalRecordWallpaper provides wallpaper) {
-            Column(Modifier.fillMaxSize().background(drawerBackground)) {
-                Box(Modifier.fillMaxWidth().background(if (!wallpaper) calendarBackground else Color.Transparent)) {
-                    if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
-                    Box(Modifier.padding(top = MiuixModuleContentTopSpacing)) { CalendarWeekHeader() }
-                }
-                ThreeStateCalendar(
-                    modifier = Modifier.weight(1f),
-                    selection = dateSelection,
-                    today = today,
-                    mode = mode,
-                    onMode = { mode = it },
-                    onPageDate = { dateSelection = CalendarDateSelection(it) },
-                    onSelectDate = { date ->
-                        if (date != selectedDate) {
-                            dateSelection = CalendarDateSelection(date, animateOutline = date != today)
-                        } else if (date != today) {
-                            dayDetails.accept(date)
-                        }
-                    },
-                    summaries = ledger.dailyTotals,
-                    dailyBudgets = dailyBudgets,
-                    showBudgetDates = showBudgetDates,
-                    showBudgetCard = showBudgetCard,
-                    budgetLoaded = loadedLedger?.first?.contains(selectedDate) == true,
-                    lunar = lunar,
-                    monthly = ledger.monthlyTotals[month] ?: RecordCalendarTotals(),
-                    filter = filter,
-                    onFilter = ::changeFilter,
-                    renewalItems = renewalItems,
-                    bills = dayBills,
-                    assets = assetsById,
-                    bottomClearance = bottomClearance,
-                    calendarBackground = calendarBackground,
-                    drawerBackground = drawerBackground,
-                    summaryBackground = summaryBackground,
-                    openBill = { openBill.accept(it) },
-                    billActions = { billActions.accept(it) }
+            BoxWithConstraints(Modifier.fillMaxSize().background(drawerBackground).clipToBounds()) {
+                val yearContentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = MiuixModuleContentTopSpacing,
+                    bottom = bottomClearance
                 )
+                val defaultWeekHeaderHeightPx = with(density) { (MiuixModuleContentTopSpacing + 32.dp).roundToPx() }
+                var weekHeaderHeightPx by remember(defaultWeekHeaderHeightPx) {
+                    mutableIntStateOf(defaultWeekHeaderHeightPx)
+                }
+                val transitionGeometry = with(density) {
+                    yearTransitionGeometry(
+                        contentWidth = constraints.maxWidth.toFloat(),
+                        contentHeight = constraints.maxHeight.toFloat(),
+                        weekHeaderHeight = weekHeaderHeightPx.toFloat(),
+                        yearPaddingLeft = 12.dp.toPx(),
+                        yearPaddingRight = 12.dp.toPx(),
+                        yearPaddingTop = MiuixModuleContentTopSpacing.toPx(),
+                        yearPaddingBottom = bottomClearance.toPx(),
+                        tileHorizontalPadding = 10.dp.toPx(),
+                        monthHorizontalPadding = 16.dp.toPx(),
+                        anchorMonth = yearTransition.anchorMonth,
+                    )
+                }
+                Layout(
+                    modifier = Modifier.fillMaxSize(),
+                    content = {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .background(if (!wallpaper) calendarBackground else Color.Transparent)
+                        ) {
+                            if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
+                        }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .graphicsLayer { alpha = if (wallpaper) 0f else yearTransition.yearAlpha }
+                        ) {
+                            if (!wallpaper && stage != YearStage.MONTH) {
+                                Box(Modifier.matchParentSize().background(calendarBackground))
+                            }
+                        }
+                        ThreeStateCalendar(
+                            modifier = Modifier.fillMaxSize()
+                                .then(if (stage == YearStage.MONTH) Modifier else Modifier.blockCalendarInput()),
+                            selection = dateSelection,
+                            today = today,
+                            mode = mode,
+                            yearTransition = yearTransition,
+                            yearTransitionGeometry = transitionGeometry,
+                            onMode = { mode = it },
+                            onPageDate = {
+                                if (yearTransition.stage == YearStage.MONTH) dateSelection = CalendarDateSelection(it)
+                            },
+                            onSelectDate = { date ->
+                                if (date != selectedDate) {
+                                    dateSelection = CalendarDateSelection(date, animateOutline = date != today)
+                                } else if (date != today) {
+                                    dayDetails.accept(date)
+                                }
+                            },
+                            summaries = ledger.dailyTotals,
+                            dailyBudgets = dailyBudgets,
+                            showBudgetDates = showBudgetDates,
+                            showBudgetCard = showBudgetCard,
+                            budgetLoaded = loadedLedger?.first?.contains(selectedDate) == true,
+                            lunar = lunar,
+                            monthly = ledger.monthlyTotals[month] ?: RecordCalendarTotals(),
+                            filter = filter,
+                            hideOvertime = hideOvertime,
+                            onFilter = ::changeFilter,
+                            renewalItems = renewalItems,
+                            bills = dayBills,
+                            assets = assetsById,
+                            bottomClearance = bottomClearance,
+                            calendarBackground = calendarBackground,
+                            drawerBackground = drawerBackground,
+                            summaryBackground = summaryBackground,
+                            openBill = { openBill.accept(it) },
+                            billActions = { billActions.accept(it) }
+                        )
+                        Box(Modifier.fillMaxSize()) {
+                            if (stage != YearStage.MONTH) {
+                                RecordYearOverview(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = yearContentPadding,
+                                    transition = yearTransition,
+                                    geometry = transitionGeometry,
+                                    today = today,
+                                    onMonthSelected = { closeYear(it) }
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .padding(top = MiuixModuleContentTopSpacing)
+                                .graphicsLayer { alpha = yearTransition.monthTitleAlpha }
+                                .then(if (stage == YearStage.MONTH) Modifier else Modifier.clearAndSetSemantics { })
+                        ) {
+                            CalendarWeekHeader()
+                        }
+                    }
+                ) { measurables, bounds ->
+                    val weekHeader = measurables[4].measure(bounds.copy(minHeight = 0))
+                    if (weekHeaderHeightPx != weekHeader.height) weekHeaderHeightPx = weekHeader.height
+                    val weekHeaderBackdrop = measurables[0].measure(
+                        bounds.copy(minHeight = weekHeader.height, maxHeight = weekHeader.height)
+                    )
+                    val yearBackdrop = measurables[1].measure(bounds)
+                    val calendarHeight = (bounds.maxHeight - weekHeader.height).coerceAtLeast(0)
+                    val calendar = measurables[2].measure(
+                        bounds.copy(minHeight = calendarHeight, maxHeight = calendarHeight)
+                    )
+                    val yearOverview = measurables[3].measure(bounds)
+                    layout(bounds.maxWidth, bounds.maxHeight) {
+                        weekHeaderBackdrop.placeRelative(0, 0)
+                        yearBackdrop.placeRelative(0, 0)
+                        calendar.placeRelative(0, weekHeader.height)
+                        yearOverview.placeRelative(0, 0)
+                        weekHeader.placeRelative(0, 0)
+                    }
+                }
             }
         }
     }
 }
+
+private fun Modifier.blockCalendarInput(): Modifier = clearAndSetSemantics { }
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+    }

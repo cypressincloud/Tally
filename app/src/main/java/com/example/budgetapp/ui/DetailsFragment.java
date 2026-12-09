@@ -1606,7 +1606,8 @@ public class DetailsFragment extends Fragment {
         TextView btnEndDate = v.findViewById(R.id.btn_end_date);
 
         Spinner spType = v.findViewById(R.id.sp_filter_type);
-        String[] types = {"全部", "支出", "收入", "加班"};
+        boolean hideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(requireContext());
+        String[] types = hideOvertime ? new String[]{"全部", "支出", "收入"} : new String[]{"全部", "支出", "收入", "加班"};
         ArrayAdapter<String> typeAdapter = new ArrayAdapter<>(requireContext(), R.layout.item_spinner_dropdown, types);
         typeAdapter.setDropDownViewResource(R.layout.item_spinner_dropdown);
         spType.setAdapter(typeAdapter);
@@ -1632,8 +1633,10 @@ public class DetailsFragment extends Fragment {
             spType.setSelection(1);
         } else if (currentFilter.type == 1) {
             spType.setSelection(2);
-        } else if (currentFilter.type == 2) {
+        } else if (currentFilter.type == 2 && !hideOvertime) {
             spType.setSelection(3);
+        } else {
+            spType.setSelection(0);
         }
 
         // 时间回显
@@ -2128,7 +2131,12 @@ public class DetailsFragment extends Fragment {
         updateDetailDialogData(date);
 
         dialogView.findViewById(R.id.btn_add_transaction).setOnClickListener(v -> showAddOrEditDialog(null, date));
-        dialogView.findViewById(R.id.btn_add_overtime).setOnClickListener(v -> { dialog.dismiss(); showOvertimeDialog(date); });
+        View btnAddOvertime = dialogView.findViewById(R.id.btn_add_overtime);
+        if (com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(requireContext())) {
+            btnAddOvertime.setVisibility(View.GONE);
+        } else {
+            btnAddOvertime.setOnClickListener(v -> { dialog.dismiss(); showOvertimeDialog(date); });
+        }
         dialogView.findViewById(R.id.btn_close_dialog).setOnClickListener(v -> dialog.dismiss());
         dialog.setOnDismissListener(d -> {
             currentDetailAdapter = null;

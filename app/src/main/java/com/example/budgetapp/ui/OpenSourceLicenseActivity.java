@@ -79,7 +79,7 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "Miuix (compose-miuix-ui)",
                         "Apache 2.0",
-                        "澎湃风格 Compose UI 组件与图标库",
+                        "澎湃风格 Compose UI 组件与图标库（miuix-android / miuix-icons-android）",
                         "https://github.com/compose-miuix-ui/miuix"
                 ),
                 new LicenseItem(
@@ -91,7 +91,7 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "Jetpack Compose",
                         "Apache 2.0",
-                        "Android 声明式 UI 框架与动画引擎",
+                        "Android 声明式 UI 框架、三态记账日历手势、年月视图转场与 Material Icons Extended",
                         "https://developer.android.com/compose"
                 ),
                 new LicenseItem(
@@ -101,9 +101,15 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                         "https://kotlinlang.org/"
                 ),
                 new LicenseItem(
+                        "Kotlin Coroutines",
+                        "Apache 2.0",
+                        "异步协程、状态流与后台线程调度支持",
+                        "https://github.com/Kotlin/kotlinx.coroutines"
+                ),
+                new LicenseItem(
                         "AndroidX & Jetpack",
                         "Apache 2.0",
-                        "Room 数据库、ViewPager2、CoordinatorLayout、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile",
+                        "Room 数据库、DocumentFile、ViewPager2、CoordinatorLayout、ConstraintLayout、CardView、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile",
                         "https://developer.android.com/jetpack"
                 ),
                 new LicenseItem(
@@ -139,13 +145,13 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "lunar-java (6tail)",
                         "MIT",
-                        "农历与节假日日期计算",
+                        "农历、干支纪年与节假日日期计算",
                         "https://github.com/6tail/lunar-java"
                 ),
                 new LicenseItem(
                         "AndroidSVG",
                         "Apache 2.0",
-                        "矢量图标渲染支持",
+                        "资产自定义 SVG 矢量图标渲染支持",
                         "https://github.com/BigBadaboom/androidsvg"
                 ),
                 new LicenseItem(
@@ -163,7 +169,7 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                 new LicenseItem(
                         "BAAI/bge-small-zh-v1.5",
                         "MIT",
-                        "本地离线中文文本向量嵌入模型（智能分类）",
+                        "本地离线中文文本向量嵌入模型（无障碍智能分类）",
                         "https://huggingface.co/BAAI/bge-small-zh-v1.5"
                 ),
                 new LicenseItem(

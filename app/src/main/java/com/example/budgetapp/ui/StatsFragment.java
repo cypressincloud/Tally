@@ -1795,7 +1795,8 @@ public class StatsFragment extends Fragment {
             endOfPeriod = selectedDate.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
         }
 
-        boolean hasOvertime = checkHasOvertime(startOfPeriod, endOfPeriod);
+        boolean hideOvertime = getContext() != null && com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(getContext());
+        boolean hasOvertime = !hideOvertime && checkHasOvertime(startOfPeriod, endOfPeriod);
         boolean hasExpense = !pieMap.isEmpty() && totalAmount > 0;
         boolean hasIncome = !incomePieMap.isEmpty() && totalIncomeAmount > 0; // 检查是否有收入
 
@@ -2260,6 +2261,9 @@ public class StatsFragment extends Fragment {
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
+        if (statsPagerAdapter != null) {
+            statsPagerAdapter.notifyDataSetChanged();
+        }
     }
 
     private void updateFragmentTransparency(boolean isCustomBg) {
