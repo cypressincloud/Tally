@@ -188,7 +188,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "无障碍原理",
-                    body = "Tally的自动记账功能依赖于无障碍权限，下面的原理适用于\"记账助手设置\"、\"自动记账设置\"：\n\n" +
+                    body = "柏芸记账的自动记账功能依赖于无障碍权限，下面的原理适用于\"记账助手设置\"、\"自动记账设置\"：\n\n" +
                         "• 触发机制：只要在指定的应用内的屏幕出现了设定的关键字，就会触发自动记账（弹出悬浮窗、自动输入对应的金额）。例如，在\"微信\"这个应用设定关键字\"微信\"，那么每次打开\"微信\"都会触发自动记账。\n" +
                         "• 注意事项：无障碍不识别图片。\n" +
                         "• 资产关联：\"资产设置\"是对自动记账功能的补充，如果没有设定相关的自动资产，那么记账会关联默认资产（长按资产设置默认资产）。"
@@ -264,7 +264,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "隐私安全承诺",
-                    body = "由于使用到的权限较为敏感，Tally 承诺：\n\n" +
+                    body = "由于使用到的权限较为敏感，柏芸记账 承诺：\n\n" +
                         "• 应用可完全离线使用，所有核心功能不依赖网络\n" +
                         "• 联网功能仅用于 WebDAV 云备份和 AI 记账，需用户主动配置和启用\n" +
                         "• 所有数据存储在本地，用户拥有完全控制权\n" +
@@ -345,7 +345,7 @@ fun MiuixPrivacyPolicyScreen(onBack: () -> Unit) {
                 MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                         Text(
-                            text = "Tally 个人信息保护政策",
+                            text = "柏芸记账 个人信息保护政策",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.primary
@@ -364,8 +364,8 @@ fun MiuixPrivacyPolicyScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "前言",
-                    body = "Tally（以下简称\"本应用\"或\"我们\"）深知个人信息对您的重要性，我们将按照法律法规要求，采取相应的安全保护措施，尽力保护您的个人信息安全可控。\n\n" +
-                        "本政策适用于 Tally 应用的所有版本和功能。请您在使用本应用前，仔细阅读并充分理解本政策。如果您不同意本政策的内容，将可能导致本应用无法正常运行，或者无法达到我们拟达到的服务效果，您应立即停止访问/使用本应用。\n\n" +
+                    body = "柏芸记账（以下简称\"本应用\"或\"我们\"）深知个人信息对您的重要性，我们将按照法律法规要求，采取相应的安全保护措施，尽力保护您的个人信息安全可控。\n\n" +
+                        "本政策适用于 柏芸记账 应用的所有版本和功能。请您在使用本应用前，仔细阅读并充分理解本政策。如果您不同意本政策的内容，将可能导致本应用无法正常运行，或者无法达到我们拟达到的服务效果，您应立即停止访问/使用本应用。\n\n" +
                         "您使用或继续使用本应用，即意味着您同意我们按照本政策收集、使用、储存和分享您的相关信息。"
                 )
             }
@@ -474,7 +474,7 @@ fun MiuixPrivacyPolicyScreen(onBack: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "感谢您信任并使用 Tally！",
+                        text = "感谢您信任并使用 柏芸记账！",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.primary
@@ -874,7 +874,7 @@ fun MiuixDonateScreen(onBack: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "如果 Tally 帮到了你，欢迎随心支持开源开发",
+                            text = "如果 柏芸记账 帮到了你，欢迎随心支持开源开发",
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             textAlign = TextAlign.Center
