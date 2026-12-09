@@ -1,0 +1,436 @@
+package com.example.budgetapp.miuix.record
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.nlf.calendar.Solar
+import com.example.budgetapp.database.AssetAccount
+import com.example.budgetapp.database.RenewalItem
+import com.example.budgetapp.database.Transaction
+import com.example.budgetapp.ui.DetailsAdapter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal enum class CalendarMode { WEEK, MONTH, STRETCHED }
+
+private val calendarSectionSpacing = 12.dp
+
+internal enum class CalendarDragTarget { CALENDAR, BILLS }
+
+internal class CalendarDrag {
+    private var target: CalendarDragTarget? = null
+
+    fun route(atWeek: Boolean, listCanScrollBack: Boolean, delta: Float): CalendarDragTarget {
+        target?.let { return it }
+        val next = if (atWeek && (listCanScrollBack || delta < 0f)) {
+            CalendarDragTarget.BILLS
+        } else {
+            CalendarDragTarget.CALENDAR
+        }
+        target = next
+        return next
+    }
+
+    fun finish(): CalendarDragTarget? = target.also { target = null }
+}
+
+internal data class CalendarAnchors(val week: Int, val month: Int, val stretched: Int) {
+    fun height(mode: CalendarMode): Float = when (mode) {
+        CalendarMode.WEEK -> week
+        CalendarMode.MONTH -> month
+        CalendarMode.STRETCHED -> stretched
+    }.toFloat()
+
+    fun closest(height: Float): CalendarMode = when {
+        height < (week + month) / 2f -> CalendarMode.WEEK
+        height > (month + stretched) / 2f -> CalendarMode.STRETCHED
+        else -> CalendarMode.MONTH
+    }
+}
+
+internal class CalendarMotion(val anchors: CalendarAnchors, initialMode: CalendarMode) {
+    var height by mutableFloatStateOf(anchors.height(initialMode))
+        private set
+    var isSettling by mutableStateOf(false)
+        private set
+    private var settling: Job? = null
+
+    val atWeek get() = height <= anchors.week
+    val fold get() = ((anchors.month - height) / (anchors.month - anchors.week)).coerceIn(0f, 1f)
+
+    fun interrupt() {
+        settling?.cancel()
+        settling = null
+        isSettling = false
+    }
+
+    fun drag(delta: Float): Float {
+        if (delta == 0f) return 0f
+        interrupt()
+        val before = height
+        height = (before + delta).coerceIn(anchors.week.toFloat(), anchors.stretched.toFloat())
+        return height - before
+    }
+
+    fun settle(scope: CoroutineScope, onSettled: (CalendarMode) -> Unit, target: CalendarMode = anchors.closest(height)) {
+        interrupt()
+        val end = anchors.height(target)
+        if (height == end) {
+            onSettled(target)
+            return
+        }
+        isSettling = true
+        settling = scope.launch {
+            animate(
+                initialValue = height,
+                targetValue = end,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
+            ) { value, _ -> height = value }
+            height = end
+            isSettling = false
+            onSettled(target)
+        }
+    }
+}
+
+@Composable
+internal fun ThreeStateCalendar(
+    modifier: Modifier,
+    selection: CalendarDateSelection,
+    today: LocalDate,
+    mode: CalendarMode,
+    onMode: (CalendarMode) -> Unit,
+    onPageDate: (LocalDate) -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+    summaries: Map<LocalDate, RecordCalendarTotals>,
+    lunar: Map<LocalDate, String>,
+    monthly: RecordCalendarTotals,
+    filter: Int,
+    onFilter: (Int) -> Unit,
+    renewalItems: List<RenewalItem>,
+    bills: List<Transaction>,
+    assets: Map<Int, AssetAccount>,
+    bottomClearance: Dp,
+    calendarBackground: Color,
+    drawerBackground: Color,
+    summaryBackground: Color,
+    openBill: (Transaction) -> Unit,
+    billActions: (Transaction) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val selectedDate = selection.date
+        val density = LocalDensity.current
+        val calendarCorner = 22.dp
+        val preferredFooterHeight = calendarCorner + 4.dp
+        val footerHeight = minOf(preferredFooterHeight, maxHeight / 5)
+        val handleHeight = 3.dp
+        val handleCenter = if (footerHeight < preferredFooterHeight) footerHeight / 2 else 17.dp
+        val handleTop = (handleCenter - handleHeight / 2).coerceAtLeast(0.dp)
+        val anchors = with(density) {
+            val gridLimit = constraints.maxHeight - footerHeight.roundToPx()
+            val stretched = (gridLimit - bottomClearance.roundToPx() - 16.dp.roundToPx())
+                .coerceAtLeast(7)
+            val compactLimit = (gridLimit - 90.dp.roundToPx()).coerceAtLeast(6)
+            val scaledFont = fontScale.coerceIn(1f, 1.35f)
+            // Use the same five-row reference height for every month.
+            val month = minOf((340.dp * scaledFont).roundToPx(), stretched - 1, compactLimit)
+            val week = minOf((56.dp * scaledFont).roundToPx(), month / 6)
+            CalendarAnchors(week, month, stretched)
+        }
+        val motion = remember(anchors) { CalendarMotion(anchors, mode) }
+        DisposableEffect(motion) { onDispose { motion.interrupt() } }
+        val scope = rememberCoroutineScope()
+        val onSettled by rememberUpdatedState(onMode)
+        val list = rememberLazyListState()
+        LaunchedEffect(selectedDate) { list.scrollToItem(0) }
+        val inWeek by remember(motion) { derivedStateOf { motion.atWeek } }
+        val connection = remember(motion, scope, list) {
+            object : NestedScrollConnection {
+                private val drag = CalendarDrag()
+
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+                    if (drag.route(motion.atWeek, list.canScrollBackward, available.y) == CalendarDragTarget.CALENDAR) {
+                        motion.drag(available.y)
+                        // Keep even the excess delta in this gesture once the calendar reaches a stop.
+                        return Offset(0f, available.y)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (drag.finish() == CalendarDragTarget.CALENDAR) {
+                        motion.settle(scope, onSettled)
+                        return Velocity(0f, available.y)
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+        val calendarDrag = remember(motion, list) { CalendarDrag() }
+        val dragState = rememberDraggableState { delta ->
+            if (delta != 0f) {
+                when (calendarDrag.route(motion.atWeek, list.canScrollBackward, delta)) {
+                    CalendarDragTarget.CALENDAR -> motion.drag(delta)
+                    CalendarDragTarget.BILLS -> list.dispatchRawDelta(-delta)
+                }
+            }
+        }
+        val dragModifier = Modifier.draggable(
+            state = dragState,
+            orientation = Orientation.Vertical,
+            startDragImmediately = motion.isSettling,
+            onDragStarted = {
+                motion.interrupt()
+                list.stopScroll()
+            },
+            onDragStopped = {
+                if (calendarDrag.finish() != CalendarDragTarget.BILLS) motion.settle(scope, onSettled)
+            }
+        )
+        val colors = MiuixTheme.colorScheme
+        val calendarShape = RoundedCornerShape(bottomStart = calendarCorner, bottomEnd = calendarCorner)
+        val incomeColor = Color(0xFFE34E4E)
+        val expenseColor = Color(0xFF269B62)
+        val onBill by rememberUpdatedState(openBill)
+        val onBillLongPress by rememberUpdatedState(billActions)
+        val billRows = remember {
+            DetailsAdapter().apply {
+                setOnTransactionClickListener { onBill(it) }
+                setOnTransactionLongClickListener { onBillLongPress(it) }
+            }
+        }
+        Layout(
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            content = {
+                Column(
+                    Modifier.fillMaxSize().clip(calendarShape).background(calendarBackground).then(dragModifier)
+                ) {
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                        CalendarPager(
+                            motion, inWeek, selection, today, summaries, lunar, filter, renewalItems,
+                            onPageDate, onSelectDate
+                        )
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(footerHeight).semantics {
+                            contentDescription = "日历拖拽手柄"
+                            customActions = CalendarMode.entries.map { target ->
+                                val label = when (target) {
+                                    CalendarMode.WEEK -> "收起为周历"
+                                    CalendarMode.MONTH -> "显示普通月历"
+                                    CalendarMode.STRETCHED -> "拉伸月历"
+                                }
+                                CustomAccessibilityAction(label) {
+                                    motion.settle(scope, onSettled, target)
+                                    true
+                                }
+                            }
+                        },
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Box(
+                            Modifier.padding(top = handleTop).size(36.dp, handleHeight)
+                                .clip(CircleShape).background(colors.outline.copy(alpha = 0.5f))
+                        )
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize()
+                        .background(drawerBackground)
+                        .nestedScroll(connection),
+                    state = list,
+                    contentPadding = PaddingValues(bottom = bottomClearance)
+                ) {
+                    item(key = "monthly_totals") {
+                        MonthlySummary(monthly, filter, onFilter, incomeColor, expenseColor, summaryBackground)
+                    }
+                    item(key = "lunar_date") {
+                        LunarDateCard(selectedDate, summaryBackground)
+                    }
+                    if (bills.isEmpty()) {
+                        item(key = "empty_day") {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("当日暂无账单", color = colors.onSurfaceVariantSummary, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                    itemsIndexed(bills, key = { _, bill -> bill.id }) { index, bill ->
+                        val startsGroup = index == 0
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(top = if (startsGroup) calendarSectionSpacing else 0.dp),
+                            factory = { context ->
+                                val holder = billRows.createTransactionRow(context, false)
+                                holder.itemView.apply { tag = holder }
+                            },
+                            onReset = {},
+                            update = { row ->
+                                billRows.bindTransactionRow(
+                                    row.tag as DetailsAdapter.ViewHolder,
+                                    bill,
+                                    assets[bill.assetId],
+                                    startsGroup,
+                                    index == bills.lastIndex
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        ) { measurables, bounds ->
+            val footer = footerHeight.roundToPx()
+            val height = (motion.height.roundToInt() + footer).coerceAtMost(bounds.maxHeight)
+            val calendar = measurables[0].measure(bounds.copy(minHeight = height, maxHeight = height))
+            // Measure the list at its settled size so drag frames only move it.
+            val sheetHeight = (bounds.maxHeight - anchors.week - footer).coerceAtLeast(0)
+            val sheet = measurables[1].measure(bounds.copy(minHeight = sheetHeight, maxHeight = sheetHeight))
+            layout(bounds.maxWidth, bounds.maxHeight) {
+                calendar.placeRelative(0, 0)
+                sheet.placeRelative(0, height)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LunarDateCard(date: LocalDate, background: Color) {
+    val lunar = remember(date) {
+        runCatching { Solar.fromYmd(date.year, date.monthValue, date.dayOfMonth).lunar }.getOrNull()
+    } ?: return
+    val colors = MiuixTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            "${lunar.monthInChinese}月${lunar.dayInChinese}",
+            color = colors.primary,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "${lunar.yearInGanZhi}年 ${lunar.monthInGanZhi}月 ${lunar.dayInGanZhi}日",
+            color = colors.onSurfaceVariantSummary,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+private fun MonthlySummary(
+    totals: RecordCalendarTotals,
+    filter: Int,
+    onFilter: (Int) -> Unit,
+    incomeColor: Color,
+    expenseColor: Color,
+    background: Color,
+) {
+    val colors = MiuixTheme.colorScheme
+    val displaysHours = filter == 4
+    val labels = listOf("收入", "支出", "结余", "加班")
+    val filters = listOf(1, 2, 0, 3)
+    val values = listOf(
+        formatSummary(totals.income),
+        formatSummary(-totals.expense, forceMinus = true),
+        formatSummary(totals.balance),
+        if (displaysHours) String.format(Locale.US, "%.1fh", totals.overtimeHours) else formatSummary(totals.overtimePay)
+    )
+    val valueColors = listOf(incomeColor, expenseColor, colors.primary, Color(0xFFE28A19))
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp)
+            .clip(RoundedCornerShape(16.dp)).background(background).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.indices.forEach { index ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                    .clickable { onFilter(filters[index]) }
+                    .padding(horizontal = 3.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(labels[index], color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                Text(
+                    values[index], color = valueColors[index], fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+private fun formatSummary(amount: Double, forceMinus: Boolean = false): String {
+    val prefix = if (forceMinus || amount < 0) "-" else "+"
+    val result = prefix + String.format(Locale.US, "%.2f", abs(amount))
+    return if (result.length > 8) result.substringBefore('.') else result
+}

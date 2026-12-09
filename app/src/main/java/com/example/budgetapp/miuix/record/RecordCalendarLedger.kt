@@ -1,0 +1,59 @@
+package com.example.budgetapp.miuix.record
+
+import com.example.budgetapp.database.Transaction
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+private val overtimeHoursPattern = Regex("时长:\\s*([0-9.]+)\\s*小时")
+
+internal class RecordCalendarTotals {
+    var income = 0.0
+        private set
+    var expense = 0.0
+        private set
+    var overtimePay = 0.0
+        private set
+    var overtimeHours = 0.0
+        private set
+    val balance get() = income - expense
+
+    fun add(tx: Transaction, hours: Double) {
+        if (tx.type == 2 || tx.category == "资产互转") return
+        when {
+            tx.type == 0 -> expense += tx.amount
+            tx.type == 1 && tx.category == "加班" -> {
+                overtimePay += tx.amount
+                overtimeHours += hours
+            }
+            tx.type == 1 -> income += tx.amount
+        }
+    }
+}
+
+internal class RecordCalendarLedger private constructor(
+    val billsByDay: Map<LocalDate, List<Transaction>>,
+    val dailyTotals: Map<LocalDate, RecordCalendarTotals>,
+    val monthlyTotals: Map<YearMonth, RecordCalendarTotals>,
+) {
+    companion object {
+        val Empty = RecordCalendarLedger(emptyMap(), emptyMap(), emptyMap())
+
+        fun from(transactions: List<Transaction>, zone: ZoneId): RecordCalendarLedger {
+            val bills = mutableMapOf<LocalDate, MutableList<Transaction>>()
+            val days = mutableMapOf<LocalDate, RecordCalendarTotals>()
+            val months = mutableMapOf<YearMonth, RecordCalendarTotals>()
+            for (tx in transactions) {
+                val date = Instant.ofEpochMilli(tx.date).atZone(zone).toLocalDate()
+                val overtimeHours = if (tx.type == 1 && tx.category == "加班") {
+                    overtimeHoursPattern.find(tx.note.orEmpty())?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                } else 0.0
+                bills.getOrPut(date) { mutableListOf() }.add(tx)
+                days.getOrPut(date, ::RecordCalendarTotals).add(tx, overtimeHours)
+                months.getOrPut(YearMonth.from(date), ::RecordCalendarTotals).add(tx, overtimeHours)
+            }
+            return RecordCalendarLedger(bills, days, months)
+        }
+    }
+}

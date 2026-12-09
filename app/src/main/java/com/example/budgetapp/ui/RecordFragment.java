@@ -102,6 +102,7 @@ public class RecordFragment extends Fragment {
 
     // Activity Result Launcher
     private ActivityResultLauncher<Intent> yearCalendarLauncher;
+    private com.example.budgetapp.miuix.record.MiuixRecordPage miuixRecordPage;
 
     // 新增的成员变量
     private AlertDialog currentDetailDialog;
@@ -277,6 +278,10 @@ public class RecordFragment extends Fragment {
                         int year = result.getData().getIntExtra("year", -1);
                         int month = result.getData().getIntExtra("month", -1);
                         if (year != -1 && month != -1) {
+                            if (miuixRecordPage != null) {
+                                miuixRecordPage.selectMonth(YearMonth.of(year, month));
+                                return;
+                            }
                             currentMonth = YearMonth.of(year, month);
                             updateCalendar(0);
                         }
@@ -287,9 +292,16 @@ public class RecordFragment extends Fragment {
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
-        View view = inflater.inflate(R.layout.fragment_record, container, false);
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
         assistantConfig = new AssistantConfig(requireContext());
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            miuixRecordPage = new com.example.budgetapp.miuix.record.MiuixRecordPage(
+                    requireActivity(), viewModel, savedInstanceState,
+                    this::openYearCalendar, this::openQuickRecord, this::openQuickAi,
+                    this::showDateDetailDialog, this::openMiuixBill, this::showMiuixBillActions);
+            return miuixRecordPage.getView();
+        }
+        View view = inflater.inflate(R.layout.fragment_record, container, false);
 
         if (currentMonth == null) {
             currentMonth = YearMonth.now();
@@ -337,39 +349,9 @@ public class RecordFragment extends Fragment {
 
         FloatingActionButton btnQuickRecord = view.findViewById(R.id.btn_quick_record);
         if (btnQuickRecord != null) {
-            btnQuickRecord.setOnClickListener(v -> {
-                com.example.budgetapp.util.HapticUtils.tap(v);
-                SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-                int quickMode = prefs.getInt("quick_record_mode", 0);
-                if (quickMode == 1) {
-                    showAddOrEditDialog(null, LocalDate.now());
-                } else if (quickMode == 2) {
-                    // 直接进入AI记账助手
-                    AiConfig config = AiConfig.load(requireContext());
-                    if (config.isEnabledAndReady()) {
-                        startActivity(new Intent(requireContext(), AiChatActivity.class));
-                    } else {
-                        Toast.makeText(requireContext(), "请先在设置中启用 AI 记账，并至少填写 Base URL、API Key、文本模型。", Toast.LENGTH_LONG).show();
-                    }
-                } else {
-                    showDateDetailDialog(LocalDate.now());
-                }
-            });
+            btnQuickRecord.setOnClickListener(this::openQuickRecord);
+            btnQuickRecord.setOnLongClickListener(v -> openQuickAi());
         }
-
-        // 👇 新增：长按开启AI对话 👇
-        btnQuickRecord.setOnLongClickListener(v -> {
-            AiConfig config = AiConfig.load(requireContext());
-            if (config.isEnabledAndReady()) {
-                // 移除显式振动调用，使用系统默认的长按振动反馈（与统计标签长按一致）
-                startActivity(new Intent(requireContext(), AiChatActivity.class));
-                return true;
-            } else {
-                Toast.makeText(requireContext(), "请先在设置中启用 AI 记账，并至少填写 Base URL、API Key、文本模型。", Toast.LENGTH_LONG).show();
-                return false;
-            }
-        });
-        // 👆 新增结束 👆
 
         calendarPager = view.findViewById(R.id.calendar_pager);
         calendarPager.setOffscreenPageLimit(1);
@@ -487,11 +469,7 @@ public class RecordFragment extends Fragment {
 //        });
 
         if (tvMonthLabel != null) {
-            tvMonthLabel.setOnClickListener(v -> {
-                Intent intent = new Intent(requireContext(), YearCalendarActivity.class);
-                intent.putExtra("year", currentMonth.getYear());
-                yearCalendarLauncher.launch(intent);
-            });
+            tvMonthLabel.setOnClickListener(v -> openYearCalendar(currentMonth));
 //            tvMonthLabel.setOnTouchListener((v, event) -> {
 //                gestureDetector.onTouchEvent(event);
 //                return false;
@@ -863,6 +841,11 @@ public class RecordFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (miuixRecordPage != null) {
+            checkAutoRenewalDeduction();
+            miuixRecordPage.refresh();
+            return;
+        }
         List<Transaction> currentList = viewModel.getRangeTransactions().getValue();
         if (currentList != null) {
             updateBudgetCard(currentList);
@@ -1246,11 +1229,73 @@ public class RecordFragment extends Fragment {
     }
 
     @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (miuixRecordPage != null) miuixRecordPage.save(outState);
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
+        miuixRecordPage = null;
         if (adapter != null) {
             adapter.shutdown();
         }
+    }
+
+    private void openYearCalendar(YearMonth month) {
+        Intent intent = new Intent(requireContext(), YearCalendarActivity.class);
+        intent.putExtra("year", month.getYear());
+        yearCalendarLauncher.launch(intent);
+    }
+
+    private void openQuickRecord(View view) {
+        com.example.budgetapp.util.HapticUtils.tap(view);
+        SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+        int quickMode = prefs.getInt("quick_record_mode", 0);
+        if (quickMode == 1) {
+            showAddOrEditDialog(null, LocalDate.now());
+        } else if (quickMode == 2) {
+            openQuickAi(Toast.LENGTH_LONG);
+        } else {
+            showDateDetailDialog(LocalDate.now());
+        }
+    }
+
+    private boolean openQuickAi() {
+        return openQuickAi(Toast.LENGTH_SHORT);
+    }
+
+    private boolean openQuickAi(int toastLength) {
+        if (AiConfig.load(requireContext()).isEnabledAndReady()) {
+            startActivity(new Intent(requireContext(), AiChatActivity.class));
+            return true;
+        }
+        Toast.makeText(getContext(), "请先在设置中启用 AI 记账，并至少填写 Base URL、API Key、文本模型。", toastLength).show();
+        return false;
+    }
+
+    private void openMiuixBill(Transaction transaction) {
+        if (transaction.type == 2 || "资产互转".equals(transaction.category)) {
+            showDeleteTransferDialog(transaction);
+        } else {
+            showAddOrEditDialog(transaction, null);
+        }
+    }
+
+    private void showMiuixBillActions(Transaction transaction) {
+        boolean transfer = transaction.type == 2 || "资产互转".equals(transaction.category);
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setItems(new String[]{transfer ? "删除转账" : "编辑账单", "查看当日明细"}, (d, which) -> {
+                    if (which == 0) {
+                        openMiuixBill(transaction);
+                    } else {
+                        showDateDetailDialog(Instant.ofEpochMilli(transaction.date)
+                                .atZone(ZoneId.systemDefault()).toLocalDate());
+                    }
+                }).create();
+        com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(requireContext(), dialog.getWindow());
+        dialog.show();
     }
 
     private void calculateMonthTotals(List<Transaction> transactions) {

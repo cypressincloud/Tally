@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="miuix_record_page" type="id" />
+    <item name="miuix_record_content" type="id" />
     <item name="tag_miuix_rv_styled" type="id" />
     <item name="tag_miuix_text_styled" type="id" />
 </resources>

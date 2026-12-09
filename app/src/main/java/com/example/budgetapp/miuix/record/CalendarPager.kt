@@ -1,0 +1,354 @@
+package com.example.budgetapp.miuix.record
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.budgetapp.database.RenewalItem
+import com.example.budgetapp.ui.CalendarMonthPagerAdapter
+import com.example.budgetapp.util.HapticUtils
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val referenceStart = LocalDate.of(2000, 1, 3)
+private val referenceMonth = YearMonth.from(referenceStart)
+private const val referencePage = 12_000
+private const val pageCount = 24_001
+
+internal data class CalendarDateSelection(val date: LocalDate, val animateOutline: Boolean = false)
+
+internal fun weekStart(date: LocalDate): LocalDate = date.minusDays(date.dayOfWeek.value.toLong() - 1)
+
+internal fun monthGridStart(month: YearMonth): LocalDate = weekStart(month.atDay(1))
+
+internal fun monthRows(month: YearMonth): Int =
+    (month.atDay(1).dayOfWeek.value - 1 + month.lengthOfMonth() + 6) / 7
+
+internal fun calendarRowSpacing(gridHeight: Float, rows: Int): Float = gridHeight / rows
+
+private fun calendarPage(date: LocalDate, weekly: Boolean): Int {
+    val delta = if (weekly) ChronoUnit.WEEKS.between(referenceStart, weekStart(date))
+    else ChronoUnit.MONTHS.between(referenceMonth, YearMonth.from(date))
+    return (referencePage + delta).toInt().coerceIn(0, pageCount - 1)
+}
+
+@Composable
+internal fun CalendarWeekHeader() {
+    val colors = MiuixTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
+            Box(
+                Modifier.weight(1f).heightIn(min = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(label, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CalendarPager(
+    motion: CalendarMotion,
+    weekly: Boolean,
+    selection: CalendarDateSelection,
+    today: LocalDate,
+    summaries: Map<LocalDate, RecordCalendarTotals>,
+    lunar: Map<LocalDate, String>,
+    filter: Int,
+    renewalItems: List<RenewalItem>,
+    onPageDate: (LocalDate) -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        // Keep both pagers prepared so crossing the week anchor never creates an empty grid.
+        CalendarPages(
+            motion, false, !weekly, selection, today, summaries, lunar, filter, renewalItems, onPageDate, onSelectDate
+        )
+        CalendarPages(
+            motion, true, weekly, selection, today, summaries, lunar, filter, renewalItems, onPageDate, onSelectDate
+        )
+    }
+}
+
+@Composable
+private fun CalendarPages(
+    motion: CalendarMotion,
+    weekly: Boolean,
+    visible: Boolean,
+    selection: CalendarDateSelection,
+    today: LocalDate,
+    summaries: Map<LocalDate, RecordCalendarTotals>,
+    lunar: Map<LocalDate, String>,
+    filter: Int,
+    renewalItems: List<RenewalItem>,
+    onPageDate: (LocalDate) -> Unit,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    val selectedDate = selection.date
+    val index = calendarPage(selectedDate, weekly)
+    val state = rememberPagerState(initialPage = index, pageCount = { pageCount })
+    val animateOutline = visible && selection.animateOutline &&
+        !state.isScrollInProgress && state.settledPage == index
+    val activeDate by rememberUpdatedState(selectedDate)
+    val selectPage by rememberUpdatedState(onPageDate)
+    val isVisible by rememberUpdatedState(visible)
+    LaunchedEffect(index, state) {
+        if (state.settledPage != index) state.scrollToPage(index)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.settledPage }.collect { page ->
+            val date = activeDate
+            if (!isVisible || page == calendarPage(date, weekly)) return@collect
+            val offset = (page - referencePage).toLong()
+            if (weekly) {
+                selectPage(referenceStart.plusWeeks(offset).plusDays(date.dayOfWeek.value.toLong() - 1))
+            } else {
+                val month = referenceMonth.plusMonths(offset)
+                selectPage(month.atDay(date.dayOfMonth.coerceAtMost(month.lengthOfMonth())))
+            }
+        }
+    }
+    HorizontalPager(
+        state = state,
+        userScrollEnabled = visible,
+        beyondViewportPageCount = 1,
+        modifier = Modifier.fillMaxSize()
+            .zIndex(if (visible) 1f else 0f)
+            .drawWithContent { if (visible) drawContent() }
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+    ) { page ->
+        val offset = (page - referencePage).toLong()
+        val first = if (weekly) referenceStart.plusWeeks(offset) else monthGridStart(referenceMonth.plusMonths(offset))
+        val month = if (weekly) YearMonth.from(first.plusDays(selectedDate.dayOfWeek.value.toLong() - 1))
+        else referenceMonth.plusMonths(offset)
+        val rows = if (weekly) 1 else monthRows(month)
+        CalendarGrid(
+            motion, first, month, rows, visible, selectedDate, today, summaries, lunar, filter, renewalItems,
+            animateOutline, onSelectDate
+        )
+    }
+}
+
+@Composable
+private fun CalendarGrid(
+    motion: CalendarMotion,
+    first: LocalDate,
+    month: YearMonth,
+    rows: Int,
+    visible: Boolean,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    summaries: Map<LocalDate, RecordCalendarTotals>,
+    lunar: Map<LocalDate, String>,
+    filter: Int,
+    renewalItems: List<RenewalItem>,
+    animateOutline: Boolean,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    val dates = remember(first, rows) { List(rows * 7) { first.plusDays(it.toLong()) } }
+    val renewals = remember(dates, renewalItems) {
+        dates.filterTo(hashSetOf()) { date ->
+            renewalItems.any { CalendarMonthPagerAdapter.isRenewalDate(it, date) }
+        }
+    }
+    val selectedRow = (dates.indexOf(selectedDate).coerceAtLeast(0)) / 7
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            repeat(rows) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    repeat(7) { column ->
+                        val date = dates[row * 7 + column]
+                        CalendarDay(
+                            Modifier.weight(1f), date, month, selectedDate, today, summaries[date],
+                            filter, lunar[date].orEmpty(), date in renewals, visible, animateOutline, onSelectDate
+                        )
+                    }
+                }
+            }
+        }
+    ) { measurables, bounds ->
+        val weekHeight = motion.anchors.week.toFloat()
+        val monthSpacing = if (rows == 1) weekHeight else calendarRowSpacing(motion.anchors.month.toFloat(), rows)
+        val cellHeight = motion.anchors.week
+        val cellConstraints = bounds.copy(minHeight = cellHeight, maxHeight = cellHeight)
+        val cells = measurables.map { it.measure(cellConstraints) }
+        layout(bounds.maxWidth, bounds.maxHeight) {
+            val progress = if (rows == 1) 0f else motion.fold
+            val remaining = 1f - progress
+            val spacing = if (rows > 1 && motion.height > motion.anchors.month) {
+                calendarRowSpacing(motion.height, rows)
+            } else {
+                monthSpacing + (weekHeight - monthSpacing) * progress
+            }
+            val lift = selectedRow * spacing * (1f - remaining * remaining * remaining)
+            cells.forEachIndexed { index, row ->
+                row.placeRelativeWithLayer(0, (index * spacing - lift).roundToInt()) {
+                    alpha = if (index < selectedRow) (1f - 1.65f * progress).coerceIn(0f, 1f) else 1f
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDay(
+    modifier: Modifier,
+    date: LocalDate,
+    month: YearMonth,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    summary: RecordCalendarTotals?,
+    filter: Int,
+    lunar: String,
+    renewal: Boolean,
+    visible: Boolean,
+    animateOutline: Boolean,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    val hostView = LocalView.current
+    val colors = MiuixTheme.colorScheme
+    val current = YearMonth.from(date) == month
+    val selected = date == selectedDate
+    val isToday = date == today
+    val amount = when (filter) {
+        1 -> summary?.income
+        2 -> summary?.expense?.unaryMinus()
+        3 -> summary?.overtimePay
+        4 -> summary?.overtimeHours
+        else -> summary?.balance
+    } ?: 0.0
+    val showAmount = abs(amount) > 0.001
+    val secondary = when {
+        !showAmount -> lunar
+        filter == 4 -> String.format(Locale.US, "%.1fh", amount)
+        else -> String.format(Locale.US, "%.2f", amount).let { if (it.length <= 6) it else it.substringBefore('.') }
+    }
+    val primaryColor = when {
+        isToday -> colors.onPrimary
+        selected || current && date.dayOfWeek.value >= 6 -> colors.primary
+        current -> colors.onSurface
+        else -> colors.onSurface.copy(alpha = 0.35f)
+    }
+    val secondaryColor = when {
+        isToday -> colors.onPrimary
+        !current -> colors.onSurface.copy(alpha = 0.32f)
+        !showAmount -> colors.onSurfaceVariantSummary
+        filter == 3 -> Color(0xFFE28A19)
+        filter == 4 -> colors.primary
+        amount > 0 -> Color(0xFFE34E4E)
+        else -> Color(0xFF269B62)
+    }
+    val corner = 11.dp
+    val shape = RoundedCornerShape(corner)
+    val outlineTarget = if (selected && !isToday) 1f else 0f
+    val animatedOutline by animateFloatAsState(
+        targetValue = outlineTarget,
+        animationSpec = if (animateOutline) tween(durationMillis = 220, easing = FastOutSlowInEasing) else snap(),
+        label = "calendarDateOutline"
+    )
+    Box(
+        modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 3.dp)
+            .clip(shape)
+            .then(
+                when {
+                    isToday -> Modifier.background(colors.primary.copy(alpha = if (current) 1f else 0.56f))
+                    renewal && !selected -> Modifier.background(colors.primary.copy(alpha = 0.12f))
+                    else -> Modifier
+                }
+            )
+            .drawWithContent {
+                drawContent()
+                if (isToday || selectedDate == today) return@drawWithContent
+                val progress = if (animateOutline) animatedOutline else outlineTarget
+                val strokeWidth = 1.5.dp.toPx()
+                val inset = strokeWidth / 2f
+                if (progress > 0f && size.minDimension > strokeWidth) {
+                    scale(0.88f + 0.12f * progress) {
+                        drawRoundRect(
+                            color = colors.primary,
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                            cornerRadius = CornerRadius(corner.toPx() - inset),
+                            alpha = progress,
+                            style = Stroke(strokeWidth)
+                        )
+                    }
+                }
+            }
+            .semantics { contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日" }
+            .selectable(
+                selected = selected,
+                enabled = visible,
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    HapticUtils.tap(hostView, HapticUtils.Scope.CALENDAR)
+                    onSelectDate(date)
+                }
+            ),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier.padding(top = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(date.dayOfMonth.toString(), color = primaryColor, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (secondary.isNotEmpty()) {
+                Text(
+                    secondary, color = secondaryColor, fontSize = 11.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
