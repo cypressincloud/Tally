@@ -242,7 +242,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="开启后隐藏菜单按钮，长按'统计'进入设置"
+                                android:text="开启后隐藏记账页设置按钮，改为长按底部「统计」进入设置"
                                 android:textSize="12sp"
                                 android:textColor="#888888"
                                 android:layout_marginTop="2dp"/>
