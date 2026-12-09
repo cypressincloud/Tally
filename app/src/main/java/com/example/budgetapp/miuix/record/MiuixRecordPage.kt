@@ -3,8 +3,10 @@ package com.example.budgetapp.miuix.record
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,10 +60,13 @@ import com.example.budgetapp.miuix.MiuixModuleTitleStartPadding
 import com.example.budgetapp.miuix.MiuixTopBarActionEdgePadding
 import com.example.budgetapp.miuix.MiuixTopBarActionSpacing
 import com.example.budgetapp.miuix.MiuixTopBarCircleButton
+import com.example.budgetapp.miuix.MiuixWallpaperGlass
 import com.example.budgetapp.miuix.isMiuixDarkTheme
+import com.example.budgetapp.miuix.usesMiuixMonet
 import com.example.budgetapp.ui.SettingsActivity
 import com.example.budgetapp.ui.CalendarMonthPagerAdapter
 import com.example.budgetapp.util.AssistantConfig
+import com.example.budgetapp.util.MonthlyBudget
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +119,7 @@ class MiuixRecordPage(
     private var filter by mutableIntStateOf(savedState?.getInt("miuix_record_filter", defaultFilter()) ?: defaultFilter())
     private var showSettings by mutableStateOf(!prefs.getBoolean("minimalist_mode", false))
     private var renewalItems by mutableStateOf(assistantConfig.renewalList.toList())
+    private var budgetRevision by mutableIntStateOf(0)
 
     val view = LinearLayout(activity).apply {
         id = R.id.miuix_record_page
@@ -151,6 +159,7 @@ class MiuixRecordPage(
         today = LocalDate.now()
         showSettings = !prefs.getBoolean("minimalist_mode", false)
         renewalItems = assistantConfig.renewalList.toList()
+        budgetRevision++
     }
 
     private fun defaultFilter(): Int {
@@ -177,61 +186,70 @@ class MiuixRecordPage(
         val month = YearMonth.from(selectedDate)
         val title = if (month.year == today.year) "${month.monthValue}月" else "${month.year}/${month.monthValue}"
         val relativeDate = relativeCalendarDateLabel(today, selectedDate)
-        val dark = isMiuixDarkTheme(ThemeConfig.getMiuixColorMode(activity))
-        Row(
+        val modeSetting = ThemeConfig.getMiuixColorMode(activity)
+        val dark = isMiuixDarkTheme(modeSetting)
+        val wallpaper = ThemeConfig.isMiuixCustomBgActive(activity)
+        val colors = MiuixTheme.colorScheme
+        val titleBackground = if (usesMiuixMonet(modeSetting)) colors.surface else if (dark) Color.Black else Color.White
+        Box(
             Modifier.fillMaxWidth()
-                .background(if (dark) Color.Black else Color.White)
-                .statusBarsPadding()
-                .height(MiuixModuleTopBarHeight)
-                .offset(y = MiuixModuleTopBarContentOffset)
-                .padding(start = MiuixModuleTitleStartPadding, end = MiuixTopBarActionEdgePadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
+                .background(if (wallpaper) Color.Transparent else titleBackground)
         ) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    title,
-                    modifier = Modifier.alignByBaseline().clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClickLabel = "打开年视图",
-                        onClick = { openYear.accept(month) }
-                    ),
-                    color = if (dark) Color.White else Color.Black,
-                    fontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp,
-                    fontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (relativeDate != null) {
+            if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
+            Row(
+                Modifier.fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(MiuixModuleTopBarHeight)
+                    .offset(y = MiuixModuleTopBarContentOffset)
+                    .padding(start = MiuixModuleTitleStartPadding, end = MiuixTopBarActionEdgePadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
+            ) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        relativeDate,
-                        modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                        color = if (dark) Color.White.copy(alpha = 0.62f) else Color.Black.copy(alpha = 0.54f),
-                        fontSize = 12.sp,
+                        title,
+                        modifier = Modifier.alignByBaseline().clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClickLabel = "打开年视图",
+                            onClick = { openYear.accept(month) }
+                        ),
+                        color = colors.onSurface,
+                        fontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp,
+                        fontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (relativeDate != null) {
+                        Text(
+                            relativeDate,
+                            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                            color = colors.onSurfaceVariantSummary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            }
-            MiuixTopBarCircleButton(
-                imageVector = MiuixIcons.Regular.Months,
-                contentDescription = "跳转到日期",
-                onClick = ::openDatePicker
-            )
-            MiuixTopBarCircleButton(
-                imageVector = MiuixIcons.Regular.Edit,
-                contentDescription = "记一笔",
-                onClick = { quickRecord.accept(view) },
-                onLongClickLabel = "AI 记账",
-                onLongClick = { quickAi.asBoolean }
-            )
-            if (showSettings) {
                 MiuixTopBarCircleButton(
-                    imageVector = MiuixIcons.Regular.More,
-                    contentDescription = "设置",
-                    onClick = { activity.startActivity(Intent(activity, SettingsActivity::class.java)) }
+                    imageVector = MiuixIcons.Regular.Months,
+                    contentDescription = "跳转到日期",
+                    onClick = ::openDatePicker
                 )
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Edit,
+                    contentDescription = "记一笔",
+                    onClick = { quickRecord.accept(view) },
+                    onLongClickLabel = "AI 记账",
+                    onLongClick = { quickAi.asBoolean }
+                )
+                if (showSettings) {
+                    MiuixTopBarCircleButton(
+                        imageVector = MiuixIcons.Regular.More,
+                        contentDescription = "设置",
+                        onClick = { activity.startActivity(Intent(activity, SettingsActivity::class.java)) }
+                    )
+                }
             }
         }
     }
@@ -250,10 +268,49 @@ class MiuixRecordPage(
             )
         }
         val transactions = key(source) { source.observeAsState().value }
-        val ledger by produceState(RecordCalendarLedger.Empty, transactions, zone) {
+        val loadedLedger by produceState<Pair<ClosedRange<LocalDate>, RecordCalendarLedger>?>(
+            null, transactions, firstDay, endDay, zone
+        ) {
             if (transactions != null) {
-                value = withContext(Dispatchers.Default) { RecordCalendarLedger.from(transactions, zone) }
+                value = (firstDay..endDay.minusDays(1)) to withContext(Dispatchers.Default) {
+                    RecordCalendarLedger.from(transactions, zone)
+                }
             }
+        }
+        val ledger = loadedLedger?.second ?: RecordCalendarLedger.Empty
+        DisposableEffect(prefs) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == null || key == "is_budget_enabled" || key == "is_detailed_budget_enabled" ||
+                    key == "monthly_budget" || key.startsWith("budget_")
+                ) budgetRevision++
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val budgetEnabled = remember(budgetRevision) { prefs.getBoolean("is_budget_enabled", false) }
+        val showBudgetDates = remember(budgetRevision) {
+            budgetEnabled && prefs.getBoolean(MonthlyBudget.KEY_RECORD_DATE_BACKGROUND, true)
+        }
+        val showBudgetCard = remember(budgetRevision) {
+            budgetEnabled && prefs.getBoolean(MonthlyBudget.KEY_RECORD_CARD, true)
+        }
+        val monthlyBudgets = remember(firstDay, endDay, budgetRevision) {
+            if (!showBudgetDates && !showBudgetCard) emptyMap() else {
+                val lastMonth = YearMonth.from(endDay.minusDays(1))
+                generateSequence(YearMonth.from(firstDay)) { it.plusMonths(1) }
+                    .takeWhile { it <= lastMonth }
+                    .associateWith { MonthlyBudget.resolve(activity, it) }
+            }
+        }
+        val dailyBudgets = remember(loadedLedger, monthlyBudgets) {
+            if (monthlyBudgets.isEmpty()) emptyMap() else loadedLedger?.let { (dates, data) ->
+                buildMap {
+                    generateSequence(dates.start) { it.plusDays(1) }.takeWhile { it <= dates.endInclusive }
+                        .forEach { date ->
+                            recordDayBudget(date, monthlyBudgets, data.dailyTotals[date])?.let { put(date, it) }
+                        }
+                }
+            }.orEmpty()
         }
         val lunar by produceState(emptyMap<LocalDate, String>(), firstDay, endDay) {
             value = withContext(Dispatchers.Default) {
@@ -279,52 +336,73 @@ class MiuixRecordPage(
         val bottomClearance = with(density) {
             if (navHeight > 0) navHeight.toDp() + 8.dp else navInset.toDp() + 90.dp
         }
-        val dark = isMiuixDarkTheme(ThemeConfig.getMiuixColorMode(activity))
-        val wallpaper = !dark && ThemeConfig.isMiuixCustomBgActive(activity)
-        val calendarBackground = if (dark) Color.Black else Color.White
-        val summaryBackground = if (dark) Color(0xFF1C1C1E) else Color.White
+        val modeSetting = ThemeConfig.getMiuixColorMode(activity)
+        val dark = isMiuixDarkTheme(modeSetting)
+        val wallpaper = ThemeConfig.isMiuixCustomBgActive(activity)
+        if (wallpaper) {
+            val host = LocalView.current
+            DisposableEffect(host) {
+                val observer = host.viewTreeObserver
+                val listener = ViewTreeObserver.OnPreDrawListener {
+                    // The calendar moves the bill sheet by placement, without a native scroll event.
+                    if (host.isShown) MiuixWallpaperGlass.invalidateMovedGlassChildren(host)
+                    true
+                }
+                observer.addOnPreDrawListener(listener)
+                onDispose {
+                    if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+                }
+            }
+        }
         val colors = MiuixTheme.colorScheme
+        val monet = usesMiuixMonet(modeSetting)
+        val calendarBackground = if (monet) colors.surface else if (dark) Color.Black else Color.White
+        val summaryBackground = if (monet || dark) colors.surfaceContainer else Color.White
         val drawerBackground = when {
+            wallpaper -> Color.Transparent
             dark -> Color.Black
-            wallpaper -> colors.surface.copy(alpha = 0.92f)
             else -> colors.surface
         }
-        Column(
-            Modifier.fillMaxSize()
-                .then(if (wallpaper) Modifier else Modifier.background(drawerBackground))
-        ) {
-            Box(Modifier.fillMaxWidth().background(calendarBackground).padding(top = MiuixModuleContentTopSpacing)) {
-                CalendarWeekHeader()
+        CompositionLocalProvider(LocalRecordWallpaper provides wallpaper) {
+            Column(Modifier.fillMaxSize().background(drawerBackground)) {
+                Box(Modifier.fillMaxWidth().background(if (!wallpaper) calendarBackground else Color.Transparent)) {
+                    if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
+                    Box(Modifier.padding(top = MiuixModuleContentTopSpacing)) { CalendarWeekHeader() }
+                }
+                ThreeStateCalendar(
+                    modifier = Modifier.weight(1f),
+                    selection = dateSelection,
+                    today = today,
+                    mode = mode,
+                    onMode = { mode = it },
+                    onPageDate = { dateSelection = CalendarDateSelection(it) },
+                    onSelectDate = { date ->
+                        if (date != selectedDate) {
+                            dateSelection = CalendarDateSelection(date, animateOutline = date != today)
+                        } else if (date != today) {
+                            dayDetails.accept(date)
+                        }
+                    },
+                    summaries = ledger.dailyTotals,
+                    dailyBudgets = dailyBudgets,
+                    showBudgetDates = showBudgetDates,
+                    showBudgetCard = showBudgetCard,
+                    budgetLoaded = loadedLedger?.first?.contains(selectedDate) == true,
+                    lunar = lunar,
+                    monthly = ledger.monthlyTotals[month] ?: RecordCalendarTotals(),
+                    filter = filter,
+                    onFilter = ::changeFilter,
+                    renewalItems = renewalItems,
+                    bills = dayBills,
+                    assets = assetsById,
+                    bottomClearance = bottomClearance,
+                    calendarBackground = calendarBackground,
+                    drawerBackground = drawerBackground,
+                    summaryBackground = summaryBackground,
+                    openBill = { openBill.accept(it) },
+                    billActions = { billActions.accept(it) }
+                )
             }
-            ThreeStateCalendar(
-                modifier = Modifier.weight(1f),
-                selection = dateSelection,
-                today = today,
-                mode = mode,
-                onMode = { mode = it },
-                onPageDate = { dateSelection = CalendarDateSelection(it) },
-                onSelectDate = { date ->
-                    if (date != selectedDate) {
-                        dateSelection = CalendarDateSelection(date, animateOutline = date != today)
-                    } else if (date != today) {
-                        dayDetails.accept(date)
-                    }
-                },
-                summaries = ledger.dailyTotals,
-                lunar = lunar,
-                monthly = ledger.monthlyTotals[month] ?: RecordCalendarTotals(),
-                filter = filter,
-                onFilter = ::changeFilter,
-                renewalItems = renewalItems,
-                bills = dayBills,
-                assets = assetsById,
-                bottomClearance = bottomClearance,
-                calendarBackground = calendarBackground,
-                drawerBackground = drawerBackground,
-                summaryBackground = summaryBackground,
-                openBill = { openBill.accept(it) },
-                billActions = { billActions.accept(it) }
-            )
         }
     }
 }

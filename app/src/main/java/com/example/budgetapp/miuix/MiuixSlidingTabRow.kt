@@ -75,15 +75,11 @@ fun MiuixSlidingTabRow(
     } else {
         Modifier
     }
-    val pillBg = when {
-        isDark -> MiuixTheme.colorScheme.primary.copy(alpha = if (isCustomBg) 0.28f else 0.24f)
-        isCustomBg -> MiuixTheme.colorScheme.primary.copy(alpha = 0.88f)
-        else -> MiuixTheme.colorScheme.primary
-    }
+    val pillBg = MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 1f)
     val pillBorderModifier = if (isDark) {
         Modifier.border(
             0.8.dp,
-            MiuixTheme.colorScheme.primary.copy(alpha = if (isCustomBg) 0.42f else 0.34f),
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.34f),
             RoundedCornerShape(13.dp)
         )
     } else {
@@ -105,7 +101,7 @@ fun MiuixSlidingTabRow(
             .fillMaxWidth()
             .height(42.dp)
             .then(
-                if (useInternalGlass) Modifier.miuixLiveGlass(cornerRadius = 16.dp, blurRadiusDp = 22f)
+                if (useInternalGlass) Modifier.miuixLiveGlass()
                 else Modifier
             )
             .clip(shape)

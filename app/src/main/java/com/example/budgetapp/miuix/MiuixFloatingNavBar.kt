@@ -288,7 +288,7 @@ private fun MiuixFloatingNavOverlay(
         val activePillColor = onSurfaceColor.copy(alpha = if (isDark) 0.14f else 0.075f)
         val surfaceBase = MiuixTheme.colorScheme.surfaceContainer
         val glassTint = when {
-            supportsLiveBlur -> surfaceBase.copy(alpha = 0.67f)
+            supportsLiveBlur -> surfaceBase.copy(alpha = MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA / 255f)
             else -> surfaceBase.copy(alpha = 0.94f)
         }
         val outlineColor = MiuixTheme.colorScheme.outline
@@ -333,7 +333,7 @@ private fun MiuixFloatingNavOverlay(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             MiuixGlassBackdropView(ctx).apply {
-                                bindBlurSource(blurSourceView, blurRadiusDp = 25f)
+                                bindBlurSource(blurSourceView, blurRadiusDp = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP)
                             }
                         },
                         update = { view ->

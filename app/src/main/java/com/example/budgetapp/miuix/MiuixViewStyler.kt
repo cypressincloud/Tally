@@ -84,8 +84,6 @@ import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 import kotlin.math.roundToInt
 
 internal val MiuixModuleTopBarHeight = 56.dp
@@ -131,104 +129,36 @@ object MiuixViewStyler {
         val colorMode = ThemeConfig.getMiuixColorMode(context)
         val isDark = ThemeConfig.isMiuixEffectiveDark(context)
         val isCustomBgActive = ThemeConfig.isMiuixCustomBgActive(context)
-        val isMonet = colorMode == ThemeConfig.MIUIX_COLOR_MONET_SYSTEM ||
-            colorMode == ThemeConfig.MIUIX_COLOR_MONET_LIGHT ||
-            colorMode == ThemeConfig.MIUIX_COLOR_MONET_DARK
-
-        // Base directly on Miuix official lightColorScheme() / darkColorScheme()
-        val scheme = if (isDark) darkColorScheme() else lightColorScheme()
-
-        var background = if (isDark) Color.BLACK else Color.parseColor("#F7F7F7")
-        var cardSurface = scheme.surfaceContainer.toArgb()
-        var surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb()
-        var primary = scheme.primary.toArgb()
-        var onPrimary = scheme.onPrimary.toArgb()
-        var primaryContainer = scheme.primaryContainer.toArgb()
-        var secondaryContainer = scheme.secondaryContainer.toArgb()
-        var onSecondaryContainer = scheme.onSecondaryContainer.toArgb()
-        val error = scheme.error.toArgb()
-        val errorContainer = scheme.errorContainer.toArgb()
-        val onErrorContainer = scheme.onErrorContainer.toArgb()
-        val onSurface = scheme.onSurface.toArgb()
-        val onSurfaceSecondary = scheme.onSurfaceSecondary.toArgb()
-        val onSurfaceVariantSummary = scheme.onSurfaceVariantSummary.toArgb()
-        val outline = scheme.outline.toArgb()
-        val dividerLine = scheme.dividerLine.toArgb()
-
-        val activeCustomUri = if (isMonet && isCustomBgActive) {
-            ThemeConfig.resolveMiuixCustomBgUri(context, isDark)
-        } else null
-        val wallpaperSeed = if (activeCustomUri != null) {
-            MiuixWallpaperGlass.extractWallpaperSeedColor(context, activeCustomUri)
-        } else null
-
-        if (wallpaperSeed != null) {
-            val tones = MiuixWallpaperGlass.deriveMonetTones(wallpaperSeed, isDark)
-            primary = tones.primary
-            onPrimary = tones.onPrimary
-            primaryContainer = tones.primaryContainer
-            secondaryContainer = tones.secondaryContainer
-            onSecondaryContainer = tones.onSecondaryContainer
-            surfaceContainerHigh = tones.surfaceContainerHigh
-            background = tones.background
-        } else if (isMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                primary = context.getColor(
-                    if (isDark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600
-                )
-                onPrimary = context.getColor(
-                    if (isDark) android.R.color.system_accent1_800 else android.R.color.system_accent1_0
-                )
-                primaryContainer = context.getColor(
-                    if (isDark) android.R.color.system_accent1_700 else android.R.color.system_accent1_100
-                )
-                background = if (isDark) Color.BLACK else context.getColor(android.R.color.system_neutral1_50)
-                cardSurface = context.getColor(
-                    if (isDark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_0
-                )
-                surfaceContainerHigh = context.getColor(
-                    if (isDark) android.R.color.system_neutral1_800 else android.R.color.system_neutral1_100
-                )
-                secondaryContainer = context.getColor(
-                    if (isDark) android.R.color.system_neutral2_800 else android.R.color.system_neutral2_100
-                )
-                onSecondaryContainer = context.getColor(
-                    if (isDark) android.R.color.system_neutral2_100 else android.R.color.system_neutral2_900
-                )
-            } catch (_: Exception) {
-            }
-        }
-
-        if (isDark) {
-            background = Color.BLACK
-        }
-
-        val incomeRed = if (isDark) FinanceColors.RedDark.toArgb() else FinanceColors.RedLight.toArgb()
-        val expenseGreen = if (isDark) FinanceColors.GreenDark.toArgb() else FinanceColors.GreenLight.toArgb()
-        val glassCardSurface = ColorUtils.setAlphaComponent(cardSurface, if (isDark) 184 else 198)
+        val scheme = resolveMiuixColors(context, colorMode, isDark)
+        val cardSurface = scheme.surfaceContainer.toArgb()
+        val incomeRed = (if (isDark) FinanceColors.RedDark else FinanceColors.RedLight).toArgb()
+        val expenseGreen = (if (isDark) FinanceColors.GreenDark else FinanceColors.GreenLight).toArgb()
+        val glassCardSurface = ColorUtils.setAlphaComponent(
+            cardSurface, if (isCustomBgActive) MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA else if (isDark) 184 else 198
+        )
         val glassBorderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (isDark) 48 else 192)
 
         return Palette(
             isDark = isDark,
             isCustomBgActive = isCustomBgActive,
-            background = background,
+            background = scheme.background.toArgb(),
             cardSurface = cardSurface,
             glassCardSurface = glassCardSurface,
             glassBorderColor = glassBorderColor,
-            surfaceContainerHigh = surfaceContainerHigh,
-            primary = primary,
-            onPrimary = onPrimary,
-            primaryContainer = primaryContainer,
-            secondaryContainer = secondaryContainer,
-            onSecondaryContainer = onSecondaryContainer,
-            error = error,
-            errorContainer = errorContainer,
-            onErrorContainer = onErrorContainer,
-            onSurface = onSurface,
-            onSurfaceSecondary = onSurfaceSecondary,
-            onSurfaceVariantSummary = onSurfaceVariantSummary,
-            outline = outline,
-            dividerLine = dividerLine,
+            surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb(),
+            primary = scheme.primary.toArgb(),
+            onPrimary = scheme.onPrimary.toArgb(),
+            primaryContainer = scheme.primaryContainer.toArgb(),
+            secondaryContainer = scheme.secondaryContainer.toArgb(),
+            onSecondaryContainer = scheme.onSecondaryContainer.toArgb(),
+            error = scheme.error.toArgb(),
+            errorContainer = scheme.errorContainer.toArgb(),
+            onErrorContainer = scheme.onErrorContainer.toArgb(),
+            onSurface = scheme.onSurface.toArgb(),
+            onSurfaceSecondary = scheme.onSurfaceSecondary.toArgb(),
+            onSurfaceVariantSummary = scheme.onSurfaceVariantSummary.toArgb(),
+            outline = scheme.outline.toArgb(),
+            dividerLine = scheme.dividerLine.toArgb(),
             incomeRed = incomeRed,
             expenseGreen = expenseGreen
         )
@@ -1439,8 +1369,7 @@ object MiuixViewStyler {
                     hostView = btn,
                     palette = palette,
                     radiusDp = MiuixTopBarActionSize.value / 2f,
-                    drawBorder = true,
-                    customTintAlpha = if (palette.isDark) 136 else 160
+                    drawBorder = true
                 )
             } else {
                 GradientDrawable().apply {
@@ -1593,7 +1522,6 @@ object MiuixViewStyler {
                     palette = palette,
                     radiusDp = 16f,
                     drawBorder = true,
-                    customTintAlpha = if (palette.isDark) 130 else 150
                 )
             }
             setContent {
@@ -1656,7 +1584,6 @@ object MiuixViewStyler {
                     palette = palette,
                     radiusDp = 16f,
                     drawBorder = true,
-                    customTintAlpha = if (palette.isDark) 130 else 150
                 )
             }
             setContent {
@@ -1707,15 +1634,7 @@ object MiuixViewStyler {
                         }
                         override fun onChildViewDetachedFromWindow(child: View) {}
                     })
-                    if (palette.isCustomBgActive) {
-                        view.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                                if (dx != 0 || dy != 0) {
-                                    MiuixWallpaperGlass.invalidateGlassChildren(rv)
-                                }
-                            }
-                        })
-                    }
+                    MiuixWallpaperGlass.refreshOnScroll(view)
                     for (i in 0 until view.childCount) {
                         styleCardCornersOnly(view.getChildAt(i), palette, itemRadiusPx)
                     }
@@ -1724,8 +1643,13 @@ object MiuixViewStyler {
             is ScrollView, is NestedScrollView -> {
                 if (palette.isCustomBgActive && view.getTag(R.id.tag_miuix_rv_styled) != true) {
                     view.setTag(R.id.tag_miuix_rv_styled, true)
+                    var scrollX = view.scrollX
+                    var scrollY = view.scrollY
                     view.viewTreeObserver.addOnScrollChangedListener {
-                        if (view.isAttachedToWindow) {
+                        // Offscreen pager pages share this observer. Refresh only the page that moved.
+                        if (view.isShown && (scrollX != view.scrollX || scrollY != view.scrollY)) {
+                            scrollX = view.scrollX
+                            scrollY = view.scrollY
                             MiuixWallpaperGlass.invalidateGlassChildren(view)
                         }
                     }

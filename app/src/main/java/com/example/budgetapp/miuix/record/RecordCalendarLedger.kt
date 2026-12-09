@@ -8,10 +8,27 @@ import java.time.ZoneId
 
 private val overtimeHoursPattern = Regex("时长:\\s*([0-9.]+)\\s*小时")
 
+internal data class RecordDayBudget(val limit: Double, val spent: Double) {
+    val exceeded get() = spent > limit
+    val progress get() = (spent / limit).coerceIn(0.0, 1.0).toFloat()
+}
+
+internal fun recordDayBudget(
+    date: LocalDate,
+    monthlyBudgets: Map<YearMonth, Float>,
+    totals: RecordCalendarTotals?,
+): RecordDayBudget? {
+    val monthly = monthlyBudgets[YearMonth.from(date)] ?: return null
+    if (!monthly.isFinite() || monthly <= 0f) return null
+    return RecordDayBudget(monthly.toDouble() / date.lengthOfMonth(), totals?.budgetExpense ?: 0.0)
+}
+
 internal class RecordCalendarTotals {
     var income = 0.0
         private set
     var expense = 0.0
+        private set
+    var budgetExpense = 0.0
         private set
     var overtimePay = 0.0
         private set
@@ -22,7 +39,10 @@ internal class RecordCalendarTotals {
     fun add(tx: Transaction, hours: Double) {
         if (tx.type == 2 || tx.category == "资产互转") return
         when {
-            tx.type == 0 -> expense += tx.amount
+            tx.type == 0 -> {
+                expense += tx.amount
+                if (tx.isSettled && !tx.excludeFromBudget) budgetExpense += tx.amount
+            }
             tx.type == 1 && tx.category == "加班" -> {
                 overtimePay += tx.amount
                 overtimeHours += hours

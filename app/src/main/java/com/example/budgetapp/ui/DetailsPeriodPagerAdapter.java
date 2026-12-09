@@ -317,6 +317,7 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
         rv.setItemAnimator(null);
         rv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rv.setClipToPadding(false);
+        MiuixWallpaperGlass.refreshOnScroll(rv);
         rv.setPadding(0, 0, 0, bottomClearancePx);
 
         DetailsAdapter detailsAdapter = new DetailsAdapter();

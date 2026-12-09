@@ -1465,15 +1465,17 @@ dialog.dismiss();
 
                 // ========== 背景颜色和圆角处理 ==========
                 boolean isMiuixGlass = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(context);
+                int highlightedText = Color.WHITE;
                 if (isDefault) {
                     if (isMiuixGlass) {
                         com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
                                 com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        highlightedText = palette.getOnPrimary();
                         normalHolder.itemView.setBackground(
                                 com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
                                         normalHolder.itemView,
                                         palette.getPrimary(),
-                                        178,
+                                        com.example.budgetapp.miuix.MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA,
                                         palette.getGlassBorderColor(),
                                         16f,
                                         true
@@ -1482,6 +1484,7 @@ dialog.dismiss();
                     } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(context)) {
                         com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
                                 com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
+                        highlightedText = palette.getOnPrimary();
                         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
                         bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
                         bg.setCornerRadius(16f * context.getResources().getDisplayMetrics().density);
@@ -1508,13 +1511,16 @@ dialog.dismiss();
 
                     if (parseSuccess) {
                         if (isMiuixGlass) {
+                            if (androidx.core.graphics.ColorUtils.calculateLuminance(bgColor) > 0.40) {
+                                highlightedText = 0xFF111111;
+                            }
                             com.example.budgetapp.miuix.MiuixViewStyler.Palette palette =
                                     com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(context);
                             normalHolder.itemView.setBackground(
                                     com.example.budgetapp.miuix.MiuixWallpaperGlass.createTintedGlassDrawable(
                                             normalHolder.itemView,
                                             bgColor,
-                                            178,
+                                            com.example.budgetapp.miuix.MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA,
                                             palette.getGlassBorderColor(),
                                             16f,
                                             true
@@ -1546,10 +1552,9 @@ dialog.dismiss();
 
                 // ========== 字体反色处理 ==========
                 if (isDefault || isCustomColor) {
-                    normalHolder.tvName.setTextColor(android.graphics.Color.WHITE);
-                    normalHolder.tvAmount.setTextColor(android.graphics.Color.WHITE);
-                    // 副标题也需要反色（使用半透明白色，以区分主次）
-                    normalHolder.tvNote.setTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(android.graphics.Color.WHITE, 204)); // 80% 不透明度
+                    normalHolder.tvName.setTextColor(highlightedText);
+                    normalHolder.tvAmount.setTextColor(highlightedText);
+                    normalHolder.tvNote.setTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(highlightedText, 204));
                 } else {
                     // 恢复默认字体颜色
                     try {
@@ -1565,13 +1570,10 @@ dialog.dismiss();
                         normalHolder.tvNote.setTextColor(Color.parseColor("#888888"));
                     }
 
-                    if (item.type == 0) {
-                        normalHolder.tvAmount.setTextColor(context.getColor(R.color.app_blue));
-                    } else if (item.type == 1 || item.type == 4) { // 分期(4)和负债一样显示绿色
-                        normalHolder.tvAmount.setTextColor(context.getColor(R.color.expense_green));
-                    } else {
-                        normalHolder.tvAmount.setTextColor(context.getColor(R.color.income_red));
-                    }
+                    // 分期与负债使用同一颜色。
+                    int amountColor = item.type == 0 ? R.color.app_blue
+                            : (item.type == 1 || item.type == 4) ? R.color.expense_green : R.color.income_red;
+                    normalHolder.tvAmount.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, amountColor));
                 }
 
                 // 【应用透明度】Miuix 实时玻璃自行控制叠色透明度，跳过旧版 setAlpha

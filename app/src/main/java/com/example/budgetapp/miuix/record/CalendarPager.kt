@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,21 +32,23 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.budgetapp.database.RenewalItem
+import com.example.budgetapp.miuix.FinanceColors
 import com.example.budgetapp.ui.CalendarMonthPagerAdapter
 import com.example.budgetapp.util.HapticUtils
 import top.yukonga.miuix.kmp.basic.Text
@@ -80,14 +84,14 @@ private fun calendarPage(date: LocalDate, weekly: Boolean): Int {
 
 @Composable
 internal fun CalendarWeekHeader() {
-    val colors = MiuixTheme.colorScheme
+    val textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
             Box(
                 Modifier.weight(1f).heightIn(min = 32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text(label, color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                Text(label, color = textColor, fontSize = 12.sp)
             }
         }
     }
@@ -100,6 +104,7 @@ internal fun CalendarPager(
     selection: CalendarDateSelection,
     today: LocalDate,
     summaries: Map<LocalDate, RecordCalendarTotals>,
+    dailyBudgets: Map<LocalDate, RecordDayBudget>,
     lunar: Map<LocalDate, String>,
     filter: Int,
     renewalItems: List<RenewalItem>,
@@ -109,10 +114,10 @@ internal fun CalendarPager(
     Box(Modifier.fillMaxSize()) {
         // Keep both pagers prepared so crossing the week anchor never creates an empty grid.
         CalendarPages(
-            motion, false, !weekly, selection, today, summaries, lunar, filter, renewalItems, onPageDate, onSelectDate
+            motion, false, !weekly, selection, today, summaries, dailyBudgets, lunar, filter, renewalItems, onPageDate, onSelectDate
         )
         CalendarPages(
-            motion, true, weekly, selection, today, summaries, lunar, filter, renewalItems, onPageDate, onSelectDate
+            motion, true, weekly, selection, today, summaries, dailyBudgets, lunar, filter, renewalItems, onPageDate, onSelectDate
         )
     }
 }
@@ -125,6 +130,7 @@ private fun CalendarPages(
     selection: CalendarDateSelection,
     today: LocalDate,
     summaries: Map<LocalDate, RecordCalendarTotals>,
+    dailyBudgets: Map<LocalDate, RecordDayBudget>,
     lunar: Map<LocalDate, String>,
     filter: Int,
     renewalItems: List<RenewalItem>,
@@ -170,7 +176,7 @@ private fun CalendarPages(
         else referenceMonth.plusMonths(offset)
         val rows = if (weekly) 1 else monthRows(month)
         CalendarGrid(
-            motion, first, month, rows, visible, selectedDate, today, summaries, lunar, filter, renewalItems,
+            motion, first, month, rows, visible, selectedDate, today, summaries, dailyBudgets, lunar, filter, renewalItems,
             animateOutline, onSelectDate
         )
     }
@@ -186,6 +192,7 @@ private fun CalendarGrid(
     selectedDate: LocalDate,
     today: LocalDate,
     summaries: Map<LocalDate, RecordCalendarTotals>,
+    dailyBudgets: Map<LocalDate, RecordDayBudget>,
     lunar: Map<LocalDate, String>,
     filter: Int,
     renewalItems: List<RenewalItem>,
@@ -207,7 +214,7 @@ private fun CalendarGrid(
                     repeat(7) { column ->
                         val date = dates[row * 7 + column]
                         CalendarDay(
-                            Modifier.weight(1f), date, month, selectedDate, today, summaries[date],
+                            Modifier.weight(1f), date, month, selectedDate, today, summaries[date], dailyBudgets[date],
                             filter, lunar[date].orEmpty(), date in renewals, visible, animateOutline, onSelectDate
                         )
                     }
@@ -246,6 +253,7 @@ private fun CalendarDay(
     selectedDate: LocalDate,
     today: LocalDate,
     summary: RecordCalendarTotals?,
+    dailyBudget: RecordDayBudget?,
     filter: Int,
     lunar: String,
     renewal: Boolean,
@@ -255,9 +263,17 @@ private fun CalendarDay(
 ) {
     val hostView = LocalView.current
     val colors = MiuixTheme.colorScheme
+    val accent = colors.primary
+    val onAccent = colors.onPrimary
     val current = YearMonth.from(date) == month
     val selected = date == selectedDate
     val isToday = date == today
+    val budget = dailyBudget?.takeIf { current && date.isBefore(today) }
+    val budgetColor = when (budget?.exceeded) {
+        true -> FinanceColors.incomeRed.copy(alpha = 0.22f)
+        false -> FinanceColors.expenseGreen.copy(alpha = 0.22f)
+        null -> Color.Transparent
+    }
     val amount = when (filter) {
         1 -> summary?.income
         2 -> summary?.expense?.unaryMinus()
@@ -272,19 +288,19 @@ private fun CalendarDay(
         else -> String.format(Locale.US, "%.2f", amount).let { if (it.length <= 6) it else it.substringBefore('.') }
     }
     val primaryColor = when {
-        isToday -> colors.onPrimary
-        selected || current && date.dayOfWeek.value >= 6 -> colors.primary
+        isToday -> onAccent
+        current && date.dayOfWeek.value >= 6 -> accent
         current -> colors.onSurface
         else -> colors.onSurface.copy(alpha = 0.35f)
     }
     val secondaryColor = when {
-        isToday -> colors.onPrimary
+        isToday -> onAccent
         !current -> colors.onSurface.copy(alpha = 0.32f)
         !showAmount -> colors.onSurfaceVariantSummary
-        filter == 3 -> Color(0xFFE28A19)
-        filter == 4 -> colors.primary
-        amount > 0 -> Color(0xFFE34E4E)
-        else -> Color(0xFF269B62)
+        filter == 3 -> FinanceColors.warning
+        filter == 4 -> accent
+        amount > 0 -> FinanceColors.incomeRed
+        else -> FinanceColors.expenseGreen
     }
     val corner = 11.dp
     val shape = RoundedCornerShape(corner)
@@ -299,31 +315,43 @@ private fun CalendarDay(
             .clip(shape)
             .then(
                 when {
-                    isToday -> Modifier.background(colors.primary.copy(alpha = if (current) 1f else 0.56f))
-                    renewal && !selected -> Modifier.background(colors.primary.copy(alpha = 0.12f))
+                    isToday -> Modifier.background(accent.copy(alpha = if (current) 1f else 0.56f))
+                    budget == null && renewal && !selected -> Modifier.background(accent.copy(alpha = 0.12f))
                     else -> Modifier
                 }
             )
             .drawWithContent {
+                val progress = if (animateOutline) animatedOutline else outlineTarget
+                val selectionScale = 0.88f + 0.12f * progress
+                // A departing budget cell keeps its full-size fill while the outline fades.
+                val cellScale = if (budget != null && !selected) 1f else selectionScale
+                val cornerRadiusPx = corner.toPx()
+                if (budget != null) {
+                    scale(cellScale) {
+                        drawRoundRect(color = budgetColor, cornerRadius = CornerRadius(cornerRadiusPx))
+                    }
+                }
                 drawContent()
                 if (isToday || selectedDate == today) return@drawWithContent
-                val progress = if (animateOutline) animatedOutline else outlineTarget
                 val strokeWidth = 1.5.dp.toPx()
                 val inset = strokeWidth / 2f
                 if (progress > 0f && size.minDimension > strokeWidth) {
-                    scale(0.88f + 0.12f * progress) {
+                    scale(cellScale) {
                         drawRoundRect(
-                            color = colors.primary,
+                            color = accent,
                             topLeft = Offset(inset, inset),
                             size = Size(size.width - strokeWidth, size.height - strokeWidth),
-                            cornerRadius = CornerRadius(corner.toPx() - inset),
+                            cornerRadius = CornerRadius(cornerRadiusPx - inset),
                             alpha = progress,
                             style = Stroke(strokeWidth)
                         )
                     }
                 }
             }
-            .semantics { contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日" }
+            .semantics {
+                contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+                if (budget != null) stateDescription = if (budget.exceeded) "预算已超支" else "预算未超支"
+            }
             .selectable(
                 selected = selected,
                 enabled = visible,
@@ -337,6 +365,9 @@ private fun CalendarDay(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
+        if (renewal && budget != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(4.dp).background(accent, CircleShape))
+        }
         Column(
             Modifier.padding(top = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

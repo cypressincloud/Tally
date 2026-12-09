@@ -95,4 +95,30 @@ class RecordCalendarTest {
         assertEquals(90.0, december.overtimePay, 0.0)
         assertEquals(2.5, december.overtimeHours, 0.0)
     }
+
+    @Test
+    fun dailyBudgetUsesSettledEligibleExpensesAndActualMonthLength() {
+        val zone = ZoneId.of("Asia/Hong_Kong")
+        val date = LocalDate.of(2028, 2, 10)
+        val timestamp = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val ledger = RecordCalendarLedger.from(
+            listOf(
+                Transaction(timestamp, 0, "餐饮", 115.0),
+                Transaction(timestamp, 0, "购物", 200.0).apply { excludeFromBudget = true },
+                Transaction(timestamp, 0, "周期账单", 500.0).apply { isSettled = false },
+                Transaction(timestamp, 0, "资产互转", 900.0),
+                Transaction(timestamp, 1, "工资", 1000.0)
+            ),
+            zone
+        )
+        val monthlyBudgets = mapOf(YearMonth.from(date) to 2900f)
+        val budget = requireNotNull(recordDayBudget(date, monthlyBudgets, ledger.dailyTotals[date]))
+
+        assertEquals(100.0, budget.limit, 0.0)
+        assertEquals(115.0, budget.spent, 0.0)
+        assertTrue(budget.exceeded)
+        assertEquals(1f, budget.progress, 0f)
+        assertEquals(0.0, requireNotNull(recordDayBudget(date.plusDays(1), monthlyBudgets, null)).spent, 0.0)
+        assertEquals(null, recordDayBudget(date.minusMonths(1), monthlyBudgets, null))
+    }
 }

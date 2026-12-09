@@ -78,6 +78,7 @@ import com.example.budgetapp.ui.OpenSourceLicenseActivity
 import com.example.budgetapp.ui.PrivacyPolicyActivity
 import com.example.budgetapp.ui.UserNoticeActivity
 import com.example.budgetapp.util.CategoryManager
+import com.example.budgetapp.util.MonthlyBudget
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -132,10 +133,6 @@ private fun MiuixDefaultPageScreen(onBack: () -> Unit) {
     var showQuickButton by remember {
         mutableStateOf(prefs.getBoolean(DefaultPageActivity.KEY_DETAILS_QUICK_BUTTON, true))
     }
-    var showBillCard by remember {
-        mutableStateOf(prefs.getBoolean(DefaultPageActivity.KEY_BILL_CARD, false))
-    }
-
     MiuixSubPageScaffold(title = "应用默认页面设置", onBack = onBack) { paddingValues, listState ->
         LazyColumn(
             state = listState,
@@ -174,15 +171,6 @@ private fun MiuixDefaultPageScreen(onBack: () -> Unit) {
                         onCheckedChange = { checked ->
                             showQuickButton = checked
                             prefs.edit().putBoolean(DefaultPageActivity.KEY_DETAILS_QUICK_BUTTON, checked).apply()
-                        }
-                    )
-                    SuperSwitch(
-                        title = "记账页显示账单滑动卡片",
-                        summary = "在记账页底部展示当日账单卡片",
-                        checked = showBillCard,
-                        onCheckedChange = { checked ->
-                            showBillCard = checked
-                            prefs.edit().putBoolean(DefaultPageActivity.KEY_BILL_CARD, checked).apply()
                         }
                     )
                 }
@@ -827,7 +815,8 @@ private fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
 
     var isBudgetEnabled by remember { mutableStateOf(prefs.getBoolean("is_budget_enabled", false)) }
     var isDetailedEnabled by remember { mutableStateOf(prefs.getBoolean("is_detailed_budget_enabled", false)) }
-    var isBillCardReplace by remember { mutableStateOf(prefs.getBoolean("bill_card_replace_budget", false)) }
+    var showBudgetDates by remember { mutableStateOf(prefs.getBoolean(MonthlyBudget.KEY_RECORD_DATE_BACKGROUND, true)) }
+    var showBudgetCard by remember { mutableStateOf(prefs.getBoolean(MonthlyBudget.KEY_RECORD_CARD, true)) }
 
     val initialMonthly = remember { prefs.getFloat("monthly_budget", 0f) }
     var monthlyText by remember {
@@ -887,12 +876,21 @@ private fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
                         }
                     )
                     SuperSwitch(
-                        title = "账单卡片替换预算卡片",
-                        summary = "记账页优先显示账单滑动卡片",
-                        checked = isBillCardReplace,
+                        title = "日历预算底色",
+                        summary = "未超支显示绿色，超支显示红色",
+                        checked = showBudgetDates,
                         onCheckedChange = {
-                            isBillCardReplace = it
-                            prefs.edit().putBoolean("bill_card_replace_budget", it).apply()
+                            showBudgetDates = it
+                            prefs.edit().putBoolean(MonthlyBudget.KEY_RECORD_DATE_BACKGROUND, it).apply()
+                        }
+                    )
+                    SuperSwitch(
+                        title = "记账页显示预算卡片",
+                        summary = "在农历下方显示所选日期的预算进度",
+                        checked = showBudgetCard,
+                        onCheckedChange = {
+                            showBudgetCard = it
+                            prefs.edit().putBoolean(MonthlyBudget.KEY_RECORD_CARD, it).apply()
                         }
                     )
                 }

@@ -204,6 +204,7 @@ public class StatsFragment extends Fragment {
             RecyclerView innerRv = (RecyclerView) vpStatsPages.getChildAt(0);
             innerRv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             innerRv.setItemAnimator(null);
+            com.example.budgetapp.miuix.MiuixWallpaperGlass.refreshOnScroll(innerRv);
         }
         vpStatsPages.setAdapter(statsPagerAdapter);
         vpStatsPages.setCurrentItem(StatsPeriodPagerAdapter.CENTER_POSITION, false);
@@ -283,6 +284,12 @@ public class StatsFragment extends Fragment {
         if (appBarStats != null) {
             final int collapseThresholdPx = Math.round(72f * getResources().getDisplayMetrics().density);
             appBarStats.addOnOffsetChangedListener((appBar, verticalOffset) -> {
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(appBar.getContext())) {
+                    com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(appBar);
+                    if (vpStatsPages != null) {
+                        com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(vpStatsPages);
+                    }
+                }
                 boolean collapsed = Math.abs(verticalOffset) > collapseThresholdPx;
                 if (collapsed != isTopBarCollapsed) {
                     isTopBarCollapsed = collapsed;

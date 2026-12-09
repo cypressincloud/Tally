@@ -469,15 +469,10 @@ fun MiuixTopBarCircleButton(
     }
 
     if (isCustomBg) {
-        val alphaInt = ((if (isDark) 128 else 156) + (28 * progress).toInt()).coerceIn(0, 255)
         Box(
             modifier = modifier
                 .size(MiuixTopBarActionSize)
-                .miuixLiveGlass(
-                    isCircle = true,
-                    tintAlpha = alphaInt,
-                    blurRadiusDp = 22f
-                )
+                .miuixLiveGlass(isCircle = true)
                 .clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
