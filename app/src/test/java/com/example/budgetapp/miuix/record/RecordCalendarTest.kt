@@ -71,6 +71,31 @@ class RecordCalendarTest {
     }
 
     @Test
+    fun rowsAboveAndBelowSelectedWeekReachTheFoldTogether() {
+        val monthHeight = 340f
+        val weekHeight = 56f
+        for (rows in 4..6) {
+            val spacing = calendarRowSpacing(monthHeight, rows)
+            for (selected in 1 until rows - 1) {
+                fun top(row: Int, progress: Float) =
+                    foldedCalendarRowTop(row, selected, spacing, weekHeight, progress)
+
+                assertEquals(selected * spacing, top(selected, 0f), 0.001f)
+                for (progress in listOf(0.25f, 0.5f, 0.75f, 0.99f)) {
+                    val panelHeight = monthHeight + (weekHeight - monthHeight) * progress
+                    assertTrue(top(selected - 1, progress) + weekHeight > 0f)
+                    assertTrue(top(selected + 1, progress) < panelHeight)
+                    assertTrue(top(selected - 1, progress) + weekHeight <= top(selected, progress))
+                    assertTrue(top(selected, progress) + weekHeight <= top(selected + 1, progress))
+                }
+                assertEquals(-weekHeight, top(selected - 1, 1f), 0.001f)
+                assertEquals(0f, top(selected, 1f), 0.001f)
+                assertEquals(weekHeight, top(selected + 1, 1f), 0.001f)
+            }
+        }
+    }
+
+    @Test
     fun billsAreGroupedByLocalDateAndTotalsStayInTheirMonth() {
         val zone = ZoneId.of("Asia/Hong_Kong")
         val firstDate = LocalDate.of(2026, 11, 30)

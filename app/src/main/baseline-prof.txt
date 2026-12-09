@@ -1,4 +1,4 @@
-# Baseline Profile for Tally (BudgetApp)
+# Baseline Profile for 柏芸记账 (BudgetApp)
 # Pre-compiles hot startup, Miuix Compose, Room DB, and RecyclerView rendering paths into AOT native code.
 
 # Application & Main Navigation

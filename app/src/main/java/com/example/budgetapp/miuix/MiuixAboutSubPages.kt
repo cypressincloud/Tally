@@ -158,7 +158,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
                         "• 分类预设管理：\"开启二级分类\"关闭\n" +
                         "• 记账界面默认显示：\"结余\"\n" +
                         "• 货币单位设置：\"开启货币单位\"关闭，默认\"￥\"\n" +
-                        "• 照片备注设置：\"开启照片备份\"关闭。备份为纯本地存储（原理是复制一份至指定路径），推荐新建以\".\"开头（如 .Tally）的空白文件夹作为存储路径\n" +
+                        "• 照片备注设置：\"开启照片备份\"关闭。备份为纯本地存储（原理是复制一份至指定路径），推荐新建以\".\"开头（如 .柏芸记账）的空白文件夹作为存储路径\n" +
                         "• WebDAV 云备份：\"自动同步\"关闭。需配置 WebDAV 服务器地址、用户名和密码，支持坚果云等网盘服务。开启自动同步后，每次记账、修改资产、修改分类等操作都会自动备份到云端\n" +
                         "• AI 记账配置：\"启用 AI 记账\"关闭。需配置兼容 OpenAI 的 API 服务（如 DeepSeek、通义千问等），支持文本、图片、语音识别。可设置 AI 分类关键字规则，自动应用分类\n" +
                         "• 主题设置：\"跟随系统\"\n" +
@@ -181,7 +181,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "自动记账配置",
-                    body = "使用\"无障碍管理器\"锁死 Tally 的无障碍权限。\n\"无障碍管理器\"和\"shizuku\"在123链接里面的\"辅助软件\"，具体使用方法看B站视频。"
+                    body = "使用\"无障碍管理器\"锁死 柏芸记账 的无障碍权限。\n\"无障碍管理器\"和\"shizuku\"在123链接里面的\"辅助软件\"，具体使用方法看B站视频。"
                 )
             }
 
@@ -270,7 +270,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
                         "• 所有数据存储在本地，用户拥有完全控制权\n" +
                         "• 不收集、不上传任何个人隐私数据\n" +
                         "• 开源代码可供审查，确保透明可信\n\n" +
-                        "关注酷安 \"Tally\" 项目，不定时发布版本更新。"
+                        "关注酷安 \"柏芸记账\" 项目，不定时发布版本更新。"
                 )
             }
 
@@ -712,7 +712,7 @@ fun MiuixAiGuideScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "1. 进入千问开放平台「API Keys」页面\n2. 点击「创建 API Key」按钮\n3. 输入密钥名称（如 Tally记账）\n4. 点击创建并复制生成的 Key（请妥善保存）",
+                            text = "1. 进入千问开放平台「API Keys」页面\n2. 点击「创建 API Key」按钮\n3. 输入密钥名称（如 柏芸记账）\n4. 点击创建并复制生成的 Key（请妥善保存）",
                             fontSize = 14.sp,
                             lineHeight = 21.sp,
                             color = MiuixTheme.colorScheme.onSurface
@@ -823,7 +823,7 @@ private fun saveDrawableToGallery(context: Context, drawableRes: Int, fileNamePr
         put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Tally")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/柏芸记账")
         }
     }
     val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)

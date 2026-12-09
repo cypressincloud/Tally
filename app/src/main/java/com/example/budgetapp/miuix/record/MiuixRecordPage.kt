@@ -39,10 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,7 +76,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Months
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
@@ -205,7 +206,7 @@ class MiuixRecordPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
             ) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         title,
                         modifier = Modifier.alignByBaseline().clickable(
@@ -224,7 +225,7 @@ class MiuixRecordPage(
                         Text(
                             relativeDate,
                             modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
-                            color = colors.onSurfaceVariantSummary,
+                            color = colors.onSurface,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -232,7 +233,7 @@ class MiuixRecordPage(
                     }
                 }
                 MiuixTopBarCircleButton(
-                    imageVector = MiuixIcons.Regular.Months,
+                    imageVector = ImageVector.vectorResource(R.drawable.ic_miuix_jump_previous),
                     contentDescription = "跳转到日期",
                     onClick = ::openDatePicker
                 )

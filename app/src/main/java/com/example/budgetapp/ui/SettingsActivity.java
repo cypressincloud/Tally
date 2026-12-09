@@ -1043,7 +1043,7 @@ public class SettingsActivity extends AppCompatActivity {
         switch (key) {
             case "export_zip": {
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-                exportLauncher.launch("Tally " + sdf.format(new Date()).replace(":", "-") + ".zip");
+                exportLauncher.launch("柏芸记账 " + sdf.format(new Date()).replace(":", "-") + ".zip");
                 break;
             }
             case "import_zip":
