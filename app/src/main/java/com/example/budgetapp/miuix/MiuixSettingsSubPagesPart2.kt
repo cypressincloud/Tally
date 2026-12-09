@@ -899,7 +899,7 @@ private fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> U
                         val text = AutoTrackLogManager.formatExportText(logs.reversed(), summary)
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Tally 运行日志")
+                            putExtra(Intent.EXTRA_SUBJECT, "柏芸记账 运行日志")
                             putExtra(Intent.EXTRA_TEXT, text)
                         }
                         activity.startActivity(Intent.createChooser(shareIntent, "分享日志"))
