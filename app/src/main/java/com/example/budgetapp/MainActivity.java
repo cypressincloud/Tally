@@ -54,6 +54,9 @@ public class MainActivity extends AppCompatActivity {
     private FinanceViewModel financeViewModel;
     private List<Transaction> allTransactions = new ArrayList<>();
     private List<AssetAccount> allAssets = new ArrayList<>();
+    private List<com.example.budgetapp.database.LedgerEntity> allLedgers = new ArrayList<>();
+    private boolean multiLedgerEnabled = false;
+    private long activeLedgerId = com.example.budgetapp.util.LedgerManager.DEFAULT_LEDGER_ID;
     private boolean attachedMiuixMode = false;
     private int attachedMiuixColorMode = ThemeConfig.MIUIX_COLOR_SYSTEM;
     private int attachedMiuixTopBarStyle = ThemeConfig.MIUIX_TOPBAR_GRADIENT_BLUR;
@@ -77,12 +80,13 @@ public class MainActivity extends AppCompatActivity {
                     // 开一个子线程来查询数据库并导出，防止卡顿
                     new Thread(() -> {
                         try {
-                            // 查询出存钱目标
+                            // 查询出全量账单、存钱目标（避免多账本单账本视图下漏导出）
                             com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
+                            List<Transaction> fullTransactions = db.transactionDao().getAllTransactionsSync();
                             List<com.example.budgetapp.database.Goal> allGoals = db.goalDao().getAllGoalsSync();
 
                             // 导出时加上 allGoals 参数
-                            BackupManager.exportToZip(MainActivity.this, uri, allTransactions, allAssets, allGoals);
+                            BackupManager.exportToZip(MainActivity.this, uri, fullTransactions, allAssets, allGoals);
 
                             runOnUiThread(() -> Toast.makeText(MainActivity.this, "导出成功", Toast.LENGTH_SHORT).show());
                         } catch (Exception e) {
@@ -172,6 +176,21 @@ public class MainActivity extends AppCompatActivity {
 
         financeViewModel.getAllAssets().observe(this, assets -> {
             this.allAssets = assets;
+        });
+
+        financeViewModel.getAllLedgers().observe(this, ledgers -> {
+            this.allLedgers = ledgers != null ? ledgers : new ArrayList<>();
+            updateRecordTabLedgerLabel();
+        });
+
+        financeViewModel.getMultiLedgerEnabled().observe(this, enabled -> {
+            this.multiLedgerEnabled = Boolean.TRUE.equals(enabled);
+            updateRecordTabLedgerLabel();
+        });
+
+        financeViewModel.getActiveLedgerId().observe(this, ledgerId -> {
+            this.activeLedgerId = ledgerId != null ? ledgerId : com.example.budgetapp.util.LedgerManager.DEFAULT_LEDGER_ID;
+            updateRecordTabLedgerLabel();
         });
 
         LinearLayout rootLayout = findViewById(R.id.root_layout);
@@ -287,10 +306,16 @@ public class MainActivity extends AppCompatActivity {
         });
 
         bottomNav.post(() -> {
-            // 1. 记账: 屏蔽默认长按提示
+            // 1. 记账: 开启多账本时，跨 Tab 长按进入多账本管理页（复用 Miuix 管理页）
             View recordTab = bottomNav.findViewById(R.id.nav_record);
             if (recordTab != null) {
-                recordTab.setOnLongClickListener(v -> true);
+                recordTab.setOnLongClickListener(v -> {
+                    if (com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(MainActivity.this)) {
+                        com.example.budgetapp.util.HapticUtils.longPress(v);
+                        com.example.budgetapp.miuix.MiuixLedgerManagerActivity.start(MainActivity.this);
+                    }
+                    return true;
+                });
             }
 
             // 2. 统计: 极简模式跳转设置，否则仅屏蔽默认提示
@@ -333,6 +358,23 @@ public class MainActivity extends AppCompatActivity {
         });
 
         checkPermissions();
+        updateRecordTabLedgerLabel();
+    }
+
+    private void updateRecordTabLedgerLabel() {
+        String label = com.example.budgetapp.util.LedgerManager.resolveRecordTabLabel(
+                multiLedgerEnabled, activeLedgerId, allLedgers
+        );
+        if (miuixFloatingNavController != null) {
+            miuixFloatingNavController.setRecordTabLabel(label);
+        }
+        BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
+        if (bottomNav != null && bottomNav.getMenu() != null) {
+            android.view.MenuItem recordItem = bottomNav.getMenu().findItem(R.id.nav_record);
+            if (recordItem != null && !TextUtils.equals(recordItem.getTitle(), label)) {
+                recordItem.setTitle(label);
+            }
+        }
     }
 
     // 【修改】应用自定义背景（完美保留原有透明度适配逻辑，仅新增日/夜双图片判断）

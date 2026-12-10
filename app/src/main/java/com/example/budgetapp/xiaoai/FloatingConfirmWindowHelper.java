@@ -316,7 +316,11 @@ public final class FloatingConfirmWindowHelper {
                 etRemark.setText("");
             }
 
-            // 预填资产列表
+            // 预填资产列表 & 多账本轻量选择器（默认预选默认账本，允许切换）
+            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                            themeCtx, appCtx, spAsset, false, 0L
+                    );
             AssistantConfig config = new AssistantConfig(appCtx);
             final List<AssetAccount> loadedAssets = new ArrayList<>();
             if (config.isAssetsEnabled() && spAsset != null) {
@@ -417,6 +421,7 @@ public final class FloatingConfirmWindowHelper {
                 final int assetId = selectedAssetId;
                 final String targetObjectFinal = targetObj;
                 final boolean excludeBudgetFinal = isExcluded[0];
+                final long selectedLedgerIdFinal = ledgerBinding.getSelectedLedgerId();
 
                 AppDatabase.databaseWriteExecutor.execute(() -> {
                     AppDatabase db = AppDatabase.getDatabase(appCtx);
@@ -433,6 +438,9 @@ public final class FloatingConfirmWindowHelper {
                     tx.excludeFromBudget = excludeBudgetFinal;
                     tx.targetObject = targetObjectFinal;
                     tx.photoPath = "";
+                    tx.ledgerId = selectedLedgerIdFinal > 0L
+                            ? selectedLedgerIdFinal
+                            : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(appCtx);
 
                     db.transactionDao().insert(tx);
                     if (assetId > 0) {

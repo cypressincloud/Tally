@@ -16,7 +16,9 @@ import androidx.room.PrimaryKey;
                 @Index("scheduledExecuteTime"),
                 @Index(value = {"isSettled", "date"}, name = "index_transactions_isSettled_date"),
                 @Index(value = {"isSettled", "type", "date"}, name = "index_transactions_isSettled_type_date"),
-                @Index(value = {"assetId", "date"}, name = "index_transactions_assetId_date")
+                @Index(value = {"assetId", "date"}, name = "index_transactions_assetId_date"),
+                @Index("ledgerId"),
+                @Index(value = {"ledgerId", "date"}, name = "index_transactions_ledgerId_date")
         })
 public class Transaction {
     @PrimaryKey(autoGenerate = true)
@@ -52,6 +54,10 @@ public class Transaction {
     @androidx.room.ColumnInfo(defaultValue = "0")
     public long scheduledExecuteTime = 0L;
 
+    // 【多账本】所属账本 ID（默认归属内置默认账本 id = 1）
+    @androidx.room.ColumnInfo(defaultValue = "1")
+    public long ledgerId = 1L;
+
     public Transaction() {
     }
 
@@ -81,5 +87,6 @@ public class Transaction {
         this.isSettled = true; // 【周期记账】默认为已生效
         this.recurringRuleId = 0;
         this.scheduledExecuteTime = 0L;
+        this.ledgerId = 1L;
     }
 }

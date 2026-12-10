@@ -86,8 +86,12 @@ class MiuixFloatingNavController(
 ) {
     private val selectedIdState: MutableIntState = mutableIntStateOf(initialDestinationId)
     private val colorModeState: MutableIntState = mutableIntStateOf(initialColorMode)
+    private var showBudgetState: Boolean = showBudget
+    private var showAssetsState: Boolean = showAssets
+    private var showDetailsState: Boolean = showDetails
+    private var recordLabelState: String = "记账"
     private val visibleTabsState: MutableState<List<MiuixNavTab>> = mutableStateOf(
-        buildTabs(showBudget, showAssets, showDetails)
+        buildTabs(showBudget, showAssets, showDetails, recordLabelState)
     )
 
     init {
@@ -117,7 +121,18 @@ class MiuixFloatingNavController(
         showDetails: Boolean
     ) {
         colorModeState.intValue = colorMode
-        visibleTabsState.value = buildTabs(showBudget, showAssets, showDetails)
+        showBudgetState = showBudget
+        showAssetsState = showAssets
+        showDetailsState = showDetails
+        visibleTabsState.value = buildTabs(showBudget, showAssets, showDetails, recordLabelState)
+    }
+
+    fun setRecordTabLabel(label: String) {
+        val clean = label.ifBlank { "记账" }
+        if (recordLabelState != clean) {
+            recordLabelState = clean
+            visibleTabsState.value = buildTabs(showBudgetState, showAssetsState, showDetailsState, recordLabelState)
+        }
     }
 
     companion object {
@@ -251,9 +266,10 @@ class MiuixFloatingNavController(
         private fun buildTabs(
             showBudget: Boolean,
             showAssets: Boolean,
-            showDetails: Boolean
+            showDetails: Boolean,
+            recordLabel: String = "记账"
         ): List<MiuixNavTab> = buildList {
-            add(MiuixNavTab(R.id.nav_record, "记账", MiuixIcons.Regular.Months))
+            add(MiuixNavTab(R.id.nav_record, recordLabel.ifBlank { "记账" }, MiuixIcons.Regular.Months))
             if (showBudget) {
                 add(MiuixNavTab(R.id.nav_budget, "预算", miuixBudgetPieIcon))
             }
@@ -406,7 +422,13 @@ private fun MiuixFloatingNavOverlay(
                                         onSelect(tab.destinationId)
                                     },
                                     onLongClick = {
-                                        if (tab.destinationId == R.id.nav_stats) {
+                                        if (tab.destinationId == R.id.nav_record) {
+                                            val ctx = hostView.context
+                                            if (com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(ctx)) {
+                                                com.example.budgetapp.util.HapticUtils.longPress(hostView)
+                                                MiuixLedgerManagerActivity.start(ctx)
+                                            }
+                                        } else if (tab.destinationId == R.id.nav_stats) {
                                             val ctx = hostView.context
                                             val prefs = ctx.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE)
                                             val isMinimalist = try {

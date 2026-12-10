@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix.record
 
+import androidx.compose.runtime.Immutable
 import com.example.budgetapp.database.Transaction
 import java.time.Instant
 import java.time.LocalDate
@@ -8,6 +9,7 @@ import java.time.ZoneId
 
 private val overtimeHoursPattern = Regex("时长:\\s*([0-9.]+)\\s*小时")
 
+@Immutable
 internal data class RecordDayBudget(val limit: Double, val spent: Double) {
     val exceeded get() = spent > limit
     val progress get() = (spent / limit).coerceIn(0.0, 1.0).toFloat()
@@ -23,6 +25,7 @@ internal fun recordDayBudget(
     return RecordDayBudget(monthly.toDouble() / date.lengthOfMonth(), totals?.budgetExpense ?: 0.0)
 }
 
+@Immutable
 internal class RecordCalendarTotals {
     var income = 0.0
         private set
@@ -52,6 +55,7 @@ internal class RecordCalendarTotals {
     }
 }
 
+@Immutable
 internal class RecordCalendarLedger private constructor(
     val billsByDay: Map<LocalDate, List<Transaction>>,
     val dailyTotals: Map<LocalDate, RecordCalendarTotals>,

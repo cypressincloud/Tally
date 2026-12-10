@@ -540,6 +540,12 @@ public class RecordFragment extends Fragment {
             }
         });
 
+        viewModel.getEffectiveLedgerId().observe(getViewLifecycleOwner(), ledgerId -> {
+            if (adapter != null) {
+                adapter.invalidateCacheAndPrefetch(currentMonth);
+            }
+        });
+
         updateCalendar(0);
         return view;
     }
@@ -1609,6 +1615,9 @@ public class RecordFragment extends Fragment {
 
                 Transaction transaction = new Transaction(ts, 1, "加班", totalAmount);
                 transaction.note = String.format("时长: %s小时, 时薪: %s", durationStr, rateStr);
+                transaction.ledgerId = com.example.budgetapp.util.LedgerManager.resolveInAppDefaultTargetLedgerId(
+                        requireContext(), viewModel.getAllLedgers().getValue()
+                );
 
                 viewModel.addTransaction(transaction);
                 com.example.budgetapp.util.BookkeepingToastHelper.show(
@@ -1677,6 +1686,16 @@ public class RecordFragment extends Fragment {
         EditText etRemark = dialogView.findViewById(R.id.et_remark);
         EditText etNote = dialogView.findViewById(R.id.et_note);
         Spinner spAsset = dialogView.findViewById(R.id.sp_asset);
+
+        // 【多账本】在资产选择器上方动态挂载物理账本选择器（多账本开启时显示，不含总账本）
+        final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                        requireContext(),
+                        requireContext().getApplicationContext(),
+                        spAsset,
+                        true,
+                        existingTransaction != null ? existingTransaction.ledgerId : 0L
+                );
 
         // 【新增】绑定对象输入框
         EditText etTargetObject = dialogView.findViewById(R.id.et_target_object);
@@ -2265,6 +2284,10 @@ public class RecordFragment extends Fragment {
 
                     // 【新增】保存不计入预算的状态
                     t.excludeFromBudget = isExcludedFromBudget[0];
+                    long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
+                    if (selectedLedgerId > 0L) {
+                        t.ledgerId = selectedLedgerId;
+                    }
 
                     // 使用事务保证账单和多资产同步更新
                     final int finalAssetId = selectedAssetId;
@@ -2273,6 +2296,9 @@ public class RecordFragment extends Fragment {
 
                     AppDatabase.databaseWriteExecutor.execute(() -> {
                         AppDatabase db = AppDatabase.getDatabase(getContext());
+                        if (t.ledgerId <= 0L) {
+                            t.ledgerId = com.example.budgetapp.util.LedgerManager.resolveInAppDefaultTargetLedgerIdSync(getContext());
+                        }
                         db.runInTransaction(() -> {
                             // a. 插入流水
                             db.transactionDao().insert(t);
@@ -2377,8 +2403,10 @@ public class RecordFragment extends Fragment {
                     updateT.photoPath = currentPhotoPath[0];
                     updateT.targetObject = targetObj;
 
-                    // 【新增】更新不计入预算的状态
+                    // 【新增】更新不计入预算的状态与归属账本
                     updateT.excludeFromBudget = isExcludedFromBudget[0];
+                    long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
+                    updateT.ledgerId = selectedLedgerId > 0L ? selectedLedgerId : existingTransaction.ledgerId;
 
                     viewModel.updateTransactionWithAssetSync(existingTransaction, updateT);
                 }

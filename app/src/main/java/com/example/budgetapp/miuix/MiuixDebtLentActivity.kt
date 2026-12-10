@@ -819,45 +819,44 @@ private fun DebtLentDetailScreen(
             }
         }
 
-        // 快捷还款 / 收款弹窗
-        if (showQuickSettleDialog.value) {
-            val actionTitle = if (isLiability) "记一笔还款" else "记一笔收款"
-            val assetDropdownLabel = if (isLiability) "付款账户" else "收款账户"
-            val assetNames = normalAssets.map { a ->
-                val s = if (!a.currencySymbol.isNullOrEmpty()) a.currencySymbol else "¥"
-                "${a.name} ($s${String.format(Locale.US, "%.2f", a.amount)})"
-            }
+        // 快捷还款 / 收款弹窗（常驻 WindowDialog 以保留原生退场动画）
+        val actionTitle = if (isLiability) "记一笔还款" else "记一笔收款"
+        val assetDropdownLabel = if (isLiability) "付款账户" else "收款账户"
+        val assetNames = normalAssets.map { a ->
+            val s = if (!a.currencySymbol.isNullOrEmpty()) a.currencySymbol else "¥"
+            "${a.name} ($s${String.format(Locale.US, "%.2f", a.amount)})"
+        }
 
-            WindowDialog(
-                show = showQuickSettleDialog,
-                title = actionTitle,
-                summary = if (isLiability) "从资产账户向「${account.name}」还款" else "从「${account.name}」收回款项至资产账户",
-                onDismissRequest = { showQuickSettleDialog.value = false }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (assetNames.isNotEmpty()) {
-                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                            SuperDropdown(
-                                title = assetDropdownLabel,
-                                items = assetNames,
-                                selectedIndex = selectedNormalIdx.coerceIn(0, assetNames.lastIndex),
-                                onSelectedIndexChange = { selectedNormalIdx = it }
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "请先在资产模块添加至少一个普通资产账户",
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        WindowDialog(
+            show = showQuickSettleDialog,
+            title = actionTitle,
+            summary = if (isLiability) "从资产账户向「${account.name}」还款" else "从「${account.name}」收回款项至资产账户",
+            onDismissRequest = { showQuickSettleDialog.value = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (assetNames.isNotEmpty()) {
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        SuperDropdown(
+                            title = assetDropdownLabel,
+                            items = assetNames,
+                            selectedIndex = selectedNormalIdx.coerceIn(0, assetNames.lastIndex),
+                            onSelectedIndexChange = { selectedNormalIdx = it }
                         )
                     }
+                } else {
+                    Text(
+                        text = "请先在资产模块添加至少一个普通资产账户",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
 
-                    TextField(
-                        value = settleAmountText,
-                        onValueChange = { s ->
-                            val sb = StringBuilder()
-                            var dot = false
-                            for (c in s) {
+                TextField(
+                    value = settleAmountText,
+                    onValueChange = { s ->
+                        val sb = StringBuilder()
+                        var dot = false
+                        for (c in s) {
                                 if (c in '0'..'9') sb.append(c)
                                 else if (c == '.' && !dot) {
                                     dot = true
@@ -924,7 +923,6 @@ private fun DebtLentDetailScreen(
                 }
             }
         }
-    }
 
         // 全屏多图查看器
         if (showPhotoGallery && validPhotos.isNotEmpty()) {

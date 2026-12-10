@@ -452,6 +452,12 @@ public class DetailsFragment extends Fragment {
             }
         });
 
+        viewModel.getEffectiveLedgerId().observe(getViewLifecycleOwner(), ledgerId -> {
+            if (pagerAdapter != null && vpDetailsPages != null) {
+                pagerAdapter.invalidateCacheAndReload(vpDetailsPages.getCurrentItem());
+            }
+        });
+
         updateDateRangeDisplay();
         return view;
     }

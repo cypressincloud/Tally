@@ -39,8 +39,9 @@ public class YearPagerAdapter extends RecyclerView.Adapter<YearPagerAdapter.Year
         long start = LocalDate.of(year, 1, 1).atStartOfDay(zoneId).toInstant().toEpochMilli();
         long end = LocalDate.of(year, 12, 31).atTime(LocalTime.MAX).atZone(zoneId).toInstant().toEpochMilli();
 
-        // 调用优化后的 DAO 方法，只返回存在记录的月份
-        return AppDatabase.getDatabase(context).transactionDao().getMonthsWithDataSync(start, end);
+        // 调用优化后的 DAO 方法，按当前激活账本只返回存在记录的月份
+        long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(context);
+        return AppDatabase.getDatabase(context).transactionDao().getMonthsWithDataByLedgerSync(start, end, effectiveLedgerId);
     }
 
     public void setOnMonthClickListener(YearCalendarAdapter.OnMonthClickListener listener) {

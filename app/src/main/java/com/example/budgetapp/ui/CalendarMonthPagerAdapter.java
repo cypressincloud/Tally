@@ -192,6 +192,17 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
     }
 
     /**
+     * 切换账本时强制清空全部月份缓存并重新预取。
+     */
+    public void invalidateCacheAndPrefetch(@NonNull YearMonth center) {
+        cacheGeneration++;
+        monthSummaryCache.clear();
+        inFlightMonths.clear();
+        notifyDataSetChanged();
+        prefetchAround(center);
+    }
+
+    /**
      * 后台滑动窗口预取 [center - 3 .. center + 3] 共 7 个月的数据，连续快滑多月始终命中内存缓存。
      */
     public void prefetchAround(@NonNull YearMonth center) {
@@ -216,9 +227,10 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
                     long startMillis = gridStart.atStartOfDay(zone).toInstant().toEpochMilli();
                     long endMillis = gridEndExclusive.atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
 
+                    long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
                     List<Transaction> list = AppDatabase.getDatabase(appContext)
                             .transactionDao()
-                            .getTransactionsByRange(startMillis, endMillis);
+                            .getTransactionsByRangeAndLedgerSync(startMillis, endMillis, effectiveLedgerId);
                     Map<LocalDate, DailySummary> map = buildDailySummaryMap(list);
                     // 同时预热该月农历缓存，避免主线程首次渲染计算农历
                     for (int i = 0; i < rows * 7; i++) {

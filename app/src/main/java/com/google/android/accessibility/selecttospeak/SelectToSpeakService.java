@@ -669,6 +669,10 @@ public class SelectToSpeakService extends AccessibilityService {
             EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
             Spinner spAsset = floatView.findViewById(R.id.sp_asset);
+            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                            themeContext, getApplicationContext(), spAsset, false, 0L
+                    );
             Button btnSave = floatView.findViewById(R.id.btn_window_save);
             Button btnCancel = floatView.findViewById(R.id.btn_window_cancel);
             Button btnTakePhoto = floatView.findViewById(R.id.btn_window_take_photo);
@@ -930,8 +934,9 @@ public class SelectToSpeakService extends AccessibilityService {
                     }
 
                     // 【核心】：带上对方资产信息
-                    // 【修改】：末尾加上 isExcludedFromBudget[0]
-                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], transactionTime, targetObject, liabilityLoanType, isExcludedFromBudget[0]);
+                    // 【修改】：末尾加上 isExcludedFromBudget[0] 与 selectedLedgerId
+                    long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
+                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], transactionTime, targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
                     closeWindow(windowManager, floatView);
                     com.example.budgetapp.util.BookkeepingToastHelper.show(
                             this, "无障碍自动记账", finalTypeInt, finalAmountValue, finalCatName, selectedSubCategory, finalRemarkText);
@@ -1173,19 +1178,19 @@ public class SelectToSpeakService extends AccessibilityService {
 
     // 兼容方法 1：无交易时间，无对方资产对象
     private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath) {
-        // 后台默认传入 false
-        saveToDatabase(amount, type, category, subCategory, note, remark, assetId, currencySymbol, photoPath, System.currentTimeMillis(), null, -1, false);
+        // 后台默认传入 false，静默记账传入 ledgerId=0L 写入默认账本
+        saveToDatabase(amount, type, category, subCategory, note, remark, assetId, currencySymbol, photoPath, System.currentTimeMillis(), null, -1, false, 0L);
     }
 
     // 兼容方法 2：有交易时间，无对方资产对象
     private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime) {
-        // 后台默认传入 false
-        saveToDatabase(amount, type, category, subCategory, note, remark, assetId, currencySymbol, photoPath, transactionTime, null, -1, false);
+        // 后台默认传入 false，静默记账传入 ledgerId=0L 写入默认账本
+        saveToDatabase(amount, type, category, subCategory, note, remark, assetId, currencySymbol, photoPath, transactionTime, null, -1, false, 0L);
     }
 
-    // 2. 修改现有的 saveToDatabase 方法（增加 long transactionTime 参数）
+    // 2. 修改现有的 saveToDatabase 方法（增加 long transactionTime 与 long ledgerId 参数）
     // 核心入库方法
-    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime, String targetObject, int liabilityLoanType, boolean excludeFromBudget) {
+    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
 
@@ -1201,6 +1206,10 @@ public class SelectToSpeakService extends AccessibilityService {
             t.currencySymbol = currencySymbol;
             t.photoPath = photoPath;
             t.targetObject = targetObject;
+            t.excludeFromBudget = excludeFromBudget;
+            t.ledgerId = ledgerId > 0L
+                    ? ledgerId
+                    : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
             dao.insert(t);
 
             // 【向量分类】保存即学习（FR-5.5）：异步入队，失败静默，不影响记账

@@ -922,7 +922,8 @@ public class AiChatActivity extends AppCompatActivity {
                         }
                     }
                 } else {
-                    // 普通记账
+                    // 普通记账（静默记账按规范固定写入默认账本：ledgerId=0 由 ViewModel 兜底写入默认账本）
+                    draft.ledgerId = 0L;
                     financeViewModel.addTransactionWithAssetSync(draft.toTransaction());
                     saved = true;
                     savedCount++;
@@ -956,12 +957,17 @@ public class AiChatActivity extends AppCompatActivity {
             return;
         }
         
-        // 原有逻辑：显示卡片让用户确认
+        // 原有逻辑：显示卡片让用户确认（预选当前浏览账本，总账本回退默认账本）
+        List<com.example.budgetapp.database.LedgerEntity> currentLedgers = financeViewModel.getAllLedgers().getValue();
+        long defaultTargetLedgerId = com.example.budgetapp.util.LedgerManager.resolveInAppDefaultTargetLedgerId(this, currentLedgers);
         List<DraftCardModel> models = new ArrayList<>();
         for (TransactionDraft draft : drafts) {
             // 为所有 draft 设置相同的 photoPath（如果有截图）
             if (currentScreenshotPath != null && !currentScreenshotPath.isEmpty()) {
                 draft.photoPath = currentScreenshotPath;
+            }
+            if (draft.ledgerId <= 0L) {
+                draft.ledgerId = defaultTargetLedgerId;
             }
             models.add(new DraftCardModel(draft));
         }
@@ -1503,6 +1509,7 @@ public class AiChatActivity extends AppCompatActivity {
 
         private final List<AssetAccount> selectableAssets = new ArrayList<>();
         private CategoryAdapter categoryAdapter;
+        private com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding;
 
         private String currentSelectedCategory = "其他";
         private String currentSelectedSubCategory = "";
@@ -1610,6 +1617,15 @@ public class AiChatActivity extends AppCompatActivity {
             assetAdapter.addAll(selectableAssets);
             spAsset.setAdapter(assetAdapter);
             com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
+            if (ledgerBinding == null && !model.draft.isTransfer) {
+                ledgerBinding = com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                        AiChatActivity.this,
+                        getApplicationContext(),
+                        spAsset,
+                        true,
+                        model.draft.ledgerId
+                );
+            }
             etAmount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         }
 
@@ -1909,6 +1925,12 @@ public class AiChatActivity extends AppCompatActivity {
             draft.subCategory = currentSelectedSubCategory;
             draft.note = etNote.getText().toString().trim();
             draft.assetId = selectableAssets.get(spAsset.getSelectedItemPosition()).id;
+            if (ledgerBinding != null) {
+                long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
+                if (selectedLedgerId > 0L) {
+                    draft.ledgerId = selectedLedgerId;
+                }
+            }
             draft.excludeFromBudget = cbExcludeBudget.isChecked();
             draft.currencySymbol = getCurrencySymbol();
 

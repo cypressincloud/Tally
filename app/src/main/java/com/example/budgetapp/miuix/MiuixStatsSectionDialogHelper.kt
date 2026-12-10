@@ -1,17 +1,11 @@
 package com.example.budgetapp.miuix
 
-import androidx.activity.ComponentDialog
+import android.app.Activity
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.view.Gravity
+import android.content.ContextWrapper
 import android.view.ViewGroup
-import android.view.Window
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,14 +15,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -46,11 +42,11 @@ import com.example.budgetapp.util.ThemeConfig
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 统计板块管理：Miuix 风格玻璃悬浮窗 + 重绘的 4 宫格 Bento 板块管理图标。
+ * 统计板块管理：原生 Miuix `WindowBottomSheet` 底部抽屉 + 重绘的 4 宫格 Bento 板块管理图标。
+ * 在自定义壁纸模式下，抽屉容器、每一项开关卡片与底部按钮均应用实时 GPU 高斯模糊 (`miuixLiveGlass`)。
  */
 object MiuixStatsSectionDialogHelper {
 
@@ -83,7 +79,6 @@ object MiuixStatsSectionDialogHelper {
             viewportHeight = 24f
         ).apply {
             val stroke = SolidColor(ComposeColor.Black)
-            // 左上高块 (3..11, 4..12)
             path(
                 stroke = stroke,
                 strokeLineWidth = 1.8f,
@@ -100,7 +95,6 @@ object MiuixStatsSectionDialogHelper {
                 arcTo(2f, 2f, 0f, false, true, 5f, 4f)
                 close()
             }
-            // 右上扁块 (13..21, 4..10)
             path(
                 stroke = stroke,
                 strokeLineWidth = 1.8f,
@@ -117,7 +111,6 @@ object MiuixStatsSectionDialogHelper {
                 arcTo(2f, 2f, 0f, false, true, 15f, 4f)
                 close()
             }
-            // 左下扁块 (3..11, 14..20)
             path(
                 stroke = stroke,
                 strokeLineWidth = 1.8f,
@@ -134,7 +127,6 @@ object MiuixStatsSectionDialogHelper {
                 arcTo(2f, 2f, 0f, false, true, 5f, 14f)
                 close()
             }
-            // 右下高块 (13..21, 12..20)
             path(
                 stroke = stroke,
                 strokeLineWidth = 1.8f,
@@ -154,33 +146,61 @@ object MiuixStatsSectionDialogHelper {
         }.build()
     }
 
+    private fun findActivity(context: Context): Activity? {
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
+    }
+
     @JvmStatic
     fun show(context: Context, onChanged: Runnable) {
-        val dialog = ComponentDialog(context)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val composeView = ComposeView(context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                StatsSectionFloatingDialogContent(
-                    context = context,
-                    onChanged = { onChanged.run() },
-                    onDismiss = { dialog.dismiss() }
-                )
+        val activity = findActivity(context) ?: return
+        val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        var show by mutableStateOf(false)
+        var cleanedUp = false
+
+        lateinit var composeView: ComposeView
+        fun dismissAndRemove() {
+            if (!show && cleanedUp) return
+            show = false
+            if (!cleanedUp) {
+                cleanedUp = true
+                composeView.postDelayed({
+                    (composeView.parent as? ViewGroup)?.removeView(composeView)
+                }, 360L)
             }
         }
-        dialog.setContentView(composeView)
-        dialog.window?.let { w ->
-            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            w.setGravity(Gravity.CENTER)
-            MiuixViewStyler.applyHyperOsGlassWindow(context, w)
+
+        composeView = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                BudgetMiuixTheme {
+                    LaunchedEffect(Unit) { show = true }
+                    StatsSectionBottomSheetContent(
+                        show = show,
+                        context = activity,
+                        onChanged = { onChanged.run() },
+                        onDismiss = { dismissAndRemove() }
+                    )
+                }
+            }
         }
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.show()
+
+        contentRoot.addView(
+            composeView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
     }
 
     @Composable
-    private fun StatsSectionFloatingDialogContent(
+    private fun StatsSectionBottomSheetContent(
+        show: Boolean,
         context: Context,
         onChanged: () -> Unit,
         onDismiss: () -> Unit
@@ -192,202 +212,104 @@ object MiuixStatsSectionDialogHelper {
             }
         }
         val view = LocalView.current
-        val isCustomBg = ThemeConfig.isMiuixCustomBgActive(context)
 
-        BudgetMiuixTheme {
-            val isDark = MiuixViewStyler.resolvePalette(context).isDark
-            val shape = RoundedCornerShape(28.dp)
-            val surfaceMod = if (isCustomBg) {
-                Modifier.miuixLiveGlass(
-                    cornerRadius = 28.dp,
-                    tintAlpha = if (isDark) 156 else 188,
-                    blurRadiusDp = 28f
-                )
-            } else {
-                val solidBg = if (isDark) MiuixTheme.colorScheme.surfaceContainer else ComposeColor(0xFFF4F4F4)
-                Modifier.background(solidBg)
-            }
-            val dividerColor = MiuixTheme.colorScheme.dividerLine.copy(alpha = if (isCustomBg) 0.35f else 0.55f)
-
-            Box(
+        WindowBottomSheet(
+            show = show,
+            title = "统计板块管理",
+            onDismissRequest = onDismiss
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
-                contentAlignment = Alignment.Center
+                    .padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Text(
+                    text = "自由开关统计页显示的卡片模块",
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(shape)
-                        .then(surfaceMod)
-                        .padding(horizontal = 20.dp, vertical = 20.dp)
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "统计板块管理",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "自由开关统计页显示的卡片模块",
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 2.dp)
-                    ) {
-                        sections.forEachIndexed { idx, item ->
-                            val checked = stateMap[item.key] ?: true
-                            val toggle = { next: Boolean ->
-                                HapticUtils.tap(view, HapticUtils.Scope.SWITCH_TOGGLE)
-                                stateMap[item.key] = next
-                                sp.edit().putBoolean(item.key, next).apply()
-                                onChanged()
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { toggle(!checked) }
-                                    .padding(vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MiuixTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = if (item.key == "show_summary" && ThemeConfig.isHideOvertimeEnabled(context)) {
-                                            "文字版收支与结余汇总"
-                                        } else {
-                                            item.subtitle
-                                        },
-                                        fontSize = 11.5.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Switch(
-                                    checked = checked,
-                                    onCheckedChange = { toggle(it) }
-                                )
-                            }
-                            if (idx < sections.lastIndex) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(0.6.dp)
-                                        .background(dividerColor)
-                                )
-                            }
+                    sections.forEach { item ->
+                        val checked = stateMap[item.key] ?: true
+                        val toggle = { next: Boolean ->
+                            HapticUtils.tap(view, HapticUtils.Scope.SWITCH_TOGGLE)
+                            stateMap[item.key] = next
+                            sp.edit().putBoolean(item.key, next).apply()
+                            onChanged()
                         }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val btnShape = RoundedCornerShape(16.dp)
-                        if (isCustomBg) {
-                            val secondaryBg = MiuixTheme.colorScheme.surfaceContainerHigh.copy(
-                                alpha = if (isDark) 0.48f else 0.62f
-                            )
-                            val secondaryBorder = MiuixTheme.colorScheme.outline.copy(
-                                alpha = if (isDark) 0.30f else 0.24f
-                            )
-                            val primaryBg = MiuixTheme.colorScheme.primary.copy(
-                                alpha = if (isDark) 0.68f else 0.80f
-                            )
-                            val primaryBorder = ComposeColor.White.copy(alpha = if (isDark) 0.22f else 0.35f)
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(btnShape)
-                                    .background(secondaryBg)
-                                    .border(0.8.dp, secondaryBorder, btnShape)
-                                    .clickable {
-                                        HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
-                                        val ed = sp.edit()
-                                        sections.forEach {
-                                            stateMap[it.key] = true
-                                            ed.putBoolean(it.key, true)
-                                        }
-                                        ed.apply()
-                                        onChanged()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 14.dp,
+                                    fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                )
+                                .clickable { toggle(!checked) }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "恢复默认",
+                                    text = item.title,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onSurface
                                 )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(btnShape)
-                                    .background(primaryBg)
-                                    .border(0.8.dp, primaryBorder, btnShape)
-                                    .clickable {
-                                        HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
-                                        onDismiss()
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
+                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "完成",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MiuixTheme.colorScheme.onPrimary
+                                    text = if (item.key == "show_summary" && ThemeConfig.isHideOvertimeEnabled(context)) {
+                                        "文字版收支与结余汇总"
+                                    } else {
+                                        item.subtitle
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
-                        } else {
-                            TextButton(
-                                text = "恢复默认",
-                                onClick = {
-                                    HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
-                                    val ed = sp.edit()
-                                    sections.forEach {
-                                        stateMap[it.key] = true
-                                        ed.putBoolean(it.key, true)
-                                    }
-                                    ed.apply()
-                                    onChanged()
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                text = "完成",
-                                onClick = {
-                                    HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
-                                    onDismiss()
-                                },
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                modifier = Modifier.weight(1f)
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = checked,
+                                onCheckedChange = { toggle(it) }
                             )
                         }
                     }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "恢复默认",
+                        onClick = {
+                            HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
+                            val ed = sp.edit()
+                            sections.forEach {
+                                stateMap[it.key] = true
+                                ed.putBoolean(it.key, true)
+                            }
+                            ed.apply()
+                            onChanged()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "完成",
+                        onClick = {
+                            HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

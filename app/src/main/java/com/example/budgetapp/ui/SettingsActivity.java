@@ -208,10 +208,11 @@ public class SettingsActivity extends AppCompatActivity {
                     new Thread(() -> {
                         try {
                             com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
+                            List<com.example.budgetapp.database.Transaction> fullTransactions = db.transactionDao().getAllTransactionsSync();
                             List<com.example.budgetapp.database.Goal> allGoals = db.goalDao().getAllGoalsSync();
 
-                            // 导出时加上 allGoals 参数
-                            BackupManager.exportToZip(SettingsActivity.this, uri, allTransactions, allAssets, allGoals);
+                            // 导出全库账单与全部账本
+                            BackupManager.exportToZip(SettingsActivity.this, uri, fullTransactions, allAssets, allGoals);
 
                             runOnUiThread(() -> Toast.makeText(SettingsActivity.this, "导出成功", Toast.LENGTH_SHORT).show());
                         } catch (Exception e) {
@@ -572,6 +573,26 @@ public class SettingsActivity extends AppCompatActivity {
         // 隐藏加班逻辑
         View btnOvertimeSetting = findViewById(R.id.btn_overtime_setting);
         View dividerOvertimeSetting = findViewById(R.id.divider_overtime_setting);
+        // 多账本开关（默认关闭；首次开启弹轻量提示，关闭时自动回退总账本且不删数据）
+        SwitchCompat switchMultiLedger = findViewById(R.id.switch_multi_ledger);
+        if (switchMultiLedger != null) {
+            switchMultiLedger.setChecked(com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(this));
+            switchMultiLedger.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                com.example.budgetapp.util.HapticUtils.toggle(buttonView, isChecked);
+                com.example.budgetapp.util.LedgerManager.setMultiLedgerEnabled(this, isChecked);
+                if (isChecked) {
+                    if (!com.example.budgetapp.util.LedgerManager.hasShownFirstEnableHint(this)) {
+                        com.example.budgetapp.util.LedgerManager.markFirstEnableHintShown(this);
+                        Toast.makeText(this, "已开启多账本：长按底部「记账」图标即可切换或管理账本", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "多账本已开启", Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    Toast.makeText(this, "多账本已关闭（数据已保留并汇总展示）", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         boolean isHideOvertime = com.example.budgetapp.util.ThemeConfig.isHideOvertimeEnabled(this);
         if (btnOvertimeSetting != null) {
             btnOvertimeSetting.setVisibility(isHideOvertime ? View.GONE : View.VISIBLE);

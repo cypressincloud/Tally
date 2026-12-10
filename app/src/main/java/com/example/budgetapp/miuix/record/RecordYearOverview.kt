@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -162,6 +165,7 @@ internal fun RecordYearOverview(
     transition: RecordYearTransition,
     geometry: YearTransitionGeometry,
     today: LocalDate,
+    dataRevision: Int,
     onMonthSelected: (YearMonth) -> Unit,
 ) {
     val firstYear = recordCalendarMonths.start.year
@@ -169,6 +173,8 @@ internal fun RecordYearOverview(
     val pager = rememberPagerState((transition.year - firstYear).coerceIn(0, lastYear - firstYear)) {
         lastYear - firstYear + 1
     }
+    val measurer = rememberTextMeasurer(cacheSize = 64)
+    val glyphCache = remember(measurer) { YearMiniGlyphCache(measurer) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { transition.year = firstYear + it }
     }
@@ -192,8 +198,14 @@ internal fun RecordYearOverview(
     ) { position ->
         val year = firstYear + position
         val context = LocalContext.current
-        val monthsWithData by produceState(emptySet<Int>(), context, year) {
-            value = withContext(Dispatchers.IO) { loadYearMonths(context, year) }
+        val effectiveLedgerId by com.example.budgetapp.util.LedgerManager.getEffectiveLedgerIdLive(context)
+            .observeAsState(com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(context))
+        val cacheKey = remember(year, effectiveLedgerId) { year.toLong() * 100000L + effectiveLedgerId }
+        val initialMonths = remember(cacheKey, dataRevision) { yearMonthsCache[cacheKey].orEmpty() }
+        val monthsWithData by produceState(initialMonths, context, year, effectiveLedgerId, dataRevision) {
+            value = withContext(Dispatchers.IO) {
+                loadYearMonths(context, year, effectiveLedgerId).also { yearMonthsCache[cacheKey] = it }
+            }
         }
         Column(
             Modifier.fillMaxSize().padding(contentPadding)
@@ -207,6 +219,7 @@ internal fun RecordYearOverview(
                             month.monthValue in monthsWithData,
                             transition.stage == YearStage.YEAR && !pager.isScrollInProgress &&
                                 month in recordCalendarMonths,
+                            glyphCache,
                             onClick = { onMonthSelected(month) }
                         )
                     }
@@ -216,15 +229,46 @@ internal fun RecordYearOverview(
     }
 }
 
-private fun loadYearMonths(context: Context, year: Int): Set<Int> {
+private val yearMonthsCache = java.util.concurrent.ConcurrentHashMap<Long, Set<Int>>()
+
+internal fun invalidateRecordYearMonthsCache() {
+    yearMonthsCache.clear()
+}
+
+private fun loadYearMonths(context: Context, year: Int, effectiveLedgerId: Long): Set<Int> {
     val zone = ZoneId.systemDefault()
     val start = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
     val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
     return AppDatabase.getDatabase(context.applicationContext).transactionDao()
-        .getMonthsWithDataSync(start, end).orEmpty().toSet()
+        .getMonthsWithDataByLedgerSync(start, end, effectiveLedgerId).orEmpty().toSet()
 }
 
 private val miniWeekdays = listOf("一", "二", "三", "四", "五", "六", "日")
+
+private class YearMiniGlyphCache(private val measurer: TextMeasurer) {
+    private var cachedFontSizeKey: Int = -1
+    private var weekdayLayouts: Array<TextLayoutResult>? = null
+    private var dayLayouts: Array<TextLayoutResult>? = null
+
+    private fun ensureMeasured(fontSizeSp: Float) {
+        val key = (fontSizeSp * 4f).toInt().coerceAtLeast(1)
+        if (key == cachedFontSizeKey && weekdayLayouts != null && dayLayouts != null) return
+        val style = TextStyle(fontSize = (key / 4f).sp)
+        weekdayLayouts = Array(miniWeekdays.size) { measurer.measure(miniWeekdays[it], style) }
+        dayLayouts = Array(31) { measurer.measure((it + 1).toString(), style) }
+        cachedFontSizeKey = key
+    }
+
+    fun weekday(index: Int, fontSizeSp: Float): TextLayoutResult {
+        ensureMeasured(fontSizeSp)
+        return weekdayLayouts!![index]
+    }
+
+    fun day(dayOfMonth: Int, fontSizeSp: Float): TextLayoutResult {
+        ensureMeasured(fontSizeSp)
+        return dayLayouts!![dayOfMonth - 1]
+    }
+}
 
 @Composable
 private fun YearMonthTile(
@@ -233,12 +277,13 @@ private fun YearMonthTile(
     today: LocalDate,
     hasBills: Boolean,
     enabled: Boolean,
+    glyphCache: YearMiniGlyphCache,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val days = remember(month) { (1..month.lengthOfMonth()).map(month::atDay) }
+    val daysCount = month.lengthOfMonth()
     val firstColumn = month.atDay(1).dayOfWeek.value - 1
-    val measurer = rememberTextMeasurer(cacheSize = 40)
+    val todayDayOfMonth = if (today.year == month.year && today.monthValue == month.monthValue) today.dayOfMonth else -1
     Column(
         modifier.fillMaxSize()
             .semantics { contentDescription = "${month.year}年${month.monthValue}月" }
@@ -261,21 +306,22 @@ private fun YearMonthTile(
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             val cellWidth = size.width / 7
             val cellHeight = minOf(size.height / 7, 15.dp.toPx())
-            val style = TextStyle(fontSize = minOf(10f, (cellHeight * 0.72f).toSp().value).sp)
+            val fontSizeSp = minOf(10f, (cellHeight * 0.72f).toSp().value)
             val boxSize = minOf(cellWidth, cellHeight) * 0.90f
             val cornerRadius = CornerRadius(boxSize * 0.28f)
-            fun label(text: String, index: Int, row: Int, color: Color) {
-                val result = measurer.measure(text, style)
+            fun drawGlyph(result: TextLayoutResult, index: Int, row: Int, color: Color) {
                 val x = (index + 0.5f) * cellWidth
                 val y = (row + 0.5f) * cellHeight
                 drawText(result, color, topLeft = Offset(x - result.size.width / 2f, y - result.size.height / 2f))
             }
-            miniWeekdays.forEachIndexed { index, text -> label(text, index, 0, colors.onSurfaceVariantSummary) }
-            days.forEachIndexed { index, date ->
-                val cell = firstColumn + index
+            for (index in miniWeekdays.indices) {
+                drawGlyph(glyphCache.weekday(index, fontSizeSp), index, 0, colors.onSurfaceVariantSummary)
+            }
+            for (day in 1..daysCount) {
+                val cell = firstColumn + day - 1
                 val column = cell % 7
                 val row = cell / 7 + 1
-                val isToday = date == today
+                val isToday = day == todayDayOfMonth
                 if (isToday) {
                     val topLeft = Offset(
                         (column + 0.5f) * cellWidth - boxSize / 2f,
@@ -293,7 +339,7 @@ private fun YearMonthTile(
                     column >= 5 -> colors.primary
                     else -> colors.onSurface
                 }
-                label(date.dayOfMonth.toString(), column, row, color)
+                drawGlyph(glyphCache.day(day, fontSizeSp), column, row, color)
             }
         }
     }
