@@ -1,8 +1,7 @@
 package com.example.budgetapp.miuix.record
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -116,27 +116,32 @@ internal fun CalendarWeekHeader() {
     }
 }
 
+@Immutable
+internal data class CalendarGridData(
+    val summaries: Map<LocalDate, RecordCalendarTotals>,
+    val dailyBudgets: Map<LocalDate, RecordDayBudget>,
+    val lunar: Map<LocalDate, String>,
+    val renewalItems: List<RenewalItem>,
+)
+
 @Composable
 internal fun CalendarPager(
     motion: CalendarMotion,
     weekly: Boolean,
     selection: CalendarDateSelection,
     today: LocalDate,
-    summaries: Map<LocalDate, RecordCalendarTotals>,
-    dailyBudgets: Map<LocalDate, RecordDayBudget>,
-    lunar: Map<LocalDate, String>,
+    data: CalendarGridData,
     filter: Int,
-    renewalItems: List<RenewalItem>,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
         // Keep both pagers prepared so crossing the week anchor never creates an empty grid.
         CalendarPages(
-            motion, false, !weekly, selection, today, summaries, dailyBudgets, lunar, filter, renewalItems, onPageDate, onSelectDate
+            motion, false, !weekly, selection, today, data, filter, onPageDate, onSelectDate
         )
         CalendarPages(
-            motion, true, weekly, selection, today, summaries, dailyBudgets, lunar, filter, renewalItems, onPageDate, onSelectDate
+            motion, true, weekly, selection, today, data, filter, onPageDate, onSelectDate
         )
     }
 }
@@ -148,11 +153,8 @@ private fun CalendarPages(
     visible: Boolean,
     selection: CalendarDateSelection,
     today: LocalDate,
-    summaries: Map<LocalDate, RecordCalendarTotals>,
-    dailyBudgets: Map<LocalDate, RecordDayBudget>,
-    lunar: Map<LocalDate, String>,
+    data: CalendarGridData,
     filter: Int,
-    renewalItems: List<RenewalItem>,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
@@ -195,7 +197,7 @@ private fun CalendarPages(
         else referenceMonth.plusMonths(offset)
         val rows = if (weekly) 1 else monthRows(month)
         CalendarGrid(
-            motion, first, month, rows, visible, selectedDate, today, summaries, dailyBudgets, lunar, filter, renewalItems,
+            motion, first, month, rows, visible, selectedDate, today, data, filter,
             animateOutline, onSelectDate
         )
     }
@@ -210,17 +212,16 @@ private fun CalendarGrid(
     visible: Boolean,
     selectedDate: LocalDate,
     today: LocalDate,
-    summaries: Map<LocalDate, RecordCalendarTotals>,
-    dailyBudgets: Map<LocalDate, RecordDayBudget>,
-    lunar: Map<LocalDate, String>,
+    data: CalendarGridData,
     filter: Int,
-    renewalItems: List<RenewalItem>,
     animateOutline: Boolean,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     val dates = remember(first, rows) { List(rows * 7) { first.plusDays(it.toLong()) } }
+    val renewalItems = data.renewalItems
     val renewals = remember(dates, renewalItems) {
-        dates.filterTo(hashSetOf()) { date ->
+        if (renewalItems.isEmpty()) emptySet()
+        else dates.filterTo(hashSetOf()) { date ->
             renewalItems.any { CalendarMonthPagerAdapter.isRenewalDate(it, date) }
         }
     }
@@ -232,9 +233,13 @@ private fun CalendarGrid(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     repeat(7) { column ->
                         val date = dates[row * 7 + column]
+                        val selected = date == selectedDate
+                        val isToday = date == today
                         CalendarDay(
-                            Modifier.weight(1f), date, month, selectedDate, today, summaries[date], dailyBudgets[date],
-                            filter, lunar[date].orEmpty(), date in renewals, visible, animateOutline, onSelectDate
+                            Modifier.weight(1f), date, month, selected, isToday, date.isBefore(today),
+                            data.summaries[date], data.dailyBudgets[date],
+                            filter, data.lunar[date].orEmpty(), date in renewals, visible,
+                            selected && !isToday && animateOutline, onSelectDate
                         )
                     }
                 }
@@ -259,20 +264,36 @@ private fun CalendarGrid(
     }
 }
 
+private val dayCellCorner = 11.dp
+private val dayCellShape = RoundedCornerShape(dayCellCorner)
+private val dayNumbers = Array(32) { it.toString() }
+
+@Composable
+private fun rememberSelectionOutlineProgress(selected: Boolean, isToday: Boolean, animateSelection: Boolean): Float {
+    if (!selected || isToday) return 0f
+    if (!animateSelection) return 1f
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        anim.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+    }
+    return anim.value
+}
+
 @Composable
 private fun CalendarDay(
     modifier: Modifier,
     date: LocalDate,
     month: YearMonth,
-    selectedDate: LocalDate,
-    today: LocalDate,
+    selected: Boolean,
+    isToday: Boolean,
+    isBeforeToday: Boolean,
     summary: RecordCalendarTotals?,
     dailyBudget: RecordDayBudget?,
     filter: Int,
     lunar: String,
     renewal: Boolean,
     visible: Boolean,
-    animateOutline: Boolean,
+    animateSelection: Boolean,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     val hostView = LocalView.current
@@ -280,9 +301,7 @@ private fun CalendarDay(
     val accent = colors.primary
     val onAccent = colors.onPrimary
     val current = YearMonth.from(date) == month
-    val selected = date == selectedDate
-    val isToday = date == today
-    val budget = dailyBudget?.takeIf { current && date.isBefore(today) }
+    val budget = dailyBudget?.takeIf { current && isBeforeToday }
     val budgetColor = when (budget?.exceeded) {
         true -> FinanceColors.incomeRed.copy(alpha = 0.22f)
         false -> FinanceColors.expenseGreen.copy(alpha = 0.22f)
@@ -316,18 +335,11 @@ private fun CalendarDay(
         amount > 0 -> FinanceColors.incomeRed
         else -> FinanceColors.expenseGreen
     }
-    val corner = 11.dp
-    val shape = RoundedCornerShape(corner)
-    val outlineTarget = if (selected && !isToday) 1f else 0f
-    val animateSelection = outlineTarget > 0f && animateOutline
-    val animatedOutline by animateFloatAsState(
-        targetValue = outlineTarget,
-        animationSpec = if (animateSelection) tween(durationMillis = 220, easing = FastOutSlowInEasing) else snap(),
-        label = "calendarDateOutline"
-    )
+    val outlineProgress = rememberSelectionOutlineProgress(selected, isToday, animateSelection)
+    val dayNumberText = dayNumbers.getOrElse(date.dayOfMonth) { date.dayOfMonth.toString() }
     Box(
         modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 3.dp)
-            .clip(shape)
+            .clip(dayCellShape)
             .then(
                 when {
                     isToday -> Modifier.background(accent.copy(alpha = if (current) 1f else 0.56f))
@@ -336,10 +348,10 @@ private fun CalendarDay(
                 }
             )
             .drawWithContent {
-                val progress = if (animateSelection) animatedOutline else outlineTarget
+                val progress = outlineProgress
                 val selectionScale = 0.88f + 0.12f * progress
                 val cellScale = if (budget != null && !selected) 1f else selectionScale
-                val cornerRadiusPx = corner.toPx()
+                val cornerRadiusPx = dayCellCorner.toPx()
                 if (budget != null) {
                     scale(cellScale) {
                         drawRoundRect(color = budgetColor, cornerRadius = CornerRadius(cornerRadiusPx))
@@ -387,7 +399,7 @@ private fun CalendarDay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(date.dayOfMonth.toString(), color = primaryColor, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text(dayNumberText, color = primaryColor, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             if (secondary.isNotEmpty()) {
                 Text(
                     secondary, color = secondaryColor, fontSize = 11.sp,

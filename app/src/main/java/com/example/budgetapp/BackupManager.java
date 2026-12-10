@@ -94,10 +94,13 @@ public class BackupManager {
         // 【新增】保存自动续费列表
         data.renewalList = config.getRenewalList();
 
-        // 【周期记账】保存周期记账规则
+        // 【周期记账】保存周期记账规则 & 【多账本 / AA】保存账本与 AA 数据
         AppDatabase db = AppDatabase.getDatabase(context);
         List<com.example.budgetapp.database.RecurringRule> recurringRules = db.recurringRuleDao().getAllRulesSync();
         data.recurringRules = recurringRules;
+        data.ledgers = db.ledgerDao().getAllLedgersSync();
+        data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
+        data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
 
         // 【修复】携带原始数据类型保存 SharedPreferences
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
@@ -1261,6 +1264,9 @@ public class BackupManager {
                         }
                     }
 
+                    // 【多账本】恢复账本列表并兼容老版本备份（缺省 ledgerId 回落至默认账本 1）
+                    restoreLedgersAndNormalizeRecords(context, data, false);
+
                     // 【修复】按照原数据类型恢复，防止类型转换异常崩溃
                     if (data.appPreferences != null) {
                         SharedPreferences.Editor editor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
@@ -1281,6 +1287,7 @@ public class BackupManager {
                             }
                         }
                         editor.apply();
+                        com.example.budgetapp.util.LedgerManager.reloadFromPreferences(context);
                     }
 
                     return data;
@@ -2274,6 +2281,13 @@ public class BackupManager {
         data.assistantConfig = configData;
         data.renewalList = config.getRenewalList();
 
+        // 【多账本 / AA & 周期记账】同步导出账本列表、AA 数据与周期规则
+        AppDatabase db = AppDatabase.getDatabase(context);
+        data.ledgers = db.ledgerDao().getAllLedgersSync();
+        data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
+        data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
+        data.recurringRules = db.recurringRuleDao().getAllRulesSync();
+
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         Map<String, BackupData.PrefItem> prefsMap = new HashMap<>();
         for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
@@ -2418,6 +2432,9 @@ public class BackupManager {
                         new AssistantConfig(context).saveRenewalList(data.renewalList);
                     }
 
+                    // 【多账本】恢复账本列表并兼容老版本备份（缺省 ledgerId 回落至默认账本 1）
+                    restoreLedgersAndNormalizeRecords(context, data, true);
+
                     if (data.appPreferences != null) {
                         SharedPreferences.Editor editor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
                         for (Map.Entry<String, BackupData.PrefItem> entryMap : data.appPreferences.entrySet()) {
@@ -2437,12 +2454,159 @@ public class BackupManager {
                             }
                         }
                         editor.apply();
+                        com.example.budgetapp.util.LedgerManager.reloadFromPreferences(context);
                     }
                     return data; // 返回解析后的数据供数据库操作
                 }
             }
         }
         throw new Exception("备份文件中未找到有效的数据。");
+    }
+
+    /**
+     * 【多账本】恢复账本列表并兼容老版本备份：
+     * - 若备份含 ledgers：清洗非空字段与 AA 约束后入库（replaceAll=true 时先清空旧账本），并确保至少存在一个默认普通账本。
+     * - 若为老版本备份（ledgers 为空）：保留/确保默认账本 id=1 存在。
+     * - 遍历 data.records，缺省或无效 ledgerId 统一回落至默认账本（兜底 1L）。
+     */
+    private static void restoreLedgersAndNormalizeRecords(Context context, BackupData data, boolean replaceAll) {
+        if (data == null) return;
+        final List<com.example.budgetapp.database.LedgerEntity> sanitizedLedgers = new ArrayList<>();
+        final Set<Long> validLedgerIds = new HashSet<>();
+        long fallbackDefaultId = com.example.budgetapp.database.LedgerEntity.DEFAULT_LEDGER_ID;
+
+        if (data.ledgers != null && !data.ledgers.isEmpty()) {
+            boolean hasDefaultNormal = false;
+            for (com.example.budgetapp.database.LedgerEntity src : data.ledgers) {
+                if (src == null) continue;
+                if (src.syncId == null || src.syncId.trim().isEmpty()) {
+                    src.syncId = java.util.UUID.randomUUID().toString();
+                }
+                if (src.name == null || src.name.trim().isEmpty()) {
+                    src.name = "日常账本";
+                }
+                if (src.description == null) {
+                    src.description = "";
+                }
+                if (!com.example.budgetapp.database.LedgerEntity.TYPE_AA.equals(src.type)) {
+                    src.type = com.example.budgetapp.database.LedgerEntity.TYPE_NORMAL;
+                }
+                if (src.isAaMode()) {
+                    src.includeInTotal = false;
+                    src.isDefault = false;
+                }
+                if (src.isDefault && src.isNormalMode()) {
+                    if (!hasDefaultNormal) {
+                        hasDefaultNormal = true;
+                        if (src.id > 0L) fallbackDefaultId = src.id;
+                    } else {
+                        src.isDefault = false;
+                    }
+                }
+                sanitizedLedgers.add(src);
+                if (src.id > 0L) {
+                    validLedgerIds.add(src.id);
+                }
+            }
+            if (!hasDefaultNormal) {
+                com.example.budgetapp.database.LedgerEntity firstNormal = null;
+                for (com.example.budgetapp.database.LedgerEntity l : sanitizedLedgers) {
+                    if (l.isNormalMode()) {
+                        firstNormal = l;
+                        break;
+                    }
+                }
+                if (firstNormal != null) {
+                    firstNormal.isDefault = true;
+                    if (firstNormal.id > 0L) fallbackDefaultId = firstNormal.id;
+                } else {
+                    com.example.budgetapp.database.LedgerEntity def = new com.example.budgetapp.database.LedgerEntity(
+                            "日常账本", "", com.example.budgetapp.database.LedgerEntity.TYPE_NORMAL, true);
+                    def.id = com.example.budgetapp.database.LedgerEntity.DEFAULT_LEDGER_ID;
+                    def.isDefault = true;
+                    sanitizedLedgers.add(0, def);
+                    validLedgerIds.add(def.id);
+                    fallbackDefaultId = def.id;
+                }
+            }
+        }
+
+        // 老版本备份或引用无效 ledgerId 的账单统一回落至默认账本
+        if (data.records != null) {
+            for (Transaction t : data.records) {
+                if (t == null) continue;
+                if (t.ledgerId <= 0L) {
+                    t.ledgerId = fallbackDefaultId;
+                } else if (!validLedgerIds.isEmpty() && !validLedgerIds.contains(t.ledgerId)) {
+                    t.ledgerId = fallbackDefaultId;
+                }
+            }
+        }
+
+        final Context appCtx = context.getApplicationContext();
+        final long finalFallbackDefaultId = fallbackDefaultId;
+        Runnable persistTask = () -> {
+            try {
+                AppDatabase db = AppDatabase.getDatabase(appCtx);
+                db.runInTransaction(() -> {
+                    if (!sanitizedLedgers.isEmpty()) {
+                        if (replaceAll) {
+                            db.ledgerDao().deleteAll();
+                        }
+                        db.ledgerDao().insertAll(sanitizedLedgers);
+                    }
+                    // 【AA 记账】恢复 AA 成员与分摊账单（老版本备份为空时跳过）
+                    if (replaceAll) {
+                        db.aaLedgerDao().deleteAllMembers();
+                        db.aaLedgerDao().deleteAllExpenses();
+                        db.aaLedgerDao().deleteAllPendingOps();
+                    }
+                    if (data.aaMembers != null && !data.aaMembers.isEmpty()) {
+                        db.aaLedgerDao().upsertMembers(data.aaMembers);
+                    }
+                    if (data.aaExpenses != null && !data.aaExpenses.isEmpty()) {
+                        db.aaLedgerDao().upsertExpenses(data.aaExpenses);
+                    }
+                    // 确保默认普通账本始终存在
+                    if (db.ledgerDao().getDefaultLedgerSync() == null) {
+                        List<com.example.budgetapp.database.LedgerEntity> all = db.ledgerDao().getAllLedgersSync();
+                        com.example.budgetapp.database.LedgerEntity firstNormal = null;
+                        if (all != null) {
+                            for (com.example.budgetapp.database.LedgerEntity l : all) {
+                                if (l != null && l.isNormalMode()) {
+                                    firstNormal = l;
+                                    break;
+                                }
+                            }
+                        }
+                        if (firstNormal != null) {
+                            db.ledgerDao().clearDefaultFlag();
+                            db.ledgerDao().setDefaultById(firstNormal.id);
+                        } else {
+                            com.example.budgetapp.database.LedgerEntity def = new com.example.budgetapp.database.LedgerEntity(
+                                    "日常账本", "", com.example.budgetapp.database.LedgerEntity.TYPE_NORMAL, true);
+                            def.id = com.example.budgetapp.database.LedgerEntity.DEFAULT_LEDGER_ID;
+                            def.isDefault = true;
+                            db.ledgerDao().insert(def);
+                        }
+                    }
+                });
+                // 若当前激活账本已不存在，重置为默认账本
+                long activeId = com.example.budgetapp.util.LedgerManager.getActiveLedgerId(appCtx);
+                if (activeId > com.example.budgetapp.util.LedgerManager.TOTAL_LEDGER_ID
+                        && db.ledgerDao().getLedgerByIdSync(activeId) == null) {
+                    com.example.budgetapp.util.LedgerManager.setActiveLedgerId(appCtx, finalFallbackDefaultId);
+                }
+            } catch (Throwable e) {
+                Log.e("BackupManager", "恢复多账本数据失败", e);
+            }
+        };
+
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            AppDatabase.databaseWriteExecutor.execute(persistTask);
+        } else {
+            persistTask.run();
+        }
     }
 
     // ============================================================================================

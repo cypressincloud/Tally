@@ -53,6 +53,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
@@ -750,62 +751,63 @@ internal fun MiuixSecurityScreen(
             }
         }
 
-        if (showPwdDialog.value) {
-            var pwdInput by remember { mutableStateOf("") }
-            WindowDialog(
-                show = showPwdDialog.value,
-                title = if (hasPassword) "修改应用密码" else "设置应用密码",
-                onDismissRequest = { showPwdDialog.value = false }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextField(
-                        value = pwdInput,
-                        onValueChange = { pwdInput = it },
-                        label = "输入至少 4 位密码",
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (hasPassword) {
-                            TextButton(
-                                text = "清除密码",
-                                onClick = {
-                                    prefs.edit().remove("app_password").putBoolean("biometric_enabled", false).apply()
-                                    hasPassword = false
-                                    biometricState.value = false
-                                    showPwdDialog.value = false
-                                    Toast.makeText(context, "密码已清除，生物识别已自动关闭", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            TextButton(
-                                text = "取消",
-                                onClick = { showPwdDialog.value = false },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+        var pwdInput by remember { mutableStateOf("") }
+        LaunchedEffect(showPwdDialog.value) {
+            if (showPwdDialog.value) pwdInput = ""
+        }
+        WindowDialog(
+            show = showPwdDialog.value,
+            title = if (hasPassword) "修改应用密码" else "设置应用密码",
+            onDismissRequest = { showPwdDialog.value = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextField(
+                    value = pwdInput,
+                    onValueChange = { pwdInput = it },
+                    label = "输入至少 4 位密码",
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (hasPassword) {
                         TextButton(
-                            text = "确定",
+                            text = "清除密码",
                             onClick = {
-                                if (pwdInput.length >= 4) {
-                                    prefs.edit().putString("app_password", pwdInput).apply()
-                                    MyApplication.isUnlocked = true
-                                    hasPassword = true
-                                    showPwdDialog.value = false
-                                    Toast.makeText(context, "密码设置成功", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "密码长度不能少于4位", Toast.LENGTH_SHORT).show()
-                                }
+                                prefs.edit().remove("app_password").putBoolean("biometric_enabled", false).apply()
+                                hasPassword = false
+                                biometricState.value = false
+                                showPwdDialog.value = false
+                                Toast.makeText(context, "密码已清除，生物识别已自动关闭", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        TextButton(
+                            text = "取消",
+                            onClick = { showPwdDialog.value = false },
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                    TextButton(
+                        text = "确定",
+                        onClick = {
+                            if (pwdInput.length >= 4) {
+                                prefs.edit().putString("app_password", pwdInput).apply()
+                                MyApplication.isUnlocked = true
+                                hasPassword = true
+                                showPwdDialog.value = false
+                                Toast.makeText(context, "密码设置成功", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "密码长度不能少于4位", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary()
+                    )
                 }
             }
         }
@@ -1171,62 +1173,60 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
             }
         }
 
-        if (showSyncConfirm) {
-            WindowDialog(
-                show = showSyncConfirm,
-                title = "同步数据确认",
-                summary = "从 WebDAV 同步数据将会覆盖本地现有的所有账单、资产和分类设置，是否继续？",
-                onDismissRequest = { showSyncConfirm = false }
+        WindowDialog(
+            show = showSyncConfirm,
+            title = "同步数据确认",
+            summary = "从 WebDAV 同步数据将会覆盖本地现有的所有账单、资产和分类设置，是否继续？",
+            onDismissRequest = { showSyncConfirm = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showSyncConfirm = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "确认同步",
-                        onClick = {
-                            showSyncConfirm = false
-                            isSyncing = true
-                            val u = url.trim(); val usr = username.trim(); val pwd = password.trim()
-                            Thread {
-                                try {
-                                    val data = com.example.budgetapp.BackupManager.downloadFromWebDAV(activity, u, usr, pwd)
-                                    val db = AppDatabase.getDatabase(activity.applicationContext)
-                                    db.runInTransaction {
-                                        db.transactionDao().deleteAll()
-                                        db.goalDao().deleteAll()
-                                        db.assetAccountDao().getAllAssetsSync()?.forEach {
-                                            db.assetAccountDao().delete(it)
-                                        }
-                                        if (!data.records.isNullOrEmpty()) {
-                                            db.transactionDao().insertAll(data.records)
-                                        }
-                                        data.assets?.forEach { db.assetAccountDao().insert(it) }
-                                        if (!data.goals.isNullOrEmpty()) {
-                                            db.goalDao().insertAll(data.goals)
-                                        }
+                TextButton(
+                    text = "取消",
+                    onClick = { showSyncConfirm = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认同步",
+                    onClick = {
+                        showSyncConfirm = false
+                        isSyncing = true
+                        val u = url.trim(); val usr = username.trim(); val pwd = password.trim()
+                        Thread {
+                            try {
+                                val data = com.example.budgetapp.BackupManager.downloadFromWebDAV(activity, u, usr, pwd)
+                                val db = AppDatabase.getDatabase(activity.applicationContext)
+                                db.runInTransaction {
+                                    db.transactionDao().deleteAll()
+                                    db.goalDao().deleteAll()
+                                    db.assetAccountDao().getAllAssetsSync()?.forEach {
+                                        db.assetAccountDao().delete(it)
                                     }
-                                    activity.runOnUiThread {
-                                        isSyncing = false
-                                        Toast.makeText(activity, "✅ 数据同步成功！请重新启动应用使设置生效。", Toast.LENGTH_LONG).show()
+                                    if (!data.records.isNullOrEmpty()) {
+                                        db.transactionDao().insertAll(data.records)
                                     }
-                                } catch (e: Exception) {
-                                    activity.runOnUiThread {
-                                        isSyncing = false
-                                        Toast.makeText(activity, "❌ 同步失败: ${e.message}", Toast.LENGTH_LONG).show()
+                                    data.assets?.forEach { db.assetAccountDao().insert(it) }
+                                    if (!data.goals.isNullOrEmpty()) {
+                                        db.goalDao().insertAll(data.goals)
                                     }
                                 }
-                            }.start()
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
-                }
+                                activity.runOnUiThread {
+                                    isSyncing = false
+                                    Toast.makeText(activity, "✅ 数据同步成功！请重新启动应用使设置生效。", Toast.LENGTH_LONG).show()
+                                }
+                            } catch (e: Exception) {
+                                activity.runOnUiThread {
+                                    isSyncing = false
+                                    Toast.makeText(activity, "❌ 同步失败: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.start()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary()
+                )
             }
         }
     }

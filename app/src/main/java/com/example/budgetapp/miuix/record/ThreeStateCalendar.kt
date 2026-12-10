@@ -211,6 +211,14 @@ internal fun ThreeStateCalendar(
     openBill: (Transaction) -> Unit,
     billActions: (Transaction) -> Unit,
 ) {
+    val gridData = remember(summaries, dailyBudgets, showBudgetDates, lunar, renewalItems) {
+        CalendarGridData(
+            summaries = summaries,
+            dailyBudgets = if (showBudgetDates) dailyBudgets else emptyMap(),
+            lunar = lunar,
+            renewalItems = renewalItems
+        )
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val selectedDate = selection.date
         val density = LocalDensity.current
@@ -301,12 +309,9 @@ internal fun ThreeStateCalendar(
         )
         val colors = MiuixTheme.colorScheme
         val wallpaper = LocalRecordWallpaper.current
-        val surfaceCorner = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
-            calendarCorner * (1f - yearTransition.motionProgress)
-        } else {
-            calendarCorner
+        val baseCalendarShape = remember(calendarCorner) {
+            RoundedCornerShape(bottomStart = calendarCorner, bottomEnd = calendarCorner)
         }
-        val calendarShape = RoundedCornerShape(bottomStart = surfaceCorner, bottomEnd = surfaceCorner)
         val onBill by rememberUpdatedState(openBill)
         val onBillLongPress by rememberUpdatedState(billActions)
         val billRows = remember {
@@ -321,7 +326,15 @@ internal fun ThreeStateCalendar(
             content = {
                 Box(
                     Modifier.fillMaxSize()
-                        .clip(calendarShape)
+                        .graphicsLayer {
+                            clip = true
+                            shape = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
+                                val corner = calendarCorner * (1f - yearTransition.motionProgress)
+                                RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
+                            } else {
+                                baseCalendarShape
+                            }
+                        }
                         .then(dragModifier)
                 ) {
                     if (wallpaper) {
@@ -445,8 +458,7 @@ internal fun ThreeStateCalendar(
                         .then(dragModifier)
                 ) {
                     CalendarPager(
-                        motion, inWeek, selection, today, summaries,
-                        if (showBudgetDates) dailyBudgets else emptyMap(), lunar, filter, renewalItems,
+                        motion, inWeek, selection, today, gridData, filter,
                         onPageDate, onSelectDate
                     )
                 }

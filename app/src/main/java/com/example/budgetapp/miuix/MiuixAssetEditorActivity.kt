@@ -832,34 +832,36 @@ private fun MiuixAssetEditorScreen(
             }
         }
 
-        if (showDeleteDialog.value && existing != null) {
-            WindowDialog(
-                show = showDeleteDialog,
-                title = "删除账户",
-                summary = "确定要删除记录「${existing.name}」吗？相关账单记录可能无法正确显示。",
-                onDismissRequest = { showDeleteDialog.value = false }
+        WindowDialog(
+            show = showDeleteDialog.value && existing != null,
+            title = "删除账户",
+            summary = "确定要删除记录「${existing?.name.orEmpty()}」吗？相关账单记录可能无法正确显示。",
+            onDismissRequest = { showDeleteDialog.value = false }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showDeleteDialog.value = false },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = "删除",
-                        onClick = {
-                            HapticUtils.confirm(hostView)
-                            viewModel.deleteAsset(existing)
-                            showDeleteDialog.value = false
-                            onFinish()
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { showDeleteDialog.value = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "删除",
+                    onClick = {
+                        val target = existing ?: return@TextButton
+                        HapticUtils.confirm(hostView)
+                        viewModel.deleteAsset(target)
+                        showDeleteDialog.value = false
+                        onFinish()
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        color = MiuixTheme.colorScheme.errorContainer,
+                        textColor = MiuixTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

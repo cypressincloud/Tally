@@ -114,6 +114,12 @@ import androidx.compose.ui.text.TextStyle
 import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixBaseSmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixBaseTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixBaseTextField
+import top.yukonga.miuix.kmp.extra.BottomSheetDefaults as MiuixBottomSheetDefaults
+import top.yukonga.miuix.kmp.extra.DialogDefaults as MiuixDialogDefaults
+import top.yukonga.miuix.kmp.extra.SuperBottomSheet as MiuixSuperBottomSheet
+import top.yukonga.miuix.kmp.extra.SuperDialog as MiuixSuperDialog
+import top.yukonga.miuix.kmp.extra.WindowBottomSheet as MiuixNativeWindowBottomSheet
+import top.yukonga.miuix.kmp.extra.WindowDialog as MiuixNativeWindowDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -121,36 +127,18 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val LocalMiuixTopBarBlurProgress = compositionLocalOf { 0f }
 private val LocalMiuixTopBarIsDark = compositionLocalOf { false }
 
-private class MiuixDialogEntry(
-    val id: Int,
-    title: String?,
-    summary: String?,
-    onDismissRequest: (() -> Unit)?,
-    content: @Composable () -> Unit
-) {
-    var title by mutableStateOf(title)
-    var summary by mutableStateOf(summary)
-    var onDismissRequest by mutableStateOf(onDismissRequest)
-    var content by mutableStateOf(content)
-}
-
 private class MiuixDialogHostState {
     private var nextId = 1
-    val entries = mutableStateListOf<MiuixDialogEntry>()
+    val activeIds = mutableStateListOf<Int>()
 
     fun allocateId(): Int = nextId++
 
-    fun upsert(entry: MiuixDialogEntry) {
-        val idx = entries.indexOfFirst { it.id == entry.id }
-        if (idx >= 0) {
-            entries[idx] = entry
+    fun setVisible(id: Int, visible: Boolean) {
+        if (visible) {
+            if (id !in activeIds) activeIds.add(id)
         } else {
-            entries.add(entry)
+            activeIds.remove(id)
         }
-    }
-
-    fun remove(id: Int) {
-        entries.removeAll { it.id == id }
     }
 }
 
@@ -254,8 +242,17 @@ fun TextButton(
     }
     val isDark = ThemeConfig.isMiuixEffectiveDark(context)
     val isPrimary = colors.color == MiuixTheme.colorScheme.primary
-    val baseColor = if (isPrimary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.secondaryContainer
-    val alphaInt = if (isPrimary) 204 else if (isDark) 128 else 152
+    val isErrorContainer = colors.color == MiuixTheme.colorScheme.errorContainer
+    val baseColor = when {
+        isPrimary -> MiuixTheme.colorScheme.primary
+        isErrorContainer -> MiuixTheme.colorScheme.errorContainer
+        else -> MiuixTheme.colorScheme.secondaryContainer
+    }
+    val alphaInt = when {
+        isPrimary -> 204
+        isErrorContainer -> if (isDark) 176 else 188
+        else -> if (isDark) 128 else 152
+    }
     val borderCol = if (isPrimary) {
         Color.White.copy(alpha = if (isDark) 0.28f else 0.65f)
     } else null
@@ -795,19 +792,6 @@ fun MiuixAdaptiveScaffold(
                                 content(innerPadding, listState)
                             }
                         }
-
-                        // In-window WindowDialog overlay rendered inside Scaffold so MiuixPopupHost
-                        // (SuperDropdown menus) always stacks ABOVE dialogs instead of behind them.
-                        dialogHost.entries.forEach { entry ->
-                            MiuixDialogOverlayContent(
-                                title = entry.title,
-                                summary = entry.summary,
-                                isCustomBg = isCustomBg,
-                                isDark = isDark,
-                                onDismissRequest = entry.onDismissRequest,
-                                content = entry.content
-                            )
-                        }
                     }
                 }
 
@@ -816,7 +800,7 @@ fun MiuixAdaptiveScaffold(
                     LocalMiuixTopBarBlurProgress provides scrollProgress,
                     LocalMiuixTopBarIsDark provides isDark
                 ) {
-                    val hasActiveDialog = dialogHost.entries.isNotEmpty()
+                    val hasActiveDialog = dialogHost.activeIds.isNotEmpty()
                     val topBarModifier = (if (useGradientBlur) {
                         Modifier
                             .fillMaxWidth()
@@ -989,140 +973,173 @@ fun WindowDialog(
     onDismissRequest: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val dialogHost = LocalMiuixDialogHost.current
-    if (dialogHost != null) {
-        val entryId = remember { dialogHost.allocateId() }
-        val latestOnDismiss by rememberUpdatedState(onDismissRequest)
-        val latestContent by rememberUpdatedState(content)
-        val entry = remember(entryId) {
-            MiuixDialogEntry(
-                id = entryId,
-                title = title,
-                summary = summary,
-                onDismissRequest = { latestOnDismiss?.invoke() },
-                content = { latestContent() }
-            )
-        }
-        entry.title = title
-        entry.summary = summary
-        entry.onDismissRequest = { latestOnDismiss?.invoke() }
-        entry.content = { latestContent() }
-
-        DisposableEffect(dialogHost, entryId, show) {
-            if (show) {
-                dialogHost.upsert(entry)
-            } else {
-                dialogHost.remove(entryId)
-            }
-            onDispose {
-                dialogHost.remove(entryId)
-            }
-        }
-        return
-    }
-
-    if (!show) return
     val context = LocalContext.current
     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
+    val dialogHost = LocalMiuixDialogHost.current
 
-    Dialog(
-        onDismissRequest = { onDismissRequest?.invoke() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+    val glassModifier = if (isCustomBg) {
+        Modifier.miuixLiveGlass(
+            cornerRadius = 32.dp,
+            tintAlpha = if (isDark) 156 else 188,
+            blurRadiusDp = 28f
         )
-    ) {
-        BudgetMiuixTheme {
-            MiuixDialogOverlayContent(
-                title = title,
-                summary = summary,
-                isCustomBg = isCustomBg,
-                isDark = isDark,
-                onDismissRequest = onDismissRequest,
-                content = content
-            )
-        }
+    } else {
+        Modifier
     }
+    val resolvedBgColor = if (isCustomBg) Color.Transparent else MiuixDialogDefaults.backgroundColor()
+
+    if (dialogHost != null) {
+        val entryId = remember { dialogHost.allocateId() }
+        DisposableEffect(dialogHost, entryId, show) {
+            dialogHost.setVisible(entryId, show)
+            onDispose {
+                dialogHost.setVisible(entryId, false)
+            }
+        }
+        // 在 MiuixAdaptiveScaffold 内使用原生 Miuix SuperDialog（挂载于 Scaffold 的 MiuixPopupHost）：
+        // 1. 原生 HyperOS 底部大圆角悬浮（宽屏居中）+ 弹簧进退场动画 + 输入法自动避让
+        // 2. 弹窗内的 SuperDropdown 按 PopupHost 栈序叠在弹窗上方，绝不被遮挡
+        MiuixSuperDialog(
+            show = show,
+            modifier = glassModifier,
+            title = title,
+            summary = summary,
+            backgroundColor = resolvedBgColor,
+            onDismissRequest = onDismissRequest,
+            content = content
+        )
+        return
+    }
+
+    MiuixNativeWindowDialog(
+        show = show,
+        modifier = glassModifier,
+        title = title,
+        summary = summary,
+        backgroundColor = resolvedBgColor,
+        onDismissRequest = onDismissRequest,
+        content = content
+    )
 }
 
+/**
+ * Package-level drop-in replacement for Miuix `WindowBottomSheet`:
+ * - Custom wallpaper mode: real-time GPU Gaussian frosted glass (`miuixLiveGlass`) matching HyperOS.
+ * - Default Miuix mode: native Miuix `SuperBottomSheet` (inside `MiuixAdaptiveScaffold`) or `WindowBottomSheet`.
+ */
 @Composable
-private fun MiuixDialogOverlayContent(
-    title: String?,
-    summary: String?,
-    isCustomBg: Boolean,
-    isDark: Boolean,
-    onDismissRequest: (() -> Unit)?,
+fun WindowBottomSheet(
+    show: Boolean,
+    title: String? = null,
+    startAction: (@Composable () -> Unit)? = null,
+    endAction: (@Composable () -> Unit)? = null,
+    allowDismiss: Boolean = true,
+    onDismissRequest: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    BackHandler { onDismissRequest?.invoke() }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (isDark) 0.48f else 0.30f))
-            .imePadding()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { onDismissRequest?.invoke() }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        val shape = RoundedCornerShape(28.dp)
-        val surfaceModifier = if (isCustomBg) {
-            Modifier.miuixLiveGlass(
-                cornerRadius = 28.dp,
-                tintAlpha = if (isDark) 156 else 188,
-                blurRadiusDp = 28f
-            )
-        } else {
-            val solidBg = if (isDark) {
-                MiuixTheme.colorScheme.surfaceContainer
-            } else {
-                Color(0xFFF4F4F4)
-            }
-            Modifier.background(solidBg)
-        }
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
+    val dialogHost = LocalMiuixDialogHost.current
 
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .clip(shape)
-                .then(surfaceModifier)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!title.isNullOrEmpty()) {
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (!summary.isNullOrEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = summary,
-                    fontSize = 13.5.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            if (!title.isNullOrEmpty() || !summary.isNullOrEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            content()
-        }
+    val glassModifier = if (isCustomBg) {
+        Modifier.miuixLiveGlass(
+            cornerRadius = 28.dp,
+            tintAlpha = if (isDark) 156 else 188,
+            blurRadiusDp = 28f
+        )
+    } else {
+        Modifier
     }
+    val resolvedBgColor = if (isCustomBg) Color.Transparent else MiuixBottomSheetDefaults.backgroundColor()
+
+    if (dialogHost != null) {
+        val entryId = remember { dialogHost.allocateId() }
+        DisposableEffect(dialogHost, entryId, show) {
+            dialogHost.setVisible(entryId, show)
+            onDispose {
+                dialogHost.setVisible(entryId, false)
+            }
+        }
+        MiuixSuperBottomSheet(
+            show = show,
+            modifier = glassModifier,
+            title = title,
+            startAction = startAction,
+            endAction = endAction,
+            backgroundColor = resolvedBgColor,
+            allowDismiss = allowDismiss,
+            onDismissRequest = onDismissRequest,
+            content = content
+        )
+        return
+    }
+
+    MiuixNativeWindowBottomSheet(
+        show = show,
+        modifier = glassModifier,
+        title = title,
+        startAction = startAction,
+        endAction = endAction,
+        backgroundColor = resolvedBgColor,
+        allowDismiss = allowDismiss,
+        onDismissRequest = onDismissRequest,
+        content = content
+    )
+}
+
+/**
+ * 弹窗/抽屉内部子控件（选项行、胶囊、信息条、卡片）统一毛玻璃修饰符：
+ * - 自定义壁纸模式：实时 GPU 高斯模糊 (`miuixLiveGlass`) + 半透明着色，让悬浮窗内每一个控件都呈现毛玻璃层次。
+ * - 普通 Miuix 模式：直接渲染 `fallbackBg` 实色背景。
+ */
+fun Modifier.miuixDialogItemGlass(
+    cornerRadius: Dp = 12.dp,
+    fallbackBg: Color = Color.Unspecified,
+    tintBaseColor: Color? = null,
+    tintAlpha: Int? = null,
+    highlighted: Boolean = false
+): Modifier = composed {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
+    val shape = RoundedCornerShape(cornerRadius)
+
+    if (!isCustomBg) {
+        val resolvedBg = if (fallbackBg != Color.Unspecified) {
+            fallbackBg
+        } else if (highlighted) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+        } else {
+            MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+        }
+        return@composed this
+            .clip(shape)
+            .background(resolvedBg)
+    }
+
+    val resolvedBase = tintBaseColor ?: if (highlighted) {
+        MiuixTheme.colorScheme.primary
+    } else {
+        MiuixTheme.colorScheme.secondaryContainer
+    }
+    val resolvedAlpha = tintAlpha ?: if (highlighted) {
+        if (isDark) 156 else 168
+    } else {
+        if (isDark) 108 else 132
+    }
+    val borderCol = if (highlighted) {
+        MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.45f)
+    } else null
+
+    this
+        .miuixLiveGlass(
+            cornerRadius = cornerRadius,
+            tintBaseColor = resolvedBase,
+            tintAlpha = resolvedAlpha,
+            borderColor = borderCol,
+            blurRadiusDp = 20f
+        )
+        .clip(shape)
 }

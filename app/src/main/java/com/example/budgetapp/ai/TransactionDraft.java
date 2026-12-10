@@ -17,6 +17,7 @@ public class TransactionDraft {
     public String currencySymbol;
     public boolean excludeFromBudget;
     public String photoPath; // 截图保存路径
+    public long ledgerId = 0L; // 所属账本ID（0表示按路由规则默认分配）
     
     // 转账相关字段
     public boolean isTransfer; // 是否为转账
@@ -50,6 +51,9 @@ public class TransactionDraft {
         transaction.excludeFromBudget = excludeFromBudget;
         transaction.photoPath = photoPath == null ? "" : photoPath;
         transaction.targetObject = "";
+        if (ledgerId > 0L) {
+            transaction.ledgerId = ledgerId;
+        }
 
         return transaction;
     }

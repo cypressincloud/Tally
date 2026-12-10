@@ -142,6 +142,14 @@ public class StatsFragment extends Fragment {
         viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
             this.assetList = assets;
         });
+        viewModel.getEffectiveLedgerId().observe(getViewLifecycleOwner(), ledgerId -> {
+            if (statsPagerAdapter != null && vpStatsPages != null) {
+                statsPagerAdapter.resetConfig(currentMode, selectedDate);
+                vpStatsPages.setCurrentItem(StatsPeriodPagerAdapter.CENTER_POSITION, false);
+                observedRangePos = -1;
+                observeCurrentRangeTransactions();
+            }
+        });
         setupListeners(view);
         setupStatsPager();
         updateDateRangeDisplay();
@@ -3067,9 +3075,10 @@ public class StatsFragment extends Fragment {
                 prefetchExecutor.execute(() -> {
                     try {
                         if (gen != cacheGeneration) return;
+                        long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
                         List<Transaction> result = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
                                 .transactionDao()
-                                .getFilteredTransactionsSync(range[0], range[1], null, null, null, null, null);
+                                .getFilteredTransactionsByLedgerSync(range[0], range[1], null, null, null, null, null, effectiveLedgerId);
                         List<Transaction> safe = result != null ? result : Collections.emptyList();
                         if (gen != cacheGeneration) return;
                         pageCache.put(pos, safe);

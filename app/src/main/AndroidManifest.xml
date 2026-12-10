@@ -254,6 +254,35 @@
             android:theme="@style/Theme.BudgetApp" />
 
         <activity
+            android:name=".miuix.MiuixLedgerManagerActivity"
+            android:label="多账本"
+            android:exported="true"
+            android:theme="@style/Theme.BudgetApp">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="budgetapp"
+                    android:host="join" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".miuix.MiuixAaLedgerActivity"
+            android:label="AA 账本"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixAaExpenseEditorActivity"
+            android:label="记一笔 AA"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
             android:name=".miuix.MiuixRecordEditorActivity"
             android:label="记一笔"
             android:exported="false"

@@ -121,9 +121,20 @@ private fun MiuixDateDetailScreen(
     val hostView = LocalView.current
     val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
+    val allLedgers by viewModel.allLedgers.observeAsState(emptyList())
+    val effectiveLedgerId by viewModel.effectiveLedgerId.observeAsState(
+        com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(context)
+    )
+    val isMultiLedgerEnabled = remember(context) {
+        com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(context)
+    }
+    val showLedgerBadge = isMultiLedgerEnabled && effectiveLedgerId == com.example.budgetapp.util.LedgerManager.TOTAL_LEDGER_ID
 
     val assetMap = remember(allAssets) {
         allAssets.associateBy { it.id }
+    }
+    val ledgerNameMap = remember(allLedgers) {
+        allLedgers.associate { it.id to it.name }
     }
 
     val dayTransactions = remember(allTransactions, date) {
@@ -290,6 +301,7 @@ private fun MiuixDateDetailScreen(
                             MiuixTransactionListRow(
                                 tx = tx,
                                 asset = assetMap[tx.assetId],
+                                ledgerName = if (showLedgerBadge) ledgerNameMap[tx.ledgerId] else null,
                                 incomeColor = incomeColor,
                                 expenseColor = expenseColor,
                                 onClick = {
@@ -314,32 +326,33 @@ private fun MiuixDateDetailScreen(
             }
         }
 
-        val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
-        val isDark = ThemeConfig.isMiuixEffectiveDark(context)
-
-        // Overtime Entry Dialog (in-window overlay so miuixLiveGlass samples the Activity's live wallpaper directly)
-        if (showOvertimeDialog) {
-            BackHandler { showOvertimeDialog = false }
+        // Overtime & Delete Transfer Dialogs (原生 Miuix WindowDialog + 自定义壁纸实时毛玻璃)
+        BudgetMiuixTheme {
             val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
-            val defaultRate = remember {
+            val defaultRate = remember(date) {
                 val cfg = com.example.budgetapp.util.AssistantConfig(context)
                 val isWeekday = date.dayOfWeek.value <= 5
                 if (isWeekday) cfg.weekdayOvertimeRate else cfg.holidayOvertimeRate
             }
-            var rateText by remember { mutableStateOf(if (defaultRate > 0f) defaultRate.toString() else "") }
+            var rateText by remember(defaultRate) { mutableStateOf(if (defaultRate > 0f) defaultRate.toString() else "") }
             var hoursText by remember { mutableStateOf("") }
+            androidx.compose.runtime.LaunchedEffect(showOvertimeDialog) {
+                if (showOvertimeDialog) {
+                    rateText = if (defaultRate > 0f) defaultRate.toString() else ""
+                    hoursText = ""
+                }
+            }
             val previewPay = remember(rateText, hoursText) {
                 val r = rateText.toDoubleOrNull() ?: 0.0
                 val h = hoursText.toDoubleOrNull() ?: 0.0
                 r * h
             }
 
-            MiuixGlassOverlayDialog(
+            WindowDialog(
+                show = showOvertimeDialog,
                 title = "记录加班",
                 summary = String.format(Locale.CHINA, "预计加班收入：+%.2f", previewPay),
-                isCustomBg = isCustomBg,
-                isDark = isDark,
-                onDismiss = { showOvertimeDialog = false }
+                onDismissRequest = { showOvertimeDialog = false }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextField(
@@ -347,14 +360,16 @@ private fun MiuixDateDetailScreen(
                         onValueChange = { rateText = it },
                         label = "时薪（元/小时）",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     TextField(
                         value = hoursText,
                         onValueChange = { hoursText = it },
                         label = "加班时长（小时）",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
@@ -388,6 +403,9 @@ private fun MiuixDateDetailScreen(
                                     ""
                                 )
                                 tx.currencySymbol = prefs.getString("default_currency_symbol", "¥") ?: "¥"
+                                tx.ledgerId = com.example.budgetapp.util.LedgerManager.resolveInAppDefaultTargetLedgerId(
+                                    context, allLedgers
+                                )
                                 viewModel.addTransaction(tx)
                                 showOvertimeDialog = false
                                 Toast.makeText(context, "已记录加班", Toast.LENGTH_SHORT).show()
@@ -397,18 +415,13 @@ private fun MiuixDateDetailScreen(
                     }
                 }
             }
-        }
 
-        // Delete Transfer Confirmation Dialog
-        val targetTransfer = deletingTransfer
-        if (targetTransfer != null) {
-            BackHandler { deletingTransfer = null }
-            MiuixGlassOverlayDialog(
+            // Delete Transfer Confirmation Dialog
+            WindowDialog(
+                show = deletingTransfer != null,
                 title = "删除资产转移记录",
                 summary = "确定要删除这条资产转移记录吗？",
-                isCustomBg = isCustomBg,
-                isDark = isDark,
-                onDismiss = { deletingTransfer = null }
+                onDismissRequest = { deletingTransfer = null }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -421,7 +434,12 @@ private fun MiuixDateDetailScreen(
                     )
                     TextButton(
                         text = "删除",
+                        colors = ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.errorContainer,
+                            textColor = MiuixTheme.colorScheme.onErrorContainer
+                        ),
                         onClick = {
+                            val targetTransfer = deletingTransfer ?: return@TextButton
                             viewModel.deleteTransaction(targetTransfer)
                             deletingTransfer = null
                             Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
@@ -430,64 +448,6 @@ private fun MiuixDateDetailScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MiuixGlassOverlayDialog(
-    title: String,
-    summary: String,
-    isCustomBg: Boolean,
-    isDark: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (isDark) 0.52f else 0.36f))
-            .clickable(onClick = onDismiss)
-            .padding(horizontal = 20.dp, vertical = 28.dp),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        val cardMod = if (isCustomBg) {
-            Modifier
-                .fillMaxWidth()
-                .miuixLiveGlass(
-                    cornerRadius = 28.dp,
-                    tintAlpha = if (isDark) 150 else 172,
-                    blurRadiusDp = 28f
-                )
-                .clip(RoundedCornerShape(28.dp))
-                .clickable(enabled = true) {}
-        } else {
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainer)
-                .clickable(enabled = true) {}
-        }
-        Column(
-            modifier = cardMod.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface
-            )
-            if (summary.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = summary,
-                    fontSize = 14.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            content()
         }
     }
 }
@@ -524,6 +484,7 @@ private fun SummaryStatColumn(
 private fun MiuixTransactionListRow(
     tx: Transaction,
     asset: AssetAccount?,
+    ledgerName: String? = null,
     incomeColor: Color,
     expenseColor: Color,
     onClick: () -> Unit
@@ -580,6 +541,19 @@ private fun MiuixTransactionListRow(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(MiuixTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                if (!ledgerName.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = ledgerName,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }

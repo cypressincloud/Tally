@@ -261,6 +261,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         tx.subCategory = matched.subCategory;
         tx.assetId = assetId;
         tx.isSettled = true;
+        tx.ledgerId = com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(context);
 
         long insertedId = db.transactionDao().insertAndReturnId(tx);
         int localId = (int) insertedId;
@@ -595,13 +596,15 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                 return;
             }
 
-            // 静默入库模式：后台直接落库
+            // 静默入库模式：后台直接落库（按规范强制写入默认账本）
             AppDatabase db = AppDatabase.getDatabase(context);
+            long defaultLedgerId = com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(context);
             Map<String, Integer> occurrences = new HashMap<>();
             int savedCount = 0;
             String lastSummary = "";
             for (com.example.budgetapp.ai.TransactionDraft draft : validDrafts) {
                 Transaction tx = draft.toTransaction();
+                tx.ledgerId = defaultLedgerId;
                 String key = RecentFallbackTransactions.keyFor(tx);
                 String entryKey = null;
                 if (key != null) {

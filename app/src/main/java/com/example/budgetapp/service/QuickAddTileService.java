@@ -335,6 +335,11 @@ public class QuickAddTileService extends TileService {
             SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
             etNote.setText(sdf.format(new Date()));
 
+            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                            this, getApplicationContext(), spAsset, false, 0L
+                    );
+
             AssistantConfig config = new AssistantConfig(this);
             boolean isAssetEnabled = config.isAssetsEnabled();
 
@@ -427,9 +432,10 @@ public class QuickAddTileService extends TileService {
                     }
 
                     String symbol = isCurrencyEnabled ? btnCurrency.getText().toString() : "¥";
+                    long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
 
-                    // 【修改】加上最后的 isExcludedFromBudget[0]
-                    saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0]);
+                    // 【修改】加上最后的 isExcludedFromBudget[0] 与 selectedLedgerId
+                    saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
                     closeWindow(windowManager, floatView);
                     com.example.budgetapp.util.BookkeepingToastHelper.show(
                             this, "快捷磁贴记账", finalType, finalAmount, finalCat, selectedSubCategory, finalRemark);
@@ -626,7 +632,7 @@ public class QuickAddTileService extends TileService {
         }
     }
 
-    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget) {
+    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
 
@@ -644,6 +650,9 @@ public class QuickAddTileService extends TileService {
             t.targetObject = targetObject;
 
             t.excludeFromBudget = excludeFromBudget;
+            t.ledgerId = ledgerId > 0L
+                    ? ledgerId
+                    : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
 
             db.transactionDao().insert(t);
 

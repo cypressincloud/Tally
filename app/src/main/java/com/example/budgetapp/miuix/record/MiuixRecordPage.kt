@@ -144,6 +144,7 @@ class MiuixRecordPage(
     private var showSettings by mutableStateOf(!prefs.getBoolean("minimalist_mode", false))
     private var renewalItems by mutableStateOf(assistantConfig.renewalList.toList())
     private var budgetRevision by mutableIntStateOf(0)
+    private var yearDataRevision by mutableIntStateOf(0)
 
     val view = LinearLayout(activity).apply {
         id = R.id.miuix_record_page
@@ -207,6 +208,8 @@ class MiuixRecordPage(
         showSettings = !prefs.getBoolean("minimalist_mode", false)
         renewalItems = assistantConfig.renewalList.toList()
         budgetRevision++
+        invalidateRecordYearMonthsCache()
+        yearDataRevision++
     }
 
     private fun defaultFilter(): Int {
@@ -350,6 +353,12 @@ class MiuixRecordPage(
             )
         }
         val transactions = key(source) { source.observeAsState().value }
+        LaunchedEffect(transactions) {
+            if (transactions != null) {
+                invalidateRecordYearMonthsCache()
+                yearDataRevision++
+            }
+        }
         val loadedLedger by produceState<Pair<ClosedRange<LocalDate>, RecordCalendarLedger>?>(
             null, transactions, firstDay, endDay, zone
         ) {
@@ -394,11 +403,10 @@ class MiuixRecordPage(
                 }
             }.orEmpty()
         }
-        val lunar by produceState(emptyMap<LocalDate, String>(), firstDay, endDay) {
+        val initialLunar = remember(firstDay, endDay) { snapshotRecordLunar(firstDay, endDay) }
+        val lunar by produceState(initialLunar, firstDay, endDay) {
             value = withContext(Dispatchers.Default) {
-                generateSequence(firstDay) { it.plusDays(1) }
-                    .takeWhile { it < endDay }
-                    .associateWith(CalendarMonthPagerAdapter::getLunarText)
+                resolveRecordLunarRange(firstDay, endDay)
             }
         }
         val assets by viewModel.allAssets.observeAsState(emptyList())
@@ -535,6 +543,7 @@ class MiuixRecordPage(
                                     transition = yearTransition,
                                     geometry = transitionGeometry,
                                     today = today,
+                                    dataRevision = yearDataRevision,
                                     onMonthSelected = { closeYear(it) }
                                 )
                             }
@@ -569,6 +578,32 @@ class MiuixRecordPage(
                     }
                 }
             }
+        }
+    }
+}
+
+private val recordLunarCache = java.util.concurrent.ConcurrentHashMap<LocalDate, String>()
+
+private fun snapshotRecordLunar(firstDay: LocalDate, endDay: LocalDate): Map<LocalDate, String> {
+    if (recordLunarCache.isEmpty()) return emptyMap()
+    return buildMap {
+        var d = firstDay
+        while (d < endDay) {
+            recordLunarCache[d]?.let { put(d, it) }
+            d = d.plusDays(1)
+        }
+    }
+}
+
+private fun resolveRecordLunarRange(firstDay: LocalDate, endDay: LocalDate): Map<LocalDate, String> {
+    return buildMap {
+        var d = firstDay
+        while (d < endDay) {
+            val text = recordLunarCache[d] ?: CalendarMonthPagerAdapter.getLunarText(d).also {
+                recordLunarCache[d] = it
+            }
+            put(d, text)
+            d = d.plusDays(1)
         }
     }
 }

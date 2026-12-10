@@ -28,6 +28,7 @@ import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Help
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
@@ -807,30 +808,34 @@ internal fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (showDialog) {
-                val editing = itemsList.getOrNull(editIndex)
-                val cal = Calendar.getInstance()
-                var name by remember(editing) { mutableStateOf(editing?.`object` ?: "") }
-                var amount by remember(editing) {
-                    mutableStateOf(editing?.let { String.format(Locale.US, "%.2f", it.amount) } ?: "")
+            val editing = itemsList.getOrNull(editIndex)
+            val cal = Calendar.getInstance()
+            var name by remember { mutableStateOf("") }
+            var amount by remember { mutableStateOf("") }
+            var periodIdx by remember { mutableIntStateOf(0) }
+            var monthStr by remember { mutableStateOf((cal.get(Calendar.MONTH) + 1).toString()) }
+            var dayStr by remember { mutableStateOf(cal.get(Calendar.DAY_OF_MONTH).toString()) }
+            LaunchedEffect(showDialog, editIndex) {
+                if (showDialog) {
+                    val item = itemsList.getOrNull(editIndex)
+                    val c = Calendar.getInstance()
+                    name = item?.`object` ?: ""
+                    amount = item?.let { String.format(Locale.US, "%.2f", it.amount) } ?: ""
+                    periodIdx = when (item?.period) {
+                        "Year" -> 1
+                        "Custom" -> 2
+                        else -> 0
+                    }
+                    monthStr = (item?.month ?: (c.get(Calendar.MONTH) + 1)).toString()
+                    dayStr = (item?.day ?: c.get(Calendar.DAY_OF_MONTH)).toString()
                 }
-                var periodIdx by remember(editing) {
-                    mutableIntStateOf(
-                        when (editing?.period) {
-                            "Year" -> 1
-                            "Custom" -> 2
-                            else -> 0
-                        }
-                    )
-                }
-                var monthStr by remember(editing) { mutableStateOf((editing?.month ?: (cal.get(Calendar.MONTH) + 1)).toString()) }
-                var dayStr by remember(editing) { mutableStateOf((editing?.day ?: cal.get(Calendar.DAY_OF_MONTH)).toString()) }
+            }
 
-                WindowDialog(
-                    show = showDialog,
-                    title = if (editing == null) "新增续费提醒" else "修改续费提醒",
-                    onDismissRequest = { showDialog = false }
-                ) {
+            WindowDialog(
+                show = showDialog,
+                title = if (editing == null) "新增续费提醒" else "修改续费提醒",
+                onDismissRequest = { showDialog = false }
+            ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         TabRow(
                             tabs = listOf("每月", "每年", "自定义"),
@@ -909,7 +914,6 @@ internal fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-            }
         }
 }
 
@@ -1053,32 +1057,41 @@ internal fun MiuixRecurringTransactionScreen(
                 }
             }
 
-            if (showDialog) {
-                val editing = editingRule
-                var typeIdx by remember(editing) { mutableIntStateOf(if (editing?.type == 1) 1 else 0) }
-                val cats = remember(typeIdx) {
-                    if (typeIdx == 0) CategoryManager.getExpenseCategories(context)
+            val editing = editingRule
+            var typeIdx by remember { mutableIntStateOf(0) }
+            val cats = remember(typeIdx) {
+                if (typeIdx == 0) CategoryManager.getExpenseCategories(context)
+                else CategoryManager.getIncomeCategories(context)
+            }
+            var catIdx by remember(typeIdx) {
+                mutableIntStateOf(cats.indexOf(editingRule?.category).coerceAtLeast(0))
+            }
+            var amountStr by remember { mutableStateOf("") }
+            val unitKeys = listOf("DAY", "WEEK", "MONTH", "YEAR")
+            val unitLabels = listOf("天", "周", "月", "年")
+            var unitIdx by remember { mutableIntStateOf(2) }
+            var intervalStr by remember { mutableStateOf("1") }
+            var noteStr by remember { mutableStateOf("") }
+            LaunchedEffect(showDialog, editingRule) {
+                if (showDialog) {
+                    val r = editingRule
+                    val nextType = if (r?.type == 1) 1 else 0
+                    typeIdx = nextType
+                    val nextCats = if (nextType == 0) CategoryManager.getExpenseCategories(context)
                     else CategoryManager.getIncomeCategories(context)
+                    catIdx = nextCats.indexOf(r?.category).coerceAtLeast(0)
+                    amountStr = r?.let { String.format(Locale.US, "%.2f", it.amount) } ?: ""
+                    unitIdx = unitKeys.indexOf(r?.periodUnit).let { if (it >= 0) it else 2 }
+                    intervalStr = (r?.periodInterval ?: 1).toString()
+                    noteStr = r?.note ?: ""
                 }
-                var catIdx by remember(editing, typeIdx) {
-                    mutableIntStateOf(cats.indexOf(editing?.category).coerceAtLeast(0))
-                }
-                var amountStr by remember(editing) {
-                    mutableStateOf(editing?.let { String.format(Locale.US, "%.2f", it.amount) } ?: "")
-                }
-                val unitKeys = listOf("DAY", "WEEK", "MONTH", "YEAR")
-                val unitLabels = listOf("天", "周", "月", "年")
-                var unitIdx by remember(editing) {
-                    mutableIntStateOf(unitKeys.indexOf(editing?.periodUnit).let { if (it >= 0) it else 2 })
-                }
-                var intervalStr by remember(editing) { mutableStateOf((editing?.periodInterval ?: 1).toString()) }
-                var noteStr by remember(editing) { mutableStateOf(editing?.note ?: "") }
+            }
 
-                WindowDialog(
-                    show = showDialog,
-                    title = if (editing == null) "新增周期记账" else "编辑周期记账",
-                    onDismissRequest = { showDialog = false }
-                ) {
+            WindowDialog(
+                show = showDialog,
+                title = if (editing == null) "新增周期记账" else "编辑周期记账",
+                onDismissRequest = { showDialog = false }
+            ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1172,6 +1185,5 @@ internal fun MiuixRecurringTransactionScreen(
                         }
                     }
                 }
-            }
         }
 }

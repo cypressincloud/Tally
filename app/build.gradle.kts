@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val aaSyncLocalProps = Properties().apply {
+    val f = rootProject.file("aa_sync.local.properties")
+    if (f.exists()) {
+        f.inputStream().use { load(it) }
+    }
+}
+val defaultAaSyncHost = (aaSyncLocalProps.getProperty("AA_SYNC_HOST") ?: "")
+    .trim()
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.example.budgetapp"
@@ -12,8 +25,8 @@ android {
         applicationId = "com.example.budgetapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 115
-        versionName = "3.9.4"
+        versionCode = 116
+        versionName = "3.9.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -21,6 +34,8 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+
+        buildConfigField("String", "DEFAULT_AA_SYNC_HOST", "\"$defaultAaSyncHost\"")
     }
 
     // .onnx 不能被 aapt 压缩，否则 ORT 需要先解压，启动更慢且占双份空间
@@ -50,6 +65,7 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -133,4 +149,8 @@ dependencies {
     implementation(libs.miuix)
     implementation(libs.miuix.icons)
     implementation("dev.chrisbanes.haze:haze:1.5.2")
+
+    // 12. AA 多人同步（HTTP / WebSocket 与二维码生成/相册解码）
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.zxing:core:3.5.3")
 }

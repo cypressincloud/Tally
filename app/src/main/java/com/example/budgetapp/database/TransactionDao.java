@@ -160,4 +160,93 @@ public interface TransactionDao {
     @Query("DELETE FROM transactions WHERE recurringRuleId = :ruleId AND isSettled = 0")
     void deleteUnsettledTransactionsByRule(int ruleId);
 
+    // ============ 多账本隔离与总账本汇总查询（ledgerId <= 0 代表总账本） ============
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY date DESC")
+    LiveData<List<Transaction>> getTransactionsByLedgerLive(long ledgerId);
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE date >= :start AND date <= :end " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY date DESC")
+    LiveData<List<Transaction>> getTransactionsByRangeAndLedgerLive(long start, long end, long ledgerId);
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE isSettled = 1 AND date >= :start AND date <= :end " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY date DESC")
+    LiveData<List<Transaction>> getSettledTransactionsByRangeAndLedgerLive(long start, long end, long ledgerId);
+
+    @Query("SELECT t.* FROM transactions t " +
+            "LEFT JOIN asset_accounts a ON t.assetId = a.id " +
+            "WHERE t.date BETWEEN :startDate AND :endDate " +
+            "AND t.isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND t.ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND t.ledgerId = :ledgerId)) " +
+            "AND (:type IS NULL OR t.type = :type) " +
+            "AND (:minAmount IS NULL OR t.amount >= :minAmount) " +
+            "AND (:maxAmount IS NULL OR t.amount <= :maxAmount) " +
+            "AND (:keyword IS NULL OR t.category LIKE '%' || :keyword || '%' OR t.subCategory LIKE '%' || :keyword || '%' OR t.note LIKE '%' || :keyword || '%') " +
+            "AND (:assetName IS NULL OR a.name LIKE '%' || :assetName || '%' OR t.remark LIKE '%' || :assetName || '%') " +
+            "ORDER BY t.date DESC")
+    LiveData<List<Transaction>> getFilteredTransactionsByLedger(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName, long ledgerId);
+
+    @Query("SELECT t.* FROM transactions t " +
+            "LEFT JOIN asset_accounts a ON t.assetId = a.id " +
+            "WHERE t.date BETWEEN :startDate AND :endDate " +
+            "AND t.isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND t.ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND t.ledgerId = :ledgerId)) " +
+            "AND (:type IS NULL OR t.type = :type) " +
+            "AND (:minAmount IS NULL OR t.amount >= :minAmount) " +
+            "AND (:maxAmount IS NULL OR t.amount <= :maxAmount) " +
+            "AND (:keyword IS NULL OR t.category LIKE '%' || :keyword || '%' OR t.subCategory LIKE '%' || :keyword || '%' OR t.note LIKE '%' || :keyword || '%') " +
+            "AND (:assetName IS NULL OR a.name LIKE '%' || :assetName || '%' OR t.remark LIKE '%' || :assetName || '%') " +
+            "ORDER BY t.date DESC")
+    List<Transaction> getFilteredTransactionsByLedgerSync(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName, long ledgerId);
+
+    @Query("SELECT SUM(amount) FROM transactions " +
+            "WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    LiveData<Double> getTotalAmountByTypeAndLedgerLive(long start, long end, int type, long ledgerId);
+
+    @Query("SELECT SUM(amount) FROM transactions " +
+            "WHERE date >= :start AND date <= :end AND type = 1 AND category = '加班' AND isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    LiveData<Double> getOvertimeTotalAmountAndLedgerLive(long start, long end, long ledgerId);
+
+    @Query("SELECT date, type, amount FROM transactions " +
+            "WHERE date >= :start AND date <= :end AND type IN (0, 1) AND category != '资产互转' AND isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    List<TransactionMinimal> getMinimalTransactionsByLedgerSync(long start, long end, long ledgerId);
+
+    @Query("SELECT DISTINCT CAST(strftime('%m', date / 1000, 'unixepoch', 'localtime') AS INTEGER) " +
+            "FROM transactions " +
+            "WHERE date >= :start AND date <= :end " +
+            "AND type IN (0, 1) AND category != '资产互转' AND isSettled = 1 " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    List<Integer> getMonthsWithDataByLedgerSync(long start, long end, long ledgerId);
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE date >= :start AND date <= :end " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY date DESC, isSettled DESC")
+    List<Transaction> getTransactionsIncludingUnsettledByLedgerSync(long start, long end, long ledgerId);
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE date >= :start AND date <= :end " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    List<Transaction> getTransactionsByRangeAndLedgerSync(long start, long end, long ledgerId);
+
 }

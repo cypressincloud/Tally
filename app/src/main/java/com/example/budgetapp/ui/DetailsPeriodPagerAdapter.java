@@ -265,15 +265,17 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
             prefetchExecutor.execute(() -> {
                 try {
                     if (gen != cacheGeneration) return;
+                    long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
                     List<Transaction> result = AppDatabase.getDatabase(appContext)
                             .transactionDao()
-                            .getFilteredTransactionsSync(
+                            .getFilteredTransactionsByLedgerSync(
                                     range[0], range[1],
                                     f != null ? f.type : null,
                                     f != null ? f.minAmount : null,
                                     f != null ? f.maxAmount : null,
                                     f != null ? f.keyword : null,
-                                    f != null ? f.assetName : null
+                                    f != null ? f.assetName : null,
+                                    effectiveLedgerId
                             );
                     List<Transaction> safe = result != null ? result : Collections.emptyList();
                     if (gen != cacheGeneration) return;

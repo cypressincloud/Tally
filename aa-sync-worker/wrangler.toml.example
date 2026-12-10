@@ -1,0 +1,26 @@
+# 复制本文件为 wrangler.toml 后填写你的自定义域名（wrangler.toml 已加入 .gitignore，不会提交到 Git）
+name = "budgetapp-aa-sync"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# 推荐绑定自定义域名以实现国内直连（取消下方注释并将占位符替换为你的实际域名）
+# routes = [
+#   { pattern = "<YOUR_CUSTOM_DOMAIN>", custom_domain = true }
+# ]
+
+[vars]
+# 客户端建房 PoW 难度（十六进制前导零位数，4 = 16 bits，手机约 100~300ms）
+POW_DIFFICULTY = "4"
+
+[[durable_objects.bindings]]
+name = "AA_ROOM"
+class_name = "AaRoomDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AaRoomDurableObject"]
+
+# 部署前请通过命令设置私有密钥（切勿写入本文件）：
+#   npx wrangler secret put SERVER_SECRET
+# 可选：若仅限小圈子建房，可设置建房口令（朋友扫码加入无需口令）：
+#   npx wrangler secret put CREATE_ROOM_PASSCODE

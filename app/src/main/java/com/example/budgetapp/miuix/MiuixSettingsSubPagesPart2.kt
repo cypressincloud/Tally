@@ -242,37 +242,36 @@ internal fun MiuixAutoAssetScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (showDialog && assets.isNotEmpty() && supportedApps.isNotEmpty()) {
-                val old = editingRule
-                var selectedAppIdx by remember(old) {
-                    mutableIntStateOf(
-                        supportedApps.indexOfFirst { it.key == old?.packageName }.coerceAtLeast(0)
-                    )
+            val old = editingRule
+            var selectedAppIdx by remember { mutableIntStateOf(0) }
+            var selectedAssetIdx by remember { mutableIntStateOf(0) }
+            var keyword by remember { mutableStateOf("") }
+            LaunchedEffect(showDialog, old) {
+                if (showDialog) {
+                    selectedAppIdx = supportedApps.indexOfFirst { it.key == old?.packageName }.coerceAtLeast(0)
+                    selectedAssetIdx = assets.indexOfFirst { it.id == old?.assetId }.coerceAtLeast(0)
+                    keyword = old?.keyword ?: ""
                 }
-                var selectedAssetIdx by remember(old) {
-                    mutableIntStateOf(
-                        assets.indexOfFirst { it.id == old?.assetId }.coerceAtLeast(0)
-                    )
-                }
-                var keyword by remember(old) { mutableStateOf(old?.keyword ?: "") }
+            }
 
-                WindowDialog(
-                    show = showDialog,
-                    title = if (old == null) "新增关联规则" else "编辑关联规则",
-                    onDismissRequest = { showDialog = false }
-                ) {
+            WindowDialog(
+                show = showDialog && assets.isNotEmpty() && supportedApps.isNotEmpty(),
+                title = if (old == null) "新增关联规则" else "编辑关联规则",
+                onDismissRequest = { showDialog = false }
+            ) {
+                if (assets.isNotEmpty() && supportedApps.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             SuperDropdown(
                                 title = "来源应用",
                                 items = supportedApps.map { it.value },
-                                selectedIndex = selectedAppIdx,
+                                selectedIndex = selectedAppIdx.coerceIn(0, supportedApps.lastIndex),
                                 onSelectedIndexChange = { selectedAppIdx = it }
                             )
                             SuperDropdown(
                                 title = "目标账户",
                                 items = assets.map { it.name },
-                                selectedIndex = selectedAssetIdx,
+                                selectedIndex = selectedAssetIdx.coerceIn(0, assets.lastIndex),
                                 onSelectedIndexChange = { selectedAssetIdx = it }
                             )
                         }
@@ -296,9 +295,9 @@ internal fun MiuixAutoAssetScreen(onBack: () -> Unit) {
                                     } else {
                                         if (old != null) AutoAssetManager.removeRule(context, old)
                                         val newRule = AutoAssetManager.AssetRule(
-                                            supportedApps[selectedAppIdx].key,
+                                            supportedApps[selectedAppIdx.coerceIn(0, supportedApps.lastIndex)].key,
                                             keyword.trim(),
-                                            assets[selectedAssetIdx].id
+                                            assets[selectedAssetIdx.coerceIn(0, assets.lastIndex)].id
                                         )
                                         AutoAssetManager.addRule(context, newRule)
                                         rules = AutoAssetManager.getRules(context)
@@ -615,61 +614,72 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (showAddDialog) {
-                var newName by remember { mutableStateOf("") }
-                WindowDialog(
-                    show = showAddDialog,
-                    title = if (selectedTab == 0) "新增支出分类" else "新增收入分类",
-                    onDismissRequest = { showAddDialog = false }
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextField(
-                            value = newName,
-                            onValueChange = { newName = it },
-                            label = "分类名称",
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TextButton(text = "取消", onClick = { showAddDialog = false }, modifier = Modifier.weight(1f))
-                            TextButton(
-                                text = "添加",
-                                onClick = {
-                                    val trimmed = newName.trim()
-                                    if (trimmed.isEmpty() || trimmed in currentList) {
-                                        Toast.makeText(context, "名称为空或已存在", Toast.LENGTH_SHORT).show()
+            var newName by remember { mutableStateOf("") }
+            LaunchedEffect(showAddDialog) {
+                if (showAddDialog) newName = ""
+            }
+            WindowDialog(
+                show = showAddDialog,
+                title = if (selectedTab == 0) "新增支出分类" else "新增收入分类",
+                onDismissRequest = { showAddDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = "分类名称",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(text = "取消", onClick = { showAddDialog = false }, modifier = Modifier.weight(1f))
+                        TextButton(
+                            text = "添加",
+                            onClick = {
+                                val trimmed = newName.trim()
+                                if (trimmed.isEmpty() || trimmed in currentList) {
+                                    Toast.makeText(context, "名称为空或已存在", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val updated = currentList.toMutableList()
+                                    val customIdx = updated.indexOf("自定义")
+                                    if (customIdx >= 0) updated.add(customIdx, trimmed) else updated.add(trimmed)
+                                    if (selectedTab == 0) {
+                                        CategoryManager.saveExpenseCategories(context, updated)
+                                        expenseCats = CategoryManager.getExpenseCategories(context)
                                     } else {
-                                        val updated = currentList.toMutableList()
-                                        val customIdx = updated.indexOf("自定义")
-                                        if (customIdx >= 0) updated.add(customIdx, trimmed) else updated.add(trimmed)
-                                        if (selectedTab == 0) {
-                                            CategoryManager.saveExpenseCategories(context, updated)
-                                            expenseCats = CategoryManager.getExpenseCategories(context)
-                                        } else {
-                                            CategoryManager.saveIncomeCategories(context, updated)
-                                            incomeCats = CategoryManager.getIncomeCategories(context)
-                                        }
-                                        showAddDialog = false
+                                        CategoryManager.saveIncomeCategories(context, updated)
+                                        incomeCats = CategoryManager.getIncomeCategories(context)
                                     }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.textButtonColorsPrimary()
-                            )
-                        }
+                                    showAddDialog = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColorsPrimary()
+                        )
                     }
                 }
             }
 
-            editingCategory?.let { targetCat ->
-                var renameText by remember(targetCat) { mutableStateOf(targetCat) }
-                var subList by remember(targetCat) { mutableStateOf(CategoryManager.getSubCategories(context, targetCat)) }
-                var newSubText by remember(targetCat) { mutableStateOf("") }
+            var lastEditingCat by remember { mutableStateOf<String?>(null) }
+            if (editingCategory != null) lastEditingCat = editingCategory
+            val targetCat = editingCategory ?: lastEditingCat ?: ""
+            var renameText by remember { mutableStateOf("") }
+            var subList by remember { mutableStateOf<List<String>>(emptyList()) }
+            var newSubText by remember { mutableStateOf("") }
+            LaunchedEffect(editingCategory) {
+                val c = editingCategory
+                if (c != null) {
+                    renameText = c
+                    subList = CategoryManager.getSubCategories(context, c)
+                    newSubText = ""
+                }
+            }
 
-                WindowDialog(
-                    show = true,
-                    title = "管理分类 · $targetCat",
-                    onDismissRequest = { editingCategory = null }
-                ) {
+            WindowDialog(
+                show = editingCategory != null,
+                title = "管理分类 · $targetCat",
+                onDismissRequest = { editingCategory = null }
+            ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -787,7 +797,6 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-            }
         }
 }
 

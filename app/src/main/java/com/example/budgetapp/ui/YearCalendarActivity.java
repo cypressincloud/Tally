@@ -148,9 +148,10 @@ public class YearCalendarActivity extends AppCompatActivity {
                     ZoneId zoneId = ZoneId.systemDefault();
                     long start = LocalDate.of(targetYear, 1, 1).atStartOfDay(zoneId).toInstant().toEpochMilli();
                     long end = LocalDate.of(targetYear, 12, 31).atTime(LocalTime.MAX).atZone(zoneId).toInstant().toEpochMilli();
+                    long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(getApplicationContext());
                     List<Integer> monthsWithData = AppDatabase.getDatabase(getApplicationContext())
                             .transactionDao()
-                            .getMonthsWithDataSync(start, end);
+                            .getMonthsWithDataByLedgerSync(start, end, effectiveLedgerId);
                     yearMonthsCache.put(targetYear, monthsWithData != null ? monthsWithData : Collections.emptyList());
                     int pos = CENTER_POSITION + (targetYear - anchorYear);
                     if (!isFinishing() && !isDestroyed()) {

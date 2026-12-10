@@ -11,6 +11,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,7 +39,6 @@ import com.example.budgetapp.ui.AssistantManagerActivity
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDropdown
 import top.yukonga.miuix.kmp.extra.SuperSwitch
@@ -74,6 +74,9 @@ fun MiuixSettingsScreen(
     var customBgActive by remember { mutableStateOf(ThemeConfig.isMiuixCustomBgActive(context)) }
     var hideOvertime by remember { mutableStateOf(ThemeConfig.isHideOvertimeEnabled(context)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
+    var multiLedgerEnabled by remember {
+        mutableStateOf(com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(context))
+    }
     var singleLineRemark by remember { mutableStateOf(ThemeConfig.isSingleLineRemarkEnabled(context)) }
     var hapticEnabled by remember { mutableStateOf(com.example.budgetapp.util.HapticUtils.isEnabled(context)) }
     var hapticScopeVersion by remember { mutableIntStateOf(0) }
@@ -138,6 +141,7 @@ fun MiuixSettingsScreen(
             }
             when (route) {
                 MiuixSettingsRoute.Root -> key(customBgActive) {
+                    var showMultiLedgerHintDialog by remember { mutableStateOf(false) }
                     MiuixAdaptiveScaffold(
                         title = "设置",
                         onBack = onBack,
@@ -256,6 +260,26 @@ fun MiuixSettingsScreen(
                 item {
                     SmallTitle(text = "记账与财务")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        SuperSwitch(
+                            title = "多账本",
+                            summary = "开启后，长按底部「记账」图标可切换或管理账本",
+                            checked = multiLedgerEnabled,
+                            onCheckedChange = { checked ->
+                                multiLedgerEnabled = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
+                                com.example.budgetapp.util.LedgerManager.setMultiLedgerEnabled(context, checked)
+                                if (checked && !com.example.budgetapp.util.LedgerManager.hasShownFirstEnableHint(context)) {
+                                    com.example.budgetapp.util.LedgerManager.markFirstEnableHintShown(context)
+                                    showMultiLedgerHintDialog = true
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        if (checked) "多账本已开启，长按底部「记账」可管理账本" else "多账本已关闭，已自动汇总显示总账本",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        )
                         SuperArrow(
                             title = "分类预设设置",
                             onClick = { navState.push(MiuixSettingsRoute.CategorySettings) }
@@ -363,6 +387,33 @@ fun MiuixSettingsScreen(
                         )
                     }
                 }
+                        }
+
+                        WindowDialog(
+                            show = showMultiLedgerHintDialog,
+                            title = "已开启多账本",
+                            summary = "长按底部导航栏「记账」图标，即可随时切换或管理账本。现在去管理账本吗？",
+                            onDismissRequest = { showMultiLedgerHintDialog = false }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    text = "知道了",
+                                    onClick = { showMultiLedgerHintDialog = false },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    text = "去管理账本",
+                                    onClick = {
+                                        showMultiLedgerHintDialog = false
+                                        MiuixLedgerManagerActivity.start(context)
+                                    },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }

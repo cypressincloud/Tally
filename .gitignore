@@ -22,3 +22,11 @@ keystore.properties
 # AI 工作流文件（已清理）
 .trellis/
 .kiro/
+
+# AA 同步后端私有配置与密钥（严禁提交到 Git）
+aa-sync-worker/wrangler.toml
+aa-sync-worker/wrangler.local.toml
+aa-sync-worker/.dev.vars
+aa-sync-worker/.wrangler/
+aa-sync-worker/node_modules/
+aa_sync.local.properties

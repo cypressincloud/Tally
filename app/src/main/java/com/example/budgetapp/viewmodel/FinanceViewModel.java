@@ -10,21 +10,29 @@ import android.content.SharedPreferences;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.Transformations;
 
+import com.example.budgetapp.database.AaLedgerDao;
 import com.example.budgetapp.database.AppDatabase;
 import com.example.budgetapp.database.AssetAccount;
 import com.example.budgetapp.database.AssetAccountDao;
 import com.example.budgetapp.database.Goal;
 import com.example.budgetapp.database.GoalDao;
+import com.example.budgetapp.database.LedgerDao;
+import com.example.budgetapp.database.LedgerEntity;
+import com.example.budgetapp.database.LedgerMemberEntity;
 import com.example.budgetapp.database.RenewalItem;
+import com.example.budgetapp.database.SplitExpenseEntity;
 import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.database.TransactionDao;
+import com.example.budgetapp.util.LedgerManager;
 import com.example.budgetapp.widget.MonthSummaryWidget;
 import com.example.budgetapp.widget.TodaySummaryWidget;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 核心 ViewModel：管理所有财务数据，包括账单、资产和预算存储目标。
@@ -33,20 +41,30 @@ public class FinanceViewModel extends AndroidViewModel {
     private final TransactionDao transactionDao;
     private final AssetAccountDao assetDao;
     private final GoalDao goalDao; // 新增 GoalDao
+    private final LedgerDao ledgerDao; // 新增多账本 DAO
+    private final AaLedgerDao aaLedgerDao; // 新增 AA 记账 DAO
     private final AppDatabase database; // 显式持有数据库引用以供 DAO 访问
 
     private final LiveData<List<Transaction>> allTransactions;
     private final LiveData<List<AssetAccount>> allAssets;
     private final LiveData<List<Goal>> allGoals; // 新增 LiveData 观察存储目标
+    private final LiveData<List<LedgerEntity>> allLedgers;
+    private final LiveData<List<LedgerDao.LedgerSummary>> ledgerSummaries;
+    private final LiveData<List<AaLedgerDao.AaLedgerSummary>> aaLedgerSummaries;
+    private final LiveData<Long> effectiveLedgerId;
 
     // ================= 新增：动态查询所需变量 =================
     // 存储当前请求的时间范围：[0]是start，[1]是end
     private final MutableLiveData<long[]> currentRangeFilter = new MutableLiveData<>();
 
+    // 合并时间范围与当前激活账本的触发器
+    private final MediatorLiveData<long[]> rangeAndLedgerTrigger = new MediatorLiveData<>();
+
     // 动态观察该时间段内的账单
     private final LiveData<List<Transaction>> rangeTransactions;
     public FinanceViewModel(@NonNull Application application) {
         super(application);
+        LedgerManager.ensureInitialized(application);
         // 1. 获取数据库实例
         database = AppDatabase.getDatabase(application);
 
@@ -54,19 +72,36 @@ public class FinanceViewModel extends AndroidViewModel {
         transactionDao = database.transactionDao();
         assetDao = database.assetAccountDao();
         goalDao = database.goalDao(); // 初始化新 DAO
+        ledgerDao = database.ledgerDao();
+        aaLedgerDao = database.aaLedgerDao();
 
         // 3. 初始化 LiveData (观察者模式)
-        allTransactions = transactionDao.getAllTransactions();
+        effectiveLedgerId = LedgerManager.getEffectiveLedgerIdLive(application);
+        allLedgers = ledgerDao.getAllLedgersLive();
+        ledgerSummaries = ledgerDao.getLedgerSummariesLive();
+        aaLedgerSummaries = aaLedgerDao.getAaLedgerSummariesLive();
+        allTransactions = Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getTransactionsByLedgerLive(ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID)
+        );
         allAssets = assetDao.getAllAssets();
         allGoals = goalDao.getAllGoals(); // 获取所有目标
 
-        // 新增：利用 Transformations.switchMap 实现只要 currentRangeFilter 变化，就自动去数据库查新范围的数据
-        rangeTransactions = Transformations.switchMap(currentRangeFilter, range -> {
-            if (range == null || range.length != 2) {
+        rangeAndLedgerTrigger.addSource(currentRangeFilter, range -> emitRangeAndLedger(range, effectiveLedgerId.getValue()));
+        rangeAndLedgerTrigger.addSource(effectiveLedgerId, ledgerId -> emitRangeAndLedger(currentRangeFilter.getValue(), ledgerId));
+
+        // 新增：利用 Transformations.switchMap 实现只要时间范围或账本变化，就自动去数据库查新数据
+        rangeTransactions = Transformations.switchMap(rangeAndLedgerTrigger, params -> {
+            if (params == null || params.length != 3) {
                 return new MutableLiveData<>();
             }
-            return transactionDao.getTransactionsByRangeLive(range[0], range[1]);
+            return transactionDao.getTransactionsByRangeAndLedgerLive(params[0], params[1], params[2]);
         });
+    }
+
+    private void emitRangeAndLedger(long[] range, Long ledgerId) {
+        if (range == null || range.length != 2) return;
+        long lid = ledgerId != null ? ledgerId : LedgerManager.getEffectiveLedgerId(getApplication());
+        rangeAndLedgerTrigger.setValue(new long[]{range[0], range[1], lid});
     }
 
     /**
@@ -124,7 +159,10 @@ public class FinanceViewModel extends AndroidViewModel {
                     }
                 }
 
-                // 3. 最终把账单记录插进数据库
+                // 3. 最终把账单记录插进数据库（确保 ledgerId 有效）
+                if (transaction.ledgerId <= 0L) {
+                    transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
+                }
                 transactionDao.insert(transaction);
             });
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
@@ -139,7 +177,11 @@ public class FinanceViewModel extends AndroidViewModel {
     }
 
     public LiveData<List<Transaction>> getSettledTransactionsByRangeLive(long start, long end) {
-        return transactionDao.getSettledTransactionsByRangeLive(start, end);
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getSettledTransactionsByRangeAndLedgerLive(
+                        start, end, ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
     }
 
     public LiveData<com.example.budgetapp.database.TransactionStatsSummary> getTransactionStatsSummaryLive() {
@@ -148,6 +190,9 @@ public class FinanceViewModel extends AndroidViewModel {
 
     public void addTransaction(Transaction transaction) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (transaction.ledgerId <= 0L) {
+                transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
+            }
             transactionDao.insert(transaction);
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate(); // 【新增】
@@ -746,21 +791,33 @@ public class FinanceViewModel extends AndroidViewModel {
     }
 
     public LiveData<List<Transaction>> observeTransactionsInRange(long startMillis, long endMillis) {
-        return transactionDao.getTransactionsByRangeLive(startMillis, endMillis);
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getTransactionsByRangeAndLedgerLive(
+                        startMillis, endMillis, ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
     }
 
     /**
      * 直接获取指定时间段的总收支（用于顶部面板统计）
      */
     public LiveData<Double> getTotalAmountByType(long start, long end, int type) {
-        return transactionDao.getTotalAmountByTypeLive(start, end, type);
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getTotalAmountByTypeAndLedgerLive(
+                        start, end, type, ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
     }
 
     /**
      * 获取指定时间段的加班总金额
      */
     public LiveData<Double> getOvertimeTotalAmount(long start, long end) {
-        return transactionDao.getOvertimeTotalAmountLive(start, end);
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getOvertimeTotalAmountAndLedgerLive(
+                        start, end, ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
     }
 
     /**
@@ -768,8 +825,340 @@ public class FinanceViewModel extends AndroidViewModel {
      */
     // 修改方法签名，增加 Float minAmount, Float maxAmount 参数
     public LiveData<List<Transaction>> getFilteredTransactions(long start, long end, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName) {
-        // 如果你的 ViewModel 直接调用了 dao：
-        return transactionDao.getFilteredTransactions(start, end, type, minAmount, maxAmount, keyword, assetName);
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getFilteredTransactionsByLedger(
+                        start, end, type, minAmount, maxAmount, keyword, assetName,
+                        ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
+    }
+
+    // ================= 多账本管理 API =================
+
+    public LiveData<List<LedgerEntity>> getAllLedgers() {
+        return allLedgers;
+    }
+
+    public LiveData<List<LedgerDao.LedgerSummary>> getLedgerSummaries() {
+        return ledgerSummaries;
+    }
+
+    public LiveData<List<AaLedgerDao.AaLedgerSummary>> getAaLedgerSummaries() {
+        return aaLedgerSummaries;
+    }
+
+    public LiveData<LedgerEntity> getLedgerByIdLive(long ledgerId) {
+        return ledgerDao.getLedgerByIdLive(ledgerId);
+    }
+
+    public LiveData<List<LedgerMemberEntity>> getAaActiveMembers(long ledgerId) {
+        return aaLedgerDao.getActiveMembersLive(ledgerId);
+    }
+
+    public LiveData<List<LedgerMemberEntity>> getAaAllMembers(long ledgerId) {
+        return aaLedgerDao.getAllMembersLive(ledgerId);
+    }
+
+    public LiveData<List<SplitExpenseEntity>> getAaActiveExpenses(long ledgerId) {
+        return aaLedgerDao.getActiveExpensesLive(ledgerId);
+    }
+
+    public LiveData<List<String>> getAaPendingExpenseIds(long ledgerId) {
+        return aaLedgerDao.getPendingExpenseIdsLive(ledgerId);
+    }
+
+    public LiveData<Long> getEffectiveLedgerId() {
+        return effectiveLedgerId;
+    }
+
+    public LiveData<Long> getActiveLedgerId() {
+        return LedgerManager.getActiveLedgerIdLive(getApplication());
+    }
+
+    public LiveData<Boolean> getMultiLedgerEnabled() {
+        return LedgerManager.getMultiLedgerEnabledLive(getApplication());
+    }
+
+    public void selectLedger(long ledgerId) {
+        LedgerManager.setActiveLedgerId(getApplication(), ledgerId);
+    }
+
+    public void createLedger(String name, String description, String type, boolean includeInTotal, Consumer<Long> onCreated) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            String cleanName = name != null ? name.trim() : "";
+            String cleanDesc = description != null ? description.trim() : "";
+            String cleanType = LedgerEntity.TYPE_AA.equals(type) ? LedgerEntity.TYPE_AA : LedgerEntity.TYPE_NORMAL;
+            boolean effectiveInclude = LedgerEntity.TYPE_AA.equals(cleanType) ? false : includeInTotal;
+            LedgerEntity entity = new LedgerEntity(cleanName, cleanDesc, cleanType, effectiveInclude);
+            entity.sortOrder = ledgerDao.countAllLedgersSync();
+            long newId = ledgerDao.insert(entity);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+            if (onCreated != null) {
+                onCreated.accept(newId);
+            }
+        });
+    }
+
+    public void updateLedger(LedgerEntity ledger) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (ledger == null) return;
+            if (ledger.isAaMode()) {
+                ledger.includeInTotal = false;
+                ledger.isDefault = false;
+            }
+            ledgerDao.update(ledger);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void setDefaultLedger(long ledgerId) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            database.runInTransaction(() -> {
+                LedgerEntity target = ledgerDao.getLedgerByIdSync(ledgerId);
+                if (target == null || target.isAaMode()) return;
+                ledgerDao.clearDefaultFlag();
+                ledgerDao.setDefaultById(ledgerId);
+            });
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    /**
+     * 删除账本（严格执行保护规则）：
+     * - 至少保留 1 个普通账本
+     * - 若删除当前默认账本，自动将剩余列表中首个普通账本设为新默认
+     * - 若 migrateToDefault == true，将该账本下所有账单迁移至目标默认账本；否则级联删除账单
+     * - 若删除的是当前正在浏览的账本，自动切回默认账本
+     */
+    public void deleteLedger(long ledgerId, boolean migrateToDefault, Consumer<String> onResult) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            final String[] errorMsg = {null};
+            final long[] fallbackDefaultId = {LedgerManager.DEFAULT_LEDGER_ID};
+            database.runInTransaction(() -> {
+                LedgerEntity target = ledgerDao.getLedgerByIdSync(ledgerId);
+                if (target == null) {
+                    errorMsg[0] = "账本不存在";
+                    return;
+                }
+                if (target.isNormalMode() && ledgerDao.countNormalLedgersSync() <= 1) {
+                    errorMsg[0] = "至少保留一个普通账本";
+                    return;
+                }
+
+                // 确定删除后的默认账本
+                long targetDefaultId = LedgerManager.DEFAULT_LEDGER_ID;
+                List<LedgerEntity> all = ledgerDao.getAllLedgersSync();
+                if (target.isDefault) {
+                    LedgerEntity nextDefault = null;
+                    for (LedgerEntity l : all) {
+                        if (l.id != ledgerId && l.isNormalMode()) {
+                            nextDefault = l;
+                            break;
+                        }
+                    }
+                    if (nextDefault == null) {
+                        errorMsg[0] = "至少保留一个普通账本";
+                        return;
+                    }
+                    ledgerDao.clearDefaultFlag();
+                    ledgerDao.setDefaultById(nextDefault.id);
+                    targetDefaultId = nextDefault.id;
+                } else {
+                    LedgerEntity curDef = ledgerDao.getDefaultLedgerSync();
+                    if (curDef != null && curDef.id != ledgerId) {
+                        targetDefaultId = curDef.id;
+                    } else {
+                        for (LedgerEntity l : all) {
+                            if (l.id != ledgerId && l.isNormalMode()) {
+                                ledgerDao.clearDefaultFlag();
+                                ledgerDao.setDefaultById(l.id);
+                                targetDefaultId = l.id;
+                                break;
+                            }
+                        }
+                    }
+                }
+                fallbackDefaultId[0] = targetDefaultId;
+
+                if (migrateToDefault) {
+                    ledgerDao.migrateTransactions(ledgerId, targetDefaultId);
+                } else {
+                    ledgerDao.deleteTransactionsByLedger(ledgerId);
+                }
+                if (target.isAaMode()) {
+                    aaLedgerDao.deleteMembersByLedger(ledgerId);
+                    aaLedgerDao.deleteExpensesByLedger(ledgerId);
+                    aaLedgerDao.deletePendingOpsByLedger(ledgerId);
+                }
+                ledgerDao.deleteById(ledgerId);
+            });
+
+            if (errorMsg[0] == null) {
+                long activeId = LedgerManager.getActiveLedgerId(getApplication());
+                if (activeId == ledgerId) {
+                    LedgerManager.setActiveLedgerId(getApplication(), fallbackDefaultId[0]);
+                }
+                com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+                notifyWidgetUpdate();
+            }
+            if (onResult != null) {
+                onResult.accept(errorMsg[0]);
+            }
+        });
+    }
+
+    // ================= AA 账本专属操作 API =================
+
+    /**
+     * 创建 AA 账本并原子写入房主成员与 myMemberId 绑定
+     */
+    public void createAaLedger(String name, String description, String ownerNickname, Consumer<Long> onCreated) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            final long[] createdId = {0L};
+            database.runInTransaction(() -> {
+                String cleanName = name != null ? name.trim() : "";
+                String cleanDesc = description != null ? description.trim() : "";
+                String cleanNick = (ownerNickname != null && !ownerNickname.trim().isEmpty())
+                        ? ownerNickname.trim() : "我";
+                LedgerEntity entity = new LedgerEntity(cleanName, cleanDesc, LedgerEntity.TYPE_AA, false);
+                entity.sortOrder = ledgerDao.countAllLedgersSync();
+                long newId = ledgerDao.insert(entity);
+                createdId[0] = newId;
+
+                LedgerMemberEntity owner = new LedgerMemberEntity(newId, cleanNick);
+                aaLedgerDao.upsertMember(owner);
+                ledgerDao.updateMyMemberId(newId, owner.memberId);
+            });
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+            if (onCreated != null) {
+                onCreated.accept(createdId[0]);
+            }
+        });
+    }
+
+    public void setLedgerArchived(long ledgerId, boolean archived) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            ledgerDao.updateArchived(ledgerId, archived);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void setAaMyMemberId(long ledgerId, String memberId) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            ledgerDao.updateMyMemberId(ledgerId, memberId);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void addAaMember(long ledgerId, String nickname, Consumer<String> onCreated) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            String clean = nickname != null ? nickname.trim() : "";
+            if (clean.isEmpty()) return;
+            LedgerMemberEntity member = new LedgerMemberEntity(ledgerId, clean);
+            aaLedgerDao.upsertMember(member);
+            LedgerEntity ledger = ledgerDao.getLedgerByIdSync(ledgerId);
+            if (ledger != null && (ledger.myMemberId == null || ledger.myMemberId.trim().isEmpty())) {
+                ledgerDao.updateMyMemberId(ledgerId, member.memberId);
+            }
+            com.example.budgetapp.aa.AaSyncEngine.enqueueMemberChangeAndPush(getApplication(), ledgerId, member);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+            if (onCreated != null) {
+                onCreated.accept(member.memberId);
+            }
+        });
+    }
+
+    public void renameAaMember(String memberId, String newNickname) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (memberId == null || newNickname == null || newNickname.trim().isEmpty()) return;
+            LedgerMemberEntity m = aaLedgerDao.getMemberByIdSync(memberId);
+            if (m == null) return;
+            m.nickname = newNickname.trim();
+            m.updatedAt = System.currentTimeMillis();
+            aaLedgerDao.updateMember(m);
+            com.example.budgetapp.aa.AaSyncEngine.enqueueMemberChangeAndPush(getApplication(), m.ledgerId, m);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void softDeleteAaMember(String memberId) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (memberId == null || memberId.trim().isEmpty()) return;
+            long now = System.currentTimeMillis();
+            aaLedgerDao.softDeleteMember(memberId, now);
+            LedgerMemberEntity m = aaLedgerDao.getMemberByIdSync(memberId);
+            if (m != null) {
+                com.example.budgetapp.aa.AaSyncEngine.enqueueMemberChangeAndPush(getApplication(), m.ledgerId, m);
+            }
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void upsertAaExpense(SplitExpenseEntity expense) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (expense == null) return;
+            expense.updatedAt = System.currentTimeMillis();
+            aaLedgerDao.upsertExpense(expense);
+            com.example.budgetapp.aa.AaSyncEngine.enqueueExpenseChangeAndPush(getApplication(), expense.ledgerId, expense);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void softDeleteAaExpense(String expenseId) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (expenseId == null || expenseId.trim().isEmpty()) return;
+            long now = System.currentTimeMillis();
+            aaLedgerDao.softDeleteExpense(expenseId, now);
+            SplitExpenseEntity exp = aaLedgerDao.getExpenseByIdSync(expenseId);
+            if (exp != null) {
+                com.example.budgetapp.aa.AaSyncEngine.enqueueExpenseChangeAndPush(getApplication(), exp.ledgerId, exp);
+            }
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    /**
+     * AA 结算并转入个人账本：将当前用户在该行程中的实际个人净支出汇总生成一笔普通支出账单，
+     * 写入指定普通账本（默认写入默认账本），从而正式计入「总账本」。
+     */
+    public void transferAaSettlementToPersonalLedger(
+            long targetNormalLedgerId,
+            double amountYuan,
+            String category,
+            String note,
+            String remark,
+            Runnable onDone
+    ) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (amountYuan <= 0.0) return;
+            long resolvedLedgerId = targetNormalLedgerId;
+            LedgerEntity target = ledgerDao.getLedgerByIdSync(resolvedLedgerId);
+            if (target == null || target.isAaMode()) {
+                resolvedLedgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
+            }
+            SharedPreferences prefs = getApplication().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            String currencySymbol = prefs.getString("default_currency_symbol", "¥");
+
+            Transaction tx = new Transaction();
+            tx.date = System.currentTimeMillis();
+            tx.type = 0; // 支出
+            tx.category = (category != null && !category.trim().isEmpty()) ? category.trim() : "其他";
+            tx.subCategory = "";
+            tx.amount = amountYuan;
+            tx.note = note != null ? note : "";
+            tx.remark = remark != null ? remark : "";
+            tx.assetId = 0;
+            tx.currencySymbol = currencySymbol != null ? currencySymbol : "¥";
+            tx.isSettled = true;
+            tx.ledgerId = resolvedLedgerId;
+
+            transactionDao.insert(tx);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+            notifyWidgetUpdate();
+            if (onDone != null) {
+                onDone.run();
+            }
+        });
     }
 
     // ================= 通知桌面小组件刷新 =================

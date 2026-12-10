@@ -11,7 +11,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
-        CategoryVector.class, CategoryAnchor.class}, version = 30, exportSchema = true)
+        CategoryVector.class, CategoryAnchor.class, LedgerEntity.class,
+        LedgerMemberEntity.class, SplitExpenseEntity.class, PendingOpEntity.class}, version = 33, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -26,6 +27,12 @@ public abstract class AppDatabase extends RoomDatabase {
 
     /** 向量库：分类锚点 */
     public abstract CategoryAnchorDao categoryAnchorDao();
+
+    /** 多账本：账本表 */
+    public abstract LedgerDao ledgerDao();
+
+    /** AA 记账：成员、分摊账单、离线待上传队列 */
+    public abstract AaLedgerDao aaLedgerDao();
 
     private static volatile AppDatabase INSTANCE;
     private static final int NUMBER_OF_THREADS = 4;
@@ -301,7 +308,112 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    // 【多账本】30 -> 31：新增 ledgers 表、默认账本，并为 transactions 添加 ledgerId 列及索引
+    static final Migration MIGRATION_30_31 = new Migration(30, 31) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `ledgers` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`syncId` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`description` TEXT NOT NULL, " +
+                    "`type` TEXT NOT NULL, " +
+                    "`isDefault` INTEGER NOT NULL, " +
+                    "`includeInTotal` INTEGER NOT NULL, " +
+                    "`sortOrder` INTEGER NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "`roomId` TEXT, " +
+                    "`roomSecret` TEXT, " +
+                    "`myMemberId` TEXT, " +
+                    "`lastSyncSeq` INTEGER NOT NULL)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ledgers_syncId` ON `ledgers` (`syncId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ledgers_isDefault` ON `ledgers` (`isDefault`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ledgers_includeInTotal` ON `ledgers` (`includeInTotal`)");
+
+            long now = System.currentTimeMillis();
+            database.execSQL("INSERT OR IGNORE INTO `ledgers` " +
+                    "(`id`, `syncId`, `name`, `description`, `type`, `isDefault`, `includeInTotal`, `sortOrder`, `createdAt`, `roomId`, `roomSecret`, `myMemberId`, `lastSyncSeq`) " +
+                    "VALUES (1, 'default-ledger-0001', '日常账本', '', 'NORMAL', 1, 1, 0, " + now + ", NULL, NULL, NULL, 0)");
+
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `ledgerId` INTEGER NOT NULL DEFAULT 1");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_ledgerId` ON `transactions` (`ledgerId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_ledgerId_date` ON `transactions` (`ledgerId`, `date`)");
+        }
+    };
+
+    // 【AA 记账】31 -> 32：为 ledgers 添加 roomToken/isArchived，并新增 ledger_members / split_expenses / pending_ops 表
+    static final Migration MIGRATION_31_32 = new Migration(31, 32) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `ledgers` ADD COLUMN `roomToken` TEXT");
+            database.execSQL("ALTER TABLE `ledgers` ADD COLUMN `isArchived` INTEGER NOT NULL DEFAULT 0");
+
+            database.execSQL("CREATE TABLE IF NOT EXISTS `ledger_members` (" +
+                    "`memberId` TEXT NOT NULL, " +
+                    "`ledgerId` INTEGER NOT NULL, " +
+                    "`nickname` TEXT NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL, " +
+                    "`isDeleted` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`memberId`))");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_members_ledgerId` ON `ledger_members` (`ledgerId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ledger_members_ledgerId_isDeleted` ON `ledger_members` (`ledgerId`, `isDeleted`)");
+
+            database.execSQL("CREATE TABLE IF NOT EXISTS `split_expenses` (" +
+                    "`expenseId` TEXT NOT NULL, " +
+                    "`ledgerId` INTEGER NOT NULL, " +
+                    "`totalAmount` INTEGER NOT NULL, " +
+                    "`title` TEXT NOT NULL, " +
+                    "`category` TEXT NOT NULL, " +
+                    "`note` TEXT NOT NULL, " +
+                    "`payerId` TEXT NOT NULL, " +
+                    "`splitMode` TEXT NOT NULL, " +
+                    "`sharesJson` TEXT NOT NULL, " +
+                    "`expenseDate` INTEGER NOT NULL, " +
+                    "`updatedAt` INTEGER NOT NULL, " +
+                    "`isDeleted` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`expenseId`))");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_split_expenses_ledgerId` ON `split_expenses` (`ledgerId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_split_expenses_ledgerId_isDeleted_expenseDate` ON `split_expenses` (`ledgerId`, `isDeleted`, `expenseDate`)");
+
+            database.execSQL("CREATE TABLE IF NOT EXISTS `pending_ops` (" +
+                    "`opId` TEXT NOT NULL, " +
+                    "`ledgerId` INTEGER NOT NULL, " +
+                    "`entityType` TEXT NOT NULL, " +
+                    "`entityId` TEXT NOT NULL, " +
+                    "`encryptedPayload` TEXT NOT NULL, " +
+                    "`createdAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`opId`))");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_ops_ledgerId` ON `pending_ops` (`ledgerId`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_ops_ledgerId_createdAt` ON `pending_ops` (`ledgerId`, `createdAt`)");
+        }
+    };
+
+    // 【AA 记账】32 -> 33：为 split_expenses 增加二级分类字段 subCategory
+    static final Migration MIGRATION_32_33 = new Migration(32, 33) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `split_expenses` ADD COLUMN `subCategory` TEXT NOT NULL DEFAULT ''");
+        }
+    };
+
+    private static void ensureDefaultLedgerRow(@NonNull SupportSQLiteDatabase db) {
+        try (android.database.Cursor c = db.query("SELECT COUNT(*) FROM `ledgers`")) {
+            if (c.moveToFirst() && c.getInt(0) == 0) {
+                long now = System.currentTimeMillis();
+                db.execSQL("INSERT OR IGNORE INTO `ledgers` " +
+                        "(`id`, `syncId`, `name`, `description`, `type`, `isDefault`, `includeInTotal`, `sortOrder`, `createdAt`, `roomId`, `roomToken`, `roomSecret`, `myMemberId`, `lastSyncSeq`, `isArchived`) " +
+                        "VALUES (1, 'default-ledger-0001', '日常账本', '', 'NORMAL', 1, 1, 0, " + now + ", NULL, NULL, NULL, NULL, 0, 0)");
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static final RoomDatabase.Callback SQLITE_PERF_CALLBACK = new RoomDatabase.Callback() {
+        @Override
+        public void onCreate(@NonNull SupportSQLiteDatabase db) {
+            super.onCreate(db);
+            ensureDefaultLedgerRow(db);
+        }
+
         @Override
         public void onOpen(@NonNull SupportSQLiteDatabase db) {
             super.onOpen(db);
@@ -310,6 +422,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 db.execSQL("PRAGMA cache_size = -8000");
                 db.execSQL("PRAGMA temp_store = MEMORY");
             } catch (Throwable ignored) {}
+            ensureDefaultLedgerRow(db);
         }
     };
 
@@ -335,7 +448,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
                                     MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
-                                    MIGRATION_29_30
+                                    MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33
                             )
                             .fallbackToDestructiveMigration()
                             .build();

@@ -88,7 +88,7 @@ import kotlin.math.roundToInt
 
 internal val MiuixModuleTopBarHeight = 56.dp
 internal val MiuixModuleTopBarContentOffset = 4.dp
-internal val MiuixModuleTitleStartPadding = 28.dp
+internal val MiuixModuleTitleStartPadding = 24.dp
 internal val MiuixModuleContentTopSpacing = 16.dp
 internal val MiuixTopBarActionSize = 42.dp
 internal val MiuixTopBarActionIconSize = 24.dp
@@ -2821,15 +2821,37 @@ object MiuixViewStyler {
                 trackDrawable.animateToChild(radio)
             }
         } else {
-            val checkedBg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radiusPx
-                setColor(palette.primary)
+            val checkedBg: Drawable = if (palette.isCustomBgActive) {
+                MiuixWallpaperGlass.createTintedGlassDrawable(
+                    hostView = radio,
+                    baseColor = palette.primary,
+                    tintAlpha = if (palette.isDark) 192 else 212,
+                    borderColor = ColorUtils.setAlphaComponent(Color.WHITE, if (palette.isDark) 82 else 180),
+                    radiusDp = if (insideTrack) 12f else 14f,
+                    drawBorder = true
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(palette.primary)
+                }
             }
-            val uncheckedBg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radiusPx
-                setColor(if (insideTrack) Color.TRANSPARENT else palette.secondaryContainer)
+            val uncheckedBg: Drawable = if (palette.isCustomBgActive && !insideTrack) {
+                MiuixWallpaperGlass.createTintedGlassDrawable(
+                    hostView = radio,
+                    baseColor = palette.secondaryContainer,
+                    tintAlpha = if (palette.isDark) 118 else 142,
+                    borderColor = palette.glassBorderColor,
+                    radiusDp = 14f,
+                    drawBorder = true
+                )
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(if (insideTrack) Color.TRANSPARENT else palette.secondaryContainer)
+                }
             }
             val selector = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_checked), checkedBg)
