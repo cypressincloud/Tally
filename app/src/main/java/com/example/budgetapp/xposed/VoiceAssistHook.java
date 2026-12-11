@@ -50,12 +50,17 @@ public final class VoiceAssistHook {
             Uri.parse("content://" + XiaoAiHookConfig.CONFIG_PROVIDER_AUTHORITY);
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final ExecutorService FALLBACK_EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final long FALLBACK_TIMEOUT_MS = 4200L;
+    // 给小爱云端 BILL 卡片留足返回时间，避免抢先误触发 AI 兜底导致双记账
+    private static final long FALLBACK_TIMEOUT_MS = 6500L;
+    private static final long SESSION_DEBOUNCE_MS = 1500L;
+    private static final long FALLBACK_DISPATCH_COOLDOWN_MS = 8000L;
 
     // 三指上滑截屏兜底会话状态
+    private static final Object SESSION_LOCK = new Object();
     private static final AtomicLong SESSION_SEQ = new AtomicLong(0L);
     private static volatile long activeSessionId = 0L;
     private static volatile long activeSessionStartMs = 0L;
+    private static volatile long lastFallbackDispatchMs = 0L;
     private static volatile byte[] pendingScreenshotBytes = null;
     private static volatile boolean sessionBillMatched = false;
     private static volatile boolean sessionDispatched = false;
@@ -106,24 +111,32 @@ public final class VoiceAssistHook {
                         // 动态 Hook 内部截屏处理器（不写死混淆类名，适配小爱版本更新）
                         ensureScreenshotHandlerHooked(param.thisObject);
 
-                        final long sid = SESSION_SEQ.incrementAndGet();
-                        activeSessionId = sid;
-                        activeSessionStartMs = System.currentTimeMillis();
-                        pendingScreenshotBytes = null;
-                        sessionBillMatched = false;
-                        sessionDispatched = false;
-
-                        if (pendingTimeoutTask != null) {
-                            MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
-                        }
-                        Runnable timeoutTask = () -> {
-                            if (activeSessionId == sid && !sessionBillMatched && !sessionDispatched) {
-                                XposedBridge.log(TAG + ": fallback timeout reached for session=" + sid);
-                                dispatchFallbackIfReady(ctx, sid);
+                        final long sid;
+                        synchronized (SESSION_LOCK) {
+                            long now = System.currentTimeMillis();
+                            if (activeSessionId != 0L && (now - activeSessionStartMs) < SESSION_DEBOUNCE_MS) {
+                                XposedBridge.log(TAG + ": debounced duplicate triggerMemoryWithScreenshot within " + (now - activeSessionStartMs) + "ms");
+                                return;
                             }
-                        };
-                        pendingTimeoutTask = timeoutTask;
-                        MAIN_HANDLER.postDelayed(timeoutTask, FALLBACK_TIMEOUT_MS);
+                            sid = SESSION_SEQ.incrementAndGet();
+                            activeSessionId = sid;
+                            activeSessionStartMs = now;
+                            pendingScreenshotBytes = null;
+                            sessionBillMatched = false;
+                            sessionDispatched = false;
+
+                            if (pendingTimeoutTask != null) {
+                                MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
+                            }
+                            Runnable timeoutTask = () -> {
+                                if (activeSessionId == sid && !sessionBillMatched && !sessionDispatched) {
+                                    XposedBridge.log(TAG + ": fallback timeout reached for session=" + sid);
+                                    dispatchFallbackIfReady(ctx, sid);
+                                }
+                            };
+                            pendingTimeoutTask = timeoutTask;
+                            MAIN_HANDLER.postDelayed(timeoutTask, FALLBACK_TIMEOUT_MS);
+                        }
                         XposedBridge.log(TAG + ": three-finger screenshot session started sid=" + sid);
                     } catch (Throwable t) {
                         XposedBridge.log(TAG + ": triggerMemoryWithScreenshot hook error: " + t);
@@ -222,26 +235,39 @@ public final class VoiceAssistHook {
     }
 
     private static void cancelFallbackSession() {
-        sessionBillMatched = true;
-        pendingScreenshotBytes = null;
-        if (pendingTimeoutTask != null) {
-            MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
-            pendingTimeoutTask = null;
+        synchronized (SESSION_LOCK) {
+            sessionBillMatched = true;
+            pendingScreenshotBytes = null;
+            if (pendingTimeoutTask != null) {
+                MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
+                pendingTimeoutTask = null;
+            }
         }
     }
 
     private static void dispatchFallbackIfReady(Context ctx, long sid) {
-        if (ctx == null || activeSessionId != sid || sessionBillMatched || sessionDispatched) return;
-        final byte[] bytes = pendingScreenshotBytes;
-        if (bytes == null || bytes.length == 0) {
-            XposedBridge.log(TAG + ": no screenshot bytes captured for sid=" + sid + ", skip fallback");
-            return;
-        }
-        sessionDispatched = true;
-        pendingScreenshotBytes = null;
-        if (pendingTimeoutTask != null) {
-            MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
-            pendingTimeoutTask = null;
+        final byte[] bytes;
+        synchronized (SESSION_LOCK) {
+            if (ctx == null || activeSessionId != sid || sessionBillMatched || sessionDispatched) return;
+            long now = System.currentTimeMillis();
+            if (now - lastFallbackDispatchMs < FALLBACK_DISPATCH_COOLDOWN_MS) {
+                XposedBridge.log(TAG + ": skip duplicate fallback dispatch within cooldown for sid=" + sid);
+                sessionDispatched = true;
+                pendingScreenshotBytes = null;
+                return;
+            }
+            bytes = pendingScreenshotBytes;
+            if (bytes == null || bytes.length == 0) {
+                XposedBridge.log(TAG + ": no screenshot bytes captured for sid=" + sid + ", skip fallback");
+                return;
+            }
+            sessionDispatched = true;
+            lastFallbackDispatchMs = now;
+            pendingScreenshotBytes = null;
+            if (pendingTimeoutTask != null) {
+                MAIN_HANDLER.removeCallbacks(pendingTimeoutTask);
+                pendingTimeoutTask = null;
+            }
         }
 
         final Context appCtx = ctx.getApplicationContext();
@@ -297,17 +323,8 @@ public final class VoiceAssistHook {
                         if (!(res instanceof String)) return;
                         String payload = (String) res;
                         if (!payload.contains("\"BILL\"") || !payload.contains("\"bill_data\"")) {
-                            // 若当前处于三指上滑兜底窗口且小爱返回了非 BILL 卡片，立即触发内置 AI 兜底
-                            if (payload.contains("\"param_type\"") && activeSessionId != 0L
-                                    && !sessionBillMatched && !sessionDispatched
-                                    && (System.currentTimeMillis() - activeSessionStartMs) < 15_000L
-                                    && pendingScreenshotBytes != null) {
-                                Context nonBillCtx = AndroidAppHelper.currentApplication();
-                                if (nonBillCtx != null) {
-                                    XposedBridge.log(TAG + ": non-BILL payload detected, triggering immediate AI fallback");
-                                    dispatchFallbackIfReady(nonBillCtx, activeSessionId);
-                                }
-                            }
+                            // 小爱在吐出 BILL 卡片前可能先下发带 param_type 的中间状态/文本 payload，
+                            // 不再此处抢跑触发 AI 兜底，统一交由 FALLBACK_TIMEOUT_MS 超时任务决策。
                             return;
                         }
 
