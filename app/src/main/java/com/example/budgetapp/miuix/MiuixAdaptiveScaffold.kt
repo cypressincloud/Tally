@@ -190,19 +190,36 @@ fun Modifier.miuixLiveGlass(
     }
     val pageCoordsHolder = LocalMiuixWallpaperPageCoords.current
     val myCoordsHolder = remember { MiuixPageCoordsHolder() }
+    var positionTick by remember { mutableIntStateOf(0) }
+    var lastPosX by remember { mutableFloatStateOf(Float.NaN) }
+    var lastPosY by remember { mutableFloatStateOf(Float.NaN) }
 
     this
         .onGloballyPositioned { coords ->
             myCoordsHolder.coords = coords
+            val pageCoords = pageCoordsHolder?.coords?.takeIf { it.isAttached }
+            val pos = if (pageCoords != null &&
+                pageCoords.findRootCoordinates() === coords.findRootCoordinates()
+            ) {
+                pageCoords.localPositionOf(coords, Offset.Zero)
+            } else {
+                coords.positionInWindow()
+            }
+            if (pos.x != lastPosX || pos.y != lastPosY) {
+                lastPosX = pos.x
+                lastPosY = pos.y
+                positionTick++
+            }
         }
         .drawBehind {
+            // 读取 positionTick 仅订阅 Draw 阶段（零重组），确保 LazyColumn 上下滑动及新项入屏时立即重绘模糊采样区域
+            @Suppress("UNUSED_VARIABLE")
+            val tick = positionTick
             val myCoords = myCoordsHolder.coords?.takeIf { it.isAttached } ?: return@drawBehind
             val pageCoords = pageCoordsHolder?.coords?.takeIf { it.isAttached }
             val rPx = if (isCircle) size.minDimension * 0.5f else fixedRadiusPx
-            val samePageHierarchy = pageCoords != null &&
-                pageCoords.findRootCoordinates() === myCoords.findRootCoordinates()
 
-            if (samePageHierarchy && pageCoords != null) {
+            if (pageCoords != null && pageCoords.findRootCoordinates() === myCoords.findRootCoordinates()) {
                 val localPos = pageCoords.localPositionOf(myCoords, Offset.Zero)
                 MiuixWallpaperGlass.drawLiveGlassOnCanvas(
                     canvas = drawContext.canvas.nativeCanvas,
