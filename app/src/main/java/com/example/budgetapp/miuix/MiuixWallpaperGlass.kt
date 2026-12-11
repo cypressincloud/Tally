@@ -663,7 +663,19 @@ object MiuixWallpaperGlass {
         canvas.clipPath(clipPath)
 
         var drewLive = false
-        if (!relativeToHost && drawMainWallpaperBlur(
+        if (relativeToHost) {
+            // 参照记账模块（drawMainWallpaperBlur）：静态自定义壁纸统一采样单张预模糊纹理，
+            // 避免在 Haze 录制滚动子树（hazeSource）时嵌套 RenderNode + RenderEffect 导致上下滑动丢模糊。
+            val blurred = getBlurredWallpaper(hostView.context)
+            if (blurred != null && !blurred.isRecycled) {
+                val dm = hostView.resources.displayMetrics
+                val hostW = if (hostWidthPx > 0) hostWidthPx.toFloat() else dm.widthPixels.coerceAtLeast(1).toFloat()
+                val hostH = if (hostHeightPx > 0) hostHeightPx.toFloat() else dm.heightPixels.coerceAtLeast(1).toFloat()
+                val dst = RectF(-inWindowX, -inWindowY, -inWindowX + hostW, -inWindowY + hostH)
+                canvas.drawBitmap(blurred, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                drewLive = true
+            }
+        } else if (drawMainWallpaperBlur(
                 canvas, hostView, inWindowX, inWindowY, IntArray(2), RectF(),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
