@@ -4,7 +4,7 @@
 采用 **Kotlin + Java** 混合开发，深度融合 **Jetpack Compose + Miuix 澎湃风格双主题引擎**、**本地离线向量推理自动记账**、**多模态 AI 智能记账** 以及 **免账号端到端加密（E2EE）AA 多人协同记账**。
 
 - **开源仓库**：[https://github.com/cypressincloud/Tally](https://github.com/cypressincloud/Tally)
-- **辅助软件（无障碍管理器 / Shizuku）**：[123 网盘链接](https://www.123pan.com/s/Ih5uVv-nYapd.html)
+- **辅助软件（Shizuku）**：[123 网盘链接](https://www.123pan.com/s/Ih5uVv-nYapd.html)
 - **作者主页**：酷安 `@柏芸` ｜ B站 `@路过的柏芸`
 
 ---
