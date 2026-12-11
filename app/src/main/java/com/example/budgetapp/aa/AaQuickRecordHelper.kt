@@ -107,10 +107,13 @@ object AaQuickRecordHelper {
             .orEmpty()
             .filter { !it.isDeleted }
         if (activeMembers.isEmpty()) {
+            // 已加入/开启多人云同步的房间，若本地成员为空绝不凭空造一个“我”推送污染房间
+            if (!ledger.roomId.isNullOrBlank()) {
+                return null
+            }
             val defaultMe = LedgerMemberEntity(ledgerId, "我")
             db.aaLedgerDao().upsertMember(defaultMe)
             db.ledgerDao().updateMyMemberId(ledgerId, defaultMe.memberId)
-            AaSyncEngine.enqueueMemberChangeAndPush(appCtx, ledgerId, defaultMe)
             activeMembers = listOf(defaultMe)
         }
 

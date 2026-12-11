@@ -382,7 +382,13 @@ object AaAiCategoryMatcher {
                     if (resolvedAssetId > 0 && totalImportedCents > 0L) {
                         val acc = db.assetAccountDao().getAssetByIdSync(resolvedAssetId)
                         if (acc != null) {
-                            acc.amount -= totalImportedCents / 100.0
+                            val deltaYuan = totalImportedCents / 100.0
+                            // 普通资产(0)支出减余额；负债账户(1，如信用卡/花呗)支出增加待还欠款
+                            if (acc.type == 1) {
+                                acc.amount += deltaYuan
+                            } else {
+                                acc.amount -= deltaYuan
+                            }
                             acc.updateTime = System.currentTimeMillis()
                             db.assetAccountDao().update(acc)
                         }

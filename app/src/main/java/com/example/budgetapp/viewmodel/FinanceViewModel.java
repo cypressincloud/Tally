@@ -1070,6 +1070,28 @@ public class FinanceViewModel extends AndroidViewModel {
         });
     }
 
+    /**
+     * 安全兜底：仅当本地未同步的旧 AA 账本在数据库事务内确认完全没有成员记录时，才补建一个默认房主“我”（不主动推送至云端）。
+     */
+    public void ensureDefaultAaOwnerIfEmpty(long ledgerId) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            database.runInTransaction(() -> {
+                LedgerEntity ledger = ledgerDao.getLedgerByIdSync(ledgerId);
+                if (ledger == null || !ledger.isAaMode()) return;
+                if (ledger.roomId != null && !ledger.roomId.trim().isEmpty()) return;
+                List<LedgerMemberEntity> all = aaLedgerDao.getAllMembersSync(ledgerId);
+                if (all != null) {
+                    for (LedgerMemberEntity m : all) {
+                        if (m != null && !m.isDeleted) return;
+                    }
+                }
+                LedgerMemberEntity owner = new LedgerMemberEntity(ledgerId, "我");
+                aaLedgerDao.upsertMember(owner);
+                ledgerDao.updateMyMemberId(ledgerId, owner.memberId);
+            });
+        });
+    }
+
     public void addAaMember(long ledgerId, String nickname, Consumer<String> onCreated) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             String clean = nickname != null ? nickname.trim() : "";
@@ -1139,7 +1161,7 @@ public class FinanceViewModel extends AndroidViewModel {
 
     /**
      * AA 结算并转入个人账本：将当前用户在该行程中的实际个人净支出汇总生成一笔普通支出账单，
-     * 写入指定普通账本（默认写入默认账本），从而正式计入「总账本」。
+     * 写入指定普通账本（默认写入默认账本），并在转入时统一关联默认资产并同步计算资产余额。
      */
     public void transferAaSettlementToPersonalLedger(
             long targetNormalLedgerId,
@@ -1159,20 +1181,45 @@ public class FinanceViewModel extends AndroidViewModel {
             SharedPreferences prefs = getApplication().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
             String currencySymbol = prefs.getString("default_currency_symbol", "¥");
 
-            Transaction tx = new Transaction();
-            tx.date = System.currentTimeMillis();
-            tx.type = 0; // 支出
-            tx.category = (category != null && !category.trim().isEmpty()) ? category.trim() : "其他";
-            tx.subCategory = "";
-            tx.amount = amountYuan;
-            tx.note = note != null ? note : "";
-            tx.remark = remark != null ? remark : "";
-            tx.assetId = 0;
-            tx.currencySymbol = currencySymbol != null ? currencySymbol : "¥";
-            tx.isSettled = true;
-            tx.ledgerId = resolvedLedgerId;
+            com.example.budgetapp.util.AssistantConfig assistantConfig =
+                    new com.example.budgetapp.util.AssistantConfig(getApplication());
+            int resolvedAssetId = 0;
+            if (assistantConfig.isAssetsEnabled() && assistantConfig.getDefaultAssetId() > 0) {
+                AssetAccount defaultAcc = assetDao.getAssetByIdSync(assistantConfig.getDefaultAssetId());
+                if (defaultAcc != null) {
+                    resolvedAssetId = defaultAcc.id;
+                }
+            }
 
-            transactionDao.insert(tx);
+            final long finalLedgerId = resolvedLedgerId;
+            final int finalAssetId = resolvedAssetId;
+            final String finalCurrency = currencySymbol != null ? currencySymbol : "¥";
+
+            database.runInTransaction(() -> {
+                Transaction tx = new Transaction();
+                tx.date = System.currentTimeMillis();
+                tx.type = 0; // 支出
+                tx.category = (category != null && !category.trim().isEmpty()) ? category.trim() : "其他";
+                tx.subCategory = "";
+                tx.amount = amountYuan;
+                tx.note = note != null ? note : "";
+                tx.remark = remark != null ? remark : "";
+                tx.assetId = finalAssetId;
+                tx.currencySymbol = finalCurrency;
+                tx.isSettled = true;
+                tx.ledgerId = finalLedgerId;
+
+                transactionDao.insert(tx);
+
+                if (finalAssetId > 0) {
+                    AssetAccount asset = assetDao.getAssetByIdSync(finalAssetId);
+                    if (asset != null) {
+                        applyAssetBalance(asset, tx);
+                        asset.updateTime = System.currentTimeMillis();
+                        assetDao.update(asset);
+                    }
+                }
+            });
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate();
             if (onDone != null) {

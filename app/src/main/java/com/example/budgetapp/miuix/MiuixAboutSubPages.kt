@@ -45,13 +45,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.budgetapp.R
+import com.example.budgetapp.util.HapticUtils
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -72,12 +77,136 @@ private fun openBrowserUrl(context: Context, url: String) {
     }
 }
 
+/**
+ * 轻量 Markdown 渲染器（支持 # 标题、**加粗**、`行内代码`、> 引用块、- / * 列表与有序列表、--- 分割线）
+ */
+@Composable
+private fun parseMarkdownAnnotatedString(
+    markdown: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    mutedColor: androidx.compose.ui.graphics.Color,
+    codeBgColor: androidx.compose.ui.graphics.Color
+): AnnotatedString {
+    return remember(markdown, accentColor, mutedColor, codeBgColor) {
+        buildAnnotatedString {
+            fun appendInlineTokens(raw: String) {
+                var i = 0
+                val n = raw.length
+                while (i < n) {
+                    when {
+                        raw.startsWith("**", i) -> {
+                            val end = raw.indexOf("**", i + 2)
+                            if (end > i + 2) {
+                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = accentColor)) {
+                                    appendInlineTokens(raw.substring(i + 2, end))
+                                }
+                                i = end + 2
+                            } else {
+                                append(raw[i])
+                                i++
+                            }
+                        }
+                        raw[i] == '`' -> {
+                            val end = raw.indexOf('`', i + 1)
+                            if (end > i + 1) {
+                                withStyle(
+                                    SpanStyle(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        color = accentColor,
+                                        background = codeBgColor
+                                    )
+                                ) {
+                                    append(raw.substring(i + 1, end))
+                                }
+                                i = end + 1
+                            } else {
+                                append(raw[i])
+                                i++
+                            }
+                        }
+                        else -> {
+                            append(raw[i])
+                            i++
+                        }
+                    }
+                }
+            }
+
+            val lines = markdown.replace("\r\n", "\n").split("\n")
+            lines.forEachIndexed { idx, rawLine ->
+                if (idx > 0) append("\n")
+                val trimmedStart = rawLine.trimStart()
+                val indentLevel = (rawLine.length - trimmedStart.length) / 2
+                when {
+                    trimmedStart == "---" || trimmedStart == "***" -> {
+                        withStyle(SpanStyle(color = mutedColor)) {
+                            append("────────────────────")
+                        }
+                    }
+                    trimmedStart.startsWith("### ") -> {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = accentColor)) {
+                            appendInlineTokens(trimmedStart.removePrefix("### ").trim())
+                        }
+                    }
+                    trimmedStart.startsWith("## ") -> {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = accentColor)) {
+                            appendInlineTokens(trimmedStart.removePrefix("## ").trim())
+                        }
+                    }
+                    trimmedStart.startsWith("# ") -> {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 17.sp, color = accentColor)) {
+                            appendInlineTokens(trimmedStart.removePrefix("# ").trim())
+                        }
+                    }
+                    trimmedStart.startsWith("> ") -> {
+                        withStyle(SpanStyle(color = mutedColor, fontWeight = FontWeight.Medium)) {
+                            append("▎ ")
+                            appendInlineTokens(trimmedStart.removePrefix("> ").trim())
+                        }
+                    }
+                    trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") || trimmedStart.startsWith("• ") -> {
+                        val content = trimmedStart.drop(2)
+                        val pad = "  ".repeat(indentLevel.coerceAtLeast(0))
+                        withStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.SemiBold)) {
+                            append("$pad• ")
+                        }
+                        appendInlineTokens(content)
+                    }
+                    else -> {
+                        val dotIdx = trimmedStart.indexOf(". ")
+                        val orderedPrefix = if (dotIdx in 1..3 && trimmedStart.substring(0, dotIdx).all { it.isDigit() }) {
+                            trimmedStart.substring(0, dotIdx + 2)
+                        } else {
+                            null
+                        }
+                        if (orderedPrefix != null) {
+                            val pad = "  ".repeat(indentLevel.coerceAtLeast(0))
+                            withStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.SemiBold)) {
+                                append("$pad$orderedPrefix")
+                            }
+                            appendInlineTokens(trimmedStart.drop(orderedPrefix.length))
+                        } else {
+                            appendInlineTokens(rawLine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MiuixArticleCard(
     title: String,
     body: String,
     onTitleLongClick: (() -> Unit)? = null
 ) {
+    val accent = MiuixTheme.colorScheme.primary
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val codeBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val styledBody = parseMarkdownAnnotatedString(body, accent, muted, codeBg)
+
     Column(modifier = Modifier.fillMaxWidth()) {
         SmallTitle(text = title)
         MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
@@ -93,9 +222,9 @@ private fun MiuixArticleCard(
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             }
             Text(
-                text = body,
+                text = styledBody,
                 fontSize = 14.sp,
-                lineHeight = 21.sp,
+                lineHeight = 22.sp,
                 color = MiuixTheme.colorScheme.onSurface,
                 modifier = mod
             )
@@ -145,8 +274,12 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "项目简介",
-                    body = "柏芸记账 是一款坚持「本地优先（Local-First）」的 Android 原生记账应用，集成了多账本管理、AA 多人端到端加密记账、无障碍与本地向量模型自动记账、多模态 AI 智能记账、三态手势日历、Miuix 澎湃风格实时毛玻璃主题、预算与储蓄目标、周期记账与自动续费提醒、照片本地备份、WebDAV 自动云备份、多币种及资产负债管理等核心功能。\n\n" +
-                        "所有个人账单默认存储在本地，无需注册账号即可完全离线使用；WebDAV 云备份、AI 记账及 AA 多人同步均由用户自主配置并按需开启。",
+                    body = """
+                        **柏芸记账** 是一款坚持 **「本地优先（Local-First）」** 的 Android 原生记账应用。
+
+                        - **核心能力**：多账本管理、AA 多人端到端加密记账、无障碍与本地向量模型自动记账、多模态 AI 智能记账、三态手势日历、Miuix 澎湃风格实时毛玻璃主题、预算与储蓄目标、周期记账与自动续费提醒、照片本地备份、WebDAV 自动云备份、多币种及资产负债管理。
+                        - **数据主权**：所有个人账单默认存储在本地，无需注册账号即可完全离线使用；`WebDAV 云备份`、`AI 记账` 及 `AA 多人同步` 均由用户自主配置并按需开启。
+                    """.trimIndent(),
                     onTitleLongClick = cancelPremiumEasterEgg
                 )
             }
@@ -154,23 +287,27 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "多账本与 AA 多人记账（含服务器配置）",
-                    body = "1. 开启与切换多账本\n" +
-                        "• 进入「设置」→ 开启「多账本」开关。\n" +
-                        "• 开启后，长按底部导航栏「记账」图标即可随时切换账本或进入「多账本管理」新建/归档账本。\n" +
-                        "• 普通账本可自定义 1~4 字名称、描述及是否计入虚拟「总账本」汇总；AA 账本强制不计入个人「总账本」，避免多人垫付流水影响个人收支统计。\n\n" +
-                        "2. AA 多人记账与结算\n" +
-                        "• 新建或加入 AA 账本时需填写个人昵称；账单支持「均摊」「按金额」「按权重」三种分摊方式，内部以分（整数）精确计算并自动分配余数。\n" +
-                        "• 账单流水按当前设备认领的成员视角自动区分「我买单（绿色应收）」「我参与（橙红应付）」与「未参与」。\n" +
-                        "• 自动化接管：在 AA 账本内开启「接管自动/静默记账」后（全局同时最多启用一个），常规记账、快捷磁贴及小爱/无障碍半静默弹窗会自动预选该 AA 账本（按默认自己买单 + 全员均摊入账），记账页顶栏「跳转日期」右侧也会显示快捷进入该 AA 账本的群组按钮。\n" +
-                        "• AI 批量导入与结算：支持在 AA 账本内通过 AI 识别账单截图/文本按日批量导入，并支持一键生成最少转账次数的最优清账方案及结转个人账本。\n\n" +
-                        "3. 配置 AA 同步服务器（Cloudflare Workers 自托管）\n" +
-                        "• AA 多人同步基于免账号、端到端加密（AES-256-GCM）架构，服务端模板位于项目仓库 aa-sync-worker 目录，可免费部署至个人 Cloudflare Workers + Durable Objects。\n" +
-                        "• 客户端配置步骤：\n" +
-                        "  ① 进入「多账本管理」右上角（或 AA 账本「多人同步」面板右上角）点击「AA 同步服务器 / 服务器」；\n" +
-                        "  ② 填写自建 Worker 的 HTTPS 自定义域名（如 https://your-domain.example.com）；\n" +
-                        "  ③ 若服务端设置了 CREATE_ROOM_PASSCODE，房主可在此选填「建房口令」（好友凭二维码或口令加入无需填写）；\n" +
-                        "  ④ 点击「保存」（域名与口令仅保存在本机）。\n" +
-                        "• 邀请与加入：房主开启同步后可展示二维码或复制邀请口令（加密密钥仅附带在 URL #k= 锚点中，不经过服务器）；好友用微信/浏览器扫码可直接只读查看账单，已安装 App 可在「多账本 → 加入 AA」中粘贴口令或从相册识码，选择认领已有成员视角或新建昵称协同记账。",
+                    body = """
+                        ### 一、开启与切换多账本
+                        - 进入 **「设置」→ 开启「多账本」** 开关。
+                        - 开启后，**长按底部导航栏「记账」图标** 即可随时切换账本或进入「多账本管理」新建 / 归档账本。
+                        - 普通账本支持自定义名称、描述及是否计入虚拟 **「总账本」** 汇总；**AA 账本强制不计入个人「总账本」**，避免多人垫付流水影响个人收支统计。
+
+                        ### 二、AA 多人记账与结算
+                        - **成员与分摊**：新建或加入 AA 账本时填写个人昵称；账单支持 **均摊 / 按金额 / 按权重** 三种分摊方式，内部统一以「分」为单位整数运算并自动分配余数。
+                        - **成员视角**：账单流水按当前设备认领的成员视角自动区分 **「我买单（绿色应收）」「我参与（橙红应付）」** 与「未参与」。
+                        - **自动化接管**：在 AA 账本内开启 **「接管自动/静默记账」** 后，常规记账、快捷磁贴及小爱/无障碍半静默弹窗会自动预选该 AA 账本（按默认自己买单 + 全员均摊入账），记账页顶栏「跳转日期」右侧也会显示快捷进入该 AA 账本的群组按钮。
+                        - **AI 批量导入与清账**：支持通过 AI 识别账单截图或文本按日批量导入，并支持一键生成最少转账次数的最优清账方案及结转个人账本。
+
+                        ### 三、配置 AA 同步服务器（Cloudflare Workers 自托管）
+                        - AA 多人同步基于免账号、端到端加密（`AES-256-GCM`）架构，服务端模板位于仓库 `aa-sync-worker` 目录，可部署至个人 **Cloudflare Workers + Durable Objects**。
+                        - **客户端配置步骤**：
+                          1. 进入「多账本管理」右上角（或 AA 账本「多人同步」面板右上角）点击 **「AA 同步服务器 / 服务器」**；
+                          2. 填写自建 Worker 的 HTTPS 自定义域名（如 `https://your-domain.example.com`）；
+                          3. 若服务端配置了 `CREATE_ROOM_PASSCODE`，房主可在此选填 **「建房口令」**（好友凭二维码或口令加入无需填写）；
+                          4. 点击 **「保存」**，域名与口令仅保存在本机。
+                        - **邀请与加入**：房主开启同步后可展示二维码或复制邀请口令（解密密钥仅附带在邀请链接 URL `#k=` 锚点中，不经过服务器）；好友用微信或浏览器扫码可直接只读查看账单，已安装 App 可在 **「多账本 → 加入 AA」** 中粘贴口令或从相册识码，选择认领已有成员视角或新建昵称协同记账。
+                    """.trimIndent(),
                     onTitleLongClick = cancelPremiumEasterEgg
                 )
             }
@@ -178,18 +315,21 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "功能默认情况",
-                    body = "• 多账本与 AA 同步：\"多账本\"默认关闭，\"AA 接管自动/静默记账\"默认关闭\n" +
-                        "• 记账助手设置：\"开启屏幕自动记账\"关闭，\"开启资产功能\"开启\n" +
-                        "• 自动资产设置：\"开启自动资产\"关闭\n" +
-                        "• 分类预设管理：\"开启二级分类\"关闭\n" +
-                        "• 预算与周期：\"预算管理\"关闭，\"周期记账\"与\"自动续费\"默认关闭\n" +
-                        "• 记账界面默认显示：\"结余\"；\"隐藏加班\"关闭；\"账单备注单行显示\"关闭\n" +
-                        "• 货币单位设置：\"开启货币单位\"关闭，默认\"￥\"\n" +
-                        "• 照片备注设置：\"开启照片备份\"关闭。备份为纯本地存储（原理是复制一份至指定路径），推荐新建以\".\"开头（如 .柏芸记账）的空白文件夹作为存储路径\n" +
-                        "• WebDAV 云备份：\"自动同步\"关闭。需配置 WebDAV 服务器地址、用户名和密码，支持坚果云等网盘服务。开启自动同步后，每次记账、修改资产、修改分类等操作都会自动备份到云端\n" +
-                        "• AI 记账配置：\"启用 AI 记账\"关闭。需配置兼容 OpenAI 的 API 服务（如通义千问、DeepSeek 等），支持文本、截图、语音识别与分类关键字规则\n" +
-                        "• 主题与交互：主题设置默认\"跟随系统\"（支持 Miuix 澎湃主题、日/夜双壁纸实时毛玻璃与传统主题切换）；\"振动\"默认开启；\"极简模式\"、\"生物识别锁\"与\"演示数据\"默认关闭\n\n" +
-                        "💡 隐藏彩蛋：长按上方「项目简介」卡片，可以取消激活高级设置。",
+                    body = """
+                        - **多账本与 AA 同步**：「多账本」默认关闭，「AA 接管自动/静默记账」默认关闭
+                        - **记账助手设置**：「开启屏幕自动记账」关闭，「开启资产功能」开启
+                        - **自动资产设置**：「开启自动资产」关闭
+                        - **分类预设管理**：「开启二级分类」关闭
+                        - **预算与周期**：「预算管理」关闭，「周期记账」与「自动续费」默认关闭
+                        - **记账界面与显示**：「结余」默认显示；「隐藏加班」关闭；「账单备注单行显示」关闭
+                        - **货币单位设置**：「开启货币单位」关闭，默认 `"￥"`
+                        - **照片备注设置**：「开启照片备份」关闭。纯本地存储（复制一份至指定路径），推荐新建以 `"."` 开头（如 `.柏芸记账`）的空白文件夹作为存储路径
+                        - **WebDAV 云备份**：「自动同步」关闭。需配置服务器地址、用户名和密码（坚果云需使用应用密码）；开启后每次记账、修改资产或分类都会自动备份
+                        - **AI 记账配置**：「启用 AI 记账」关闭。需配置兼容 OpenAI 的 API 服务（如通义千问、DeepSeek 等），支持文本、截图、语音识别与分类关键字规则
+                        - **主题与交互**：主题默认「跟随系统」（支持 Miuix 澎湃主题、日/夜双壁纸实时毛玻璃与传统主题）；「振动」默认开启；「极简模式」「生物识别锁」「演示数据」默认关闭
+
+                        > **隐藏彩蛋**：长按「项目简介」卡片，可取消激活高级设置。
+                    """.trimIndent(),
                     onTitleLongClick = cancelPremiumEasterEgg
                 )
             }
@@ -197,117 +337,131 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
             item {
                 MiuixArticleCard(
                     title = "项目权限清单",
-                    body = "• 无障碍服务：实现屏幕文本读取与自动记账的核心权限（结合本地离线向量模型与规则自动识别金额、商户与分类）。\n" +
-                        "• 悬浮窗：用于自动记账触发时的即时确认弹窗交互及后台保活机制。\n" +
-                        "• 通知与前台服务 / 自启动：用于自动记账后台进程保活、实时状态提示，以及自动续费与周期记账到期提醒。\n" +
-                        "• 互联网：仅在您主动启用 WebDAV 云备份、云端 AI 记账或 AA 多人同步时使用。\n" +
-                        "• 相机与存储 / 相册：用于账单拍照备注、AI 截图/拍照识账、本地备份导出，以及从相册识别 AA 邀请二维码。\n" +
-                        "• 麦克风录音：仅在您主动点击 AI 语音记账或语音输入时请求，用于录制并识别账单语音。\n" +
-                        "• 应用列表查询：仅用于在「记账助手设置」中列出本机已安装应用，供您勾选需要监听的支付或消费应用，绝不上传。\n" +
-                        "• 生物识别：用于开启应用启动指纹/面容锁（仅调用系统验证接口，不采集生物特征数据）。"
+                    body = """
+                        - **无障碍服务**：实现屏幕文本读取与自动记账的核心权限（结合本地离线向量模型与规则自动识别金额、商户与分类）。
+                        - **悬浮窗**：用于自动记账触发时的即时确认弹窗交互及后台保活机制。
+                        - **通知与前台服务 / 自启动**：用于自动记账后台进程保活、实时状态提示，以及自动续费与周期记账到期提醒。
+                        - **互联网**：仅在您主动启用 WebDAV 云备份、云端 AI 记账或 AA 多人同步时使用。
+                        - **相机与存储 / 相册**：用于账单拍照备注、AI 截图/拍照识账、本地备份导出，以及从相册识别 AA 邀请二维码。
+                        - **麦克风录音**：仅在您主动点击 AI 语音记账或语音输入时请求，用于录制并识别账单语音。
+                        - **应用列表查询**：仅用于在「记账助手设置」中列出本机应用，供您勾选需要监听的支付或消费应用，绝不上传。
+                        - **生物识别**：用于开启应用启动指纹/面容锁（仅调用系统验证接口，不采集生物特征数据）。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "自动记账与快捷记账配置",
-                    body = "• 无障碍保活：可使用\"无障碍管理器\"或\"Shizuku\"锁定 柏芸记账 的无障碍权限（辅助软件可在下方 123 网盘链接中获取；注意部分系统如 ColorOS 16 可能与第三方无障碍保活工具存在兼容性差异）。\n" +
-                        "• 本地智能分类：内置离线中文文本向量模型（BAAI/bge-small-zh-v1.5 + ONNX Runtime）与本地规则引擎，无需联网即可自动匹配账单分类。\n" +
-                        "• 多入口快捷记账：除自动弹窗外，还支持系统控制中心「快捷磁贴」记账、澎湃小爱/支付界面半静默接管，以及系统分享面板将账单截图直接发送至「AI 记账助手」。"
+                    body = """
+                        - **无障碍保活**：可使用「无障碍管理器」或「Shizuku」锁定 **柏芸记账** 的无障碍权限（辅助软件可在下方 123 网盘链接中获取；部分系统如 ColorOS 16 可能与第三方无障碍保活工具存在兼容性差异）。
+                        - **本地智能分类**：内置离线中文文本向量模型（`BAAI/bge-small-zh-v1.5` + `ONNX Runtime`）与本地规则引擎，无需联网即可自动匹配账单分类。
+                        - **多入口快捷记账**：除自动弹窗外，还支持系统控制中心 **「快捷磁贴」** 记账、澎湃小爱/支付界面半静默接管，以及系统分享面板将账单截图直接发送至 **「AI 记账助手」**。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "无障碍原理",
-                    body = "柏芸记账的自动记账功能依赖于无障碍权限，下面的原理适用于\"记账助手设置\"、\"自动记账设置\"：\n\n" +
-                        "• 触发机制：只要在指定的应用内的屏幕出现了设定的关键字，就会触发自动记账（弹出悬浮窗、自动输入对应的金额）。例如，在\"微信\"这个应用设定关键字\"微信\"，那么每次打开\"微信\"都会触发自动记账。\n" +
-                        "• 注意事项：无障碍主要读取界面文本节点，不直接识别纯图片内容（图片账单可使用 AI 截图识别或系统分享识账）。\n" +
-                        "• 资产关联：\"资产设置\"是对自动记账功能的补充，如果没有设定相关的自动资产，那么记账会关联默认资产（长按资产设置默认资产）。"
+                    body = """
+                        **柏芸记账** 的自动记账功能依赖于无障碍权限，适用于「记账助手设置」与「自动记账设置」：
+
+                        - **触发机制**：只要在指定的应用内的屏幕出现了设定的关键字，就会触发自动记账（弹出悬浮窗、自动输入对应的金额）。例如，在「微信」设定关键字 `"微信"`，打开对应界面时即可触发。
+                        - **注意事项**：无障碍主要读取界面文本节点，不直接识别纯图片内容（图片账单可使用 AI 截图识别或系统分享识账）。
+                        - **资产关联**：「自动资产设置」是对自动记账的补充；若未设定相关自动资产，将关联默认资产（长按资产可设为默认支付项）。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "WebDAV 云备份使用方法",
-                    body = "WebDAV 是一种网络文件传输协议，可以将数据备份到支持 WebDAV 的网盘服务。\n\n" +
-                        "配置步骤：\n" +
-                        "1. 进入\"设置\" → \"WebDAV 云备份\"\n" +
-                        "2. 填写 WebDAV 服务器地址（如坚果云提供的地址）\n" +
-                        "3. 填写用户名和密码（坚果云需使用应用密码）\n" +
-                        "4. 点击\"保存配置\"\n" +
-                        "5. 点击\"测试连接\"验证配置是否正确\n" +
-                        "6. 开启\"自动同步\"开关（可选）\n\n" +
-                        "使用说明：\n" +
-                        "• 手动备份：点击\"上传数据\"按钮\n" +
-                        "• 手动恢复：点击\"同步数据\"按钮（会覆盖本地数据）\n" +
-                        "• 自动备份：开启后，每次记账、修改资产、修改分类等操作都会自动上传\n" +
-                        "• 备份内容：包含所有交易记录、资产账户、目标、分类设置等\n\n" +
-                        "推荐网盘：\n" +
-                        "• 坚果云（国内稳定，免费版每月1GB上传流量）\n" +
-                        "• Teracloud（日本服务，免费10GB空间）\n" +
-                        "• Box.com（国际服务，免费10GB空间）"
+                    body = """
+                        WebDAV 是一种网络文件传输协议，可将备份数据同步至支持 WebDAV 的网盘服务。
+
+                        ### 配置步骤
+                        1. 进入 **「设置」→「WebDAV 云端备份」**
+                        2. 填写 WebDAV 服务器地址（如坚果云提供的地址）
+                        3. 填写用户名和密码（坚果云需使用应用密码）
+                        4. 点击 **「保存配置」**，再点击 **「测试连接」** 验证连通性
+                        5. 按需开启 **「自动同步」** 开关
+
+                        ### 使用说明与推荐网盘
+                        - **手动操作**：支持手动上传备份与手动同步恢复（恢复会覆盖本地数据）。
+                        - **自动备份**：开启后，每次记账、修改资产或修改分类等操作都会自动上传至云端。
+                        - **推荐网盘**：**坚果云**（国内稳定，免费版每月 1GB 上传流量）、**Teracloud**（免费 10GB 空间）、**Box.com**（免费 10GB 空间）。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "AI 记账使用方法",
-                    body = "AI 记账功能可以通过文本、截图/拍照、语音三种方式智能识别账单信息，自动填写记账表单，并支持多组模型预设与自定义系统提示词。\n\n" +
-                        "配置步骤：\n" +
-                        "1. 进入\"设置\" → \"AI 记账配置\"\n" +
-                        "2. 分别在「文本模型 / 视觉模型 / 音频模型」标签下填写或从模型管理中选择预设：\n" +
-                        "   - API Base URL（如 https://dashscope.aliyuncs.com/compatible-mode/v1 或 https://api.deepseek.com）\n" +
-                        "   - API Key（从服务商控制台获取）\n" +
-                        "   - 文本模型（必填）：如 qwen-plus、deepseek-chat\n" +
-                        "   - 视觉模型（可选）：如 qwen-vl-plus（支持截图与拍照识账）\n" +
-                        "   - 音频模型（可选）：如 whisper-1（支持语音识别）\n" +
-                        "3. 点击\"测试连接\"验证配置\n" +
-                        "4. 点击\"保存配置\"并开启\"启用 AI 记账\"\n\n" +
-                        "使用说明：\n" +
-                        "• 对话记账与系统分享：在 AI 记账助手中输入自然语言描述、上传账单截图或语音输入；也可在微信/支付宝账单截图页面直接点击系统「分享」发送至柏芸记账\n" +
-                        "• AA 账本按日批量导入：在 AA 账本内可使用 AI 识别多笔聊天或消费记录，按日期自动归组并附带总金额备注一键批量入账\n" +
-                        "• 分类规则与提示词：在\"AI 分类关键字规则\"中设置关键字映射，或在系统提示词编辑器中微调识别偏好\n\n" +
-                        "推荐服务商：\n" +
-                        "• 通义千问（阿里云，响应快且支持多模态）\n" +
-                        "• DeepSeek（国内，文本推理性价比高）\n" +
-                        "• Longcat / Kimi / 豆包 / 智谱等兼容 OpenAI 接口的平台"
+                    body = """
+                        支持通过 **文本、截图/拍照、语音** 三种方式智能识别账单信息并自动填写表单，支持多组模型预设与自定义系统提示词。
+
+                        ### 配置步骤
+                        1. 进入 **「设置」→「AI 记账配置」**
+                        2. 分别在「文本模型 / 视觉模型 / 音频模型」标签下填写或选择预设：
+                           - **API Base URL**：如 `https://dashscope.aliyuncs.com/compatible-mode/v1` 或 `https://api.deepseek.com`
+                           - **API Key**：从服务商控制台获取
+                           - **文本模型（必填）**：如 `qwen-plus`、`deepseek-chat`
+                           - **视觉模型（可选）**：如 `qwen-vl-plus`（支持截图与拍照识账）
+                           - **音频模型（可选）**：如 `whisper-1`（支持语音识别）
+                        3. 点击 **「测试连接」** 验证配置，保存并开启 **「启用 AI 记账」**
+
+                        ### 使用说明与推荐服务商
+                        - **对话记账与系统分享**：可在 AI 记账助手中输入文字、上传截图或语音；也可在账单截图页通过系统 **「分享」** 直接发送至柏芸记账。
+                        - **AA 账本按日批量导入**：在 AA 账本内可使用 AI 识别多笔聊天或消费记录，按日期自动归组并附带总金额备注一键批量入账。
+                        - **规则与推荐平台**：可在「AI 分类关键字规则」与「系统提示词编辑器」中微调；推荐 **通义千问**、**DeepSeek** 及 **Longcat / Kimi / 豆包 / 智谱** 等兼容 OpenAI 接口的服务商。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "资产图标设置",
-                    body = "为资产账户设置个性化的 SVG 图标，让资产列表更加直观美观。\n\n" +
-                        "使用方法：\n" +
-                        "1. 进入\"资产\"页面，点击任意资产进入编辑\n" +
-                        "2. 在编辑界面找到\"设置图标\"按钮\n" +
-                        "3. 点击\"获取图标\"按钮，跳转到 iconfont 图标库\n" +
-                        "4. 在 iconfont 网站搜索并选择喜欢的图标\n" +
-                        "5. 点击图标下方的\"复制 SVG 代码\"按钮\n" +
-                        "6. 返回应用，将 SVG 代码粘贴到输入框\n" +
-                        "7. 点击\"生成预览\"查看效果\n" +
-                        "8. 确认无误后点击\"保存\""
+                    body = """
+                        为资产账户设置个性化的 SVG 图标，让资产列表更直观。
+
+                        ### 使用步骤
+                        1. 进入 **「资产」** 页面，点击任意资产进入编辑并找到 **「设置图标」**
+                        2. 点击 **「获取图标」** 跳转 iconfont 图标库，搜索并选择单色图标
+                        3. 点击 **「复制 SVG 代码」**（确保包含 `<svg>` 与 `</svg>` 完整标签）
+                        4. 返回应用粘贴代码，点击 **「生成预览」** 确认后点击 **「保存」**
+
+                        - **兼容范围**：支持资产、负债、借出、理财、分期等所有账户类型，图标尺寸会自动适配为 `24dp` 并随备份一起保存。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "隐私安全承诺",
-                    body = "由于自动记账与云端同步涉及较为敏感的权限与财务数据，柏芸记账 承诺：\n\n" +
-                        "• 应用可完全离线使用，所有核心功能不依赖网络，无任何广告或统计追踪 SDK\n" +
-                        "• 联网功能仅在您主动配置并启用 WebDAV 云备份、AI 记账或 AA 多人同步时触发\n" +
-                        "• 无障碍屏幕读取与本地向量模型分类全程在设备本地离线运算，不上传屏幕内容\n" +
-                        "• AA 多人同步采用 AES-256-GCM 端到端加密，密钥仅随邀请链接 #k= 锚点传递，同步服务器仅存密文\n" +
-                        "• 客户端与 AA 同步服务端代码均完全开源，可供社区审查，确保透明可信\n\n" +
-                        "关注酷安 \"柏芸记账\" 项目，不定时发布版本更新。"
+                    body = """
+                        由于自动记账与云端同步涉及敏感权限与财务数据，**柏芸记账** 承诺：
+
+                        - **完全离线可用**：核心功能不依赖网络，无任何广告或统计追踪 SDK。
+                        - **主动授权与按需联网**：联网仅在您主动启用 WebDAV 云备份、AI 记账或 AA 多人同步时触发。
+                        - **本地向量推理**：无障碍屏幕读取与离线向量模型分类全程在设备本地完成，不上传屏幕内容。
+                        - **端到端加密**：AA 多人同步采用 `AES-256-GCM` 加密，密钥仅随邀请链接 `#k=` 锚点传递，同步服务器仅存密文。
+                        - **开源透明**：客户端与 AA 同步服务端模板代码开源可查。
+
+                        关注酷安 **「柏芸记账」** 项目，不定时发布版本更新。
+                    """.trimIndent()
                 )
             }
 
             item {
                 MiuixArticleCard(
                     title = "联系我",
-                    body = "如果有bug反馈或者有新的想法，可以在评论区里发表想法。也可以私信我，酷安\"柏芸\"、B站\"路过的柏芸\"。"
+                    body = """
+                        如有问题反馈或功能建议，欢迎随时联系作者：
+
+                        - **酷安**：`@柏芸`
+                        - **B站**：`@路过的柏芸`
+                    """.trimIndent()
                 )
             }
 

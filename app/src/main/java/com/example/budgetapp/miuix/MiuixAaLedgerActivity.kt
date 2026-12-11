@@ -149,7 +149,8 @@ private fun MiuixAaLedgerScreen(
     }
 
     val ledger by viewModel.getLedgerByIdLive(ledgerId).observeAsState()
-    val activeMembers by viewModel.getAaActiveMembers(ledgerId).observeAsState(emptyList())
+    val activeMembersState by viewModel.getAaActiveMembers(ledgerId).observeAsState(null)
+    val activeMembers = activeMembersState ?: emptyList()
     val allMembers by viewModel.getAaAllMembers(ledgerId).observeAsState(emptyList())
     val expenses by viewModel.getAaActiveExpenses(ledgerId).observeAsState(emptyList())
     val pendingExpenseIds by viewModel.getAaPendingExpenseIds(ledgerId).observeAsState(emptyList())
@@ -161,13 +162,20 @@ private fun MiuixAaLedgerScreen(
         allMembers.associate { it.memberId to it.nickname.ifBlank { "成员" } }
     }
 
-    // 若老 AA 账本尚无任何成员，自动补建一个默认房主成员“我”
-    var autoBootstrapped by remember { mutableStateOf(false) }
-    LaunchedEffect(ledger?.id, activeMembers.size) {
+    // 仅当「本地未开启同步的老 AA 账本」且数据库成员表确实已加载完成并为空时，才在事务内二次确认后兜底补建房主。
+    // 绝不因 LiveData 初始 emptyList() 竞态向已有/多人同步房间静默注入幽灵成员“我”。
+    var autoBootstrapped by remember(ledgerId) { mutableStateOf(false) }
+    LaunchedEffect(ledger?.id, ledger?.roomId, activeMembersState) {
         val cur = ledger
-        if (cur != null && !autoBootstrapped && activeMembers.isEmpty()) {
+        val loadedMembers = activeMembersState
+        if (cur != null &&
+            loadedMembers != null &&
+            loadedMembers.isEmpty() &&
+            cur.roomId.isNullOrBlank() &&
+            !autoBootstrapped
+        ) {
             autoBootstrapped = true
-            viewModel.addAaMember(cur.id, "我", null)
+            viewModel.ensureDefaultAaOwnerIfEmpty(cur.id)
         }
     }
 
