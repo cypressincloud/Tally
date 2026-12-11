@@ -205,6 +205,12 @@ private fun MiuixLedgerManagerScreen(
                 )
             }
         ) { paddingValues, listState ->
+            val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+            val bareHintColor = if (isCustomBg) {
+                if (MiuixWallpaperGlass.shouldUseLightBareText(context)) Color(0xEBFFFFFF) else Color(0xCC1F1F1F)
+            } else {
+                MiuixTheme.colorScheme.onSurfaceVariantSummary
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -314,7 +320,7 @@ private fun MiuixLedgerManagerScreen(
                                 text = "已归档账本 (${archivedLedgers.size})",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                color = bareHintColor
                             )
                             Text(
                                 text = if (showArchived) "收起" else "展开",
@@ -400,7 +406,7 @@ private fun MiuixLedgerManagerScreen(
                     Text(
                         text = "点击任意账本立即切换；长按底部「记账」图标可随时回到此页",
                         fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = bareHintColor,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }
@@ -591,17 +597,37 @@ private fun LedgerCardItem(
     onClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val primaryColor = MiuixTheme.colorScheme.primary
     val surfaceColor = MiuixTheme.colorScheme.surfaceContainer
-    val cardBg = if (isSelected) {
-        primaryColor.copy(alpha = 0.08f)
-    } else {
-        surfaceColor
-    }
     val shape = RoundedCornerShape(18.dp)
 
-    Box(
-        modifier = Modifier
+    val containerModifier = if (isCustomBg) {
+        Modifier
+            .fillMaxWidth()
+            .miuixLiveGlass(
+                cornerRadius = 18.dp,
+                borderColor = if (isSelected) primaryColor.copy(alpha = 0.72f) else null,
+                blurRadiusDp = 24f
+            )
+            .clip(shape)
+            .then(
+                if (isSelected) {
+                    Modifier
+                        .background(primaryColor.copy(alpha = 0.12f))
+                        .border(1.5.dp, primaryColor.copy(alpha = 0.72f), shape)
+                } else {
+                    Modifier
+                }
+            )
+    } else {
+        val cardBg = if (isSelected) {
+            primaryColor.copy(alpha = 0.08f)
+        } else {
+            surfaceColor
+        }
+        Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(cardBg)
@@ -612,6 +638,10 @@ private fun LedgerCardItem(
                     Modifier.border(0.6.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.25f), shape)
                 }
             )
+    }
+
+    Box(
+        modifier = containerModifier
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {

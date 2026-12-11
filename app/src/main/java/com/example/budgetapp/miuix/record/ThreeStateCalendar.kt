@@ -565,7 +565,8 @@ private fun MonthlySummary(
     background: Color,
 ) {
     val colors = MiuixTheme.colorScheme
-    val pressColor = colors.onSurface.copy(alpha = 0.62f)
+    // 与资产模块 @drawable/ripple_stat_item (#331677FF) 保持完全一致的水波纹色值
+    val pressColor = Color(0x331677FF)
     val pressIndication = remember(pressColor) { RecordSummaryIndication(pressColor) }
     val displaysHours = filter == 4
     val labels = if (hideOvertime) listOf("收入", "支出", "结余") else listOf("收入", "支出", "结余", "加班")
