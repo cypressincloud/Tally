@@ -121,11 +121,10 @@ public final class FloatingConfirmWindowHelper {
             com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(appCtx, params);
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
             params.gravity = Gravity.CENTER;
-            params.y = -280;
+            params.y = -350;
 
             ContextThemeWrapper themeCtx = new ContextThemeWrapper(appCtx, R.style.Theme_BudgetApp);
             View floatView = LayoutInflater.from(themeCtx).inflate(R.layout.window_confirm_transaction, null);
-            com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(themeCtx, floatView);
 
             isShowing = true;
 
@@ -316,11 +315,7 @@ public final class FloatingConfirmWindowHelper {
                 etRemark.setText("");
             }
 
-            // 预填资产列表 & 多账本轻量选择器（默认预选默认账本，允许切换）
-            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
-                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
-                            themeCtx, appCtx, spAsset, false, 0L
-                    );
+            // 预填资产列表 & 多账本轻量选择器（若 draft 指定了 AA 接管账本则直接预选，允许自由切换）
             AssistantConfig config = new AssistantConfig(appCtx);
             final List<AssetAccount> loadedAssets = new ArrayList<>();
             if (config.isAssetsEnabled() && spAsset != null) {
@@ -357,6 +352,26 @@ public final class FloatingConfirmWindowHelper {
             } else if (spAsset != null) {
                 spAsset.setVisibility(View.GONE);
             }
+
+            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                            themeCtx, appCtx, spAsset, false, draft.ledgerId
+                    );
+            ledgerBinding.setOnLedgerSelectedListener(selectedLedger -> {
+                boolean isAa = selectedLedger != null && selectedLedger.isAaMode();
+                if (isAa) {
+                    if (rgType.getCheckedRadioButtonId() != R.id.rb_window_expense) {
+                        rgType.check(R.id.rb_window_expense);
+                    }
+                    if (spAsset != null) spAsset.setVisibility(View.GONE);
+                    btnSave.setText("记入 AA");
+                } else {
+                    if (spAsset != null) {
+                        spAsset.setVisibility(config.isAssetsEnabled() ? View.VISIBLE : View.GONE);
+                    }
+                    btnSave.setText("保存");
+                }
+            });
 
             btnCancel.setOnClickListener(v -> {
                 HapticUtils.tap(v);
@@ -422,8 +437,37 @@ public final class FloatingConfirmWindowHelper {
                 final String targetObjectFinal = targetObj;
                 final boolean excludeBudgetFinal = isExcluded[0];
                 final long selectedLedgerIdFinal = ledgerBinding.getSelectedLedgerId();
+                final boolean isAaTargetFinal = ledgerBinding.isSelectedAaLedger();
+
+                if (isAaTargetFinal && txType != 0) {
+                    HapticUtils.reject(v);
+                    Toast.makeText(appCtx, "AA 账本仅支持记录支出，请切换为支出或普通账本", Toast.LENGTH_SHORT).show();
+                    return;
+                }
 
                 AppDatabase.databaseWriteExecutor.execute(() -> {
+                    if (isAaTargetFinal) {
+                        com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
+                                com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                                        appCtx,
+                                        selectedLedgerIdFinal,
+                                        finalAmount,
+                                        txCat,
+                                        finalSub,
+                                        finalNote,
+                                        finalRemark,
+                                        txTime
+                                );
+                        if (res != null) {
+                            String tip = String.format(
+                                    Locale.CHINA,
+                                    "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                                    res.getLedgerName(), finalAmount, res.getPayerName(), res.getMemberCount()
+                            );
+                            MAIN_HANDLER.post(() -> Toast.makeText(appCtx, tip, Toast.LENGTH_SHORT).show());
+                        }
+                        return;
+                    }
                     AppDatabase db = AppDatabase.getDatabase(appCtx);
                     Transaction tx = new Transaction();
                     tx.date = txTime;
@@ -456,14 +500,26 @@ public final class FloatingConfirmWindowHelper {
                 });
 
                 HapticUtils.confirm(v);
-                com.example.budgetapp.util.BookkeepingToastHelper.show(
-                        appCtx, "AI记账", txType, finalAmount, txCat, finalSub, finalRemark);
+                if (!isAaTargetFinal) {
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            appCtx, "AI记账", txType, finalAmount, txCat, finalSub, finalRemark);
+                }
                 dismissAndNext.run();
             });
 
+            try {
+                com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(themeCtx, floatView);
+            } catch (Throwable styleErr) {
+                Log.w(TAG, "applyToViewTree in overlay failed, continuing with base layout", styleErr);
+            }
             wm.addView(floatView, params);
         } catch (Throwable t) {
             Log.e(TAG, "showSingleDraft failed", t);
+            com.example.budgetapp.util.AutoTrackLogManager.addLog(
+                    XiaoAiHookConfig.TARGET_VOICEASSIST_PKG,
+                    "[悬浮确认窗异常] " + t.getClass().getSimpleName() + ": " + t.getMessage()
+            );
+            com.example.budgetapp.util.AutoTrackLogManager.saveLogsToDisk(appCtx);
             isShowing = false;
             showNext(appCtx);
         }
@@ -486,7 +542,9 @@ public final class FloatingConfirmWindowHelper {
             dialog.getWindow().setType(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                     : WindowManager.LayoutParams.TYPE_PHONE);
+            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassWindow(themeCtx, dialog.getWindow());
         }
+        com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(themeCtx, dialogView);
 
         TextView tvTitle = dialogView.findViewById(R.id.tv_title);
         ChipGroup cg = dialogView.findViewById(R.id.cg_sub_categories);

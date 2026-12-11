@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -64,10 +65,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.example.budgetapp.R
+import com.example.budgetapp.aa.AaQuickRecordHelper
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.BudgetMiuixTheme
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_SIZE_SP
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_WEIGHT
+import com.example.budgetapp.miuix.MiuixAaLedgerActivity
 import com.example.budgetapp.miuix.MiuixDatePickerHelper
 import com.example.budgetapp.miuix.MiuixModuleContentTopSpacing
 import com.example.budgetapp.miuix.MiuixModuleTopBarContentOffset
@@ -91,6 +94,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.Community
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
@@ -142,6 +146,7 @@ class MiuixRecordPage(
     )
     private var hideOvertime by mutableStateOf(ThemeConfig.isHideOvertimeEnabled(activity))
     private var showSettings by mutableStateOf(!prefs.getBoolean("minimalist_mode", false))
+    private var aaTakeoverLedgerId by mutableLongStateOf(AaQuickRecordHelper.getTakeoverLedgerId(activity))
     private var renewalItems by mutableStateOf(assistantConfig.renewalList.toList())
     private var budgetRevision by mutableIntStateOf(0)
     private var yearDataRevision by mutableIntStateOf(0)
@@ -206,6 +211,7 @@ class MiuixRecordPage(
         hideOvertime = ThemeConfig.isHideOvertimeEnabled(activity)
         if (hideOvertime && filter in 3..4) filter = 0
         showSettings = !prefs.getBoolean("minimalist_mode", false)
+        aaTakeoverLedgerId = AaQuickRecordHelper.getTakeoverLedgerId(activity)
         renewalItems = assistantConfig.renewalList.toList()
         budgetRevision++
         invalidateRecordYearMonthsCache()
@@ -236,6 +242,25 @@ class MiuixRecordPage(
     @Composable
     private fun RecordTopBar() {
         val hostView = LocalView.current
+        val allLedgers by viewModel.allLedgers.observeAsState(emptyList())
+        DisposableEffect(prefs) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == null || key == AaQuickRecordHelper.KEY_TAKEOVER_LEDGER_ID) {
+                    aaTakeoverLedgerId = AaQuickRecordHelper.getTakeoverLedgerId(activity)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val activeTakeoverAaLedger = remember(allLedgers, aaTakeoverLedgerId) {
+            if (aaTakeoverLedgerId > 0L) {
+                allLedgers.orEmpty().firstOrNull {
+                    it.id == aaTakeoverLedgerId && it.isAaMode && !it.isArchived
+                }
+            } else {
+                null
+            }
+        }
         val month = YearMonth.from(selectedDate)
         val title = if (month.year == today.year) "${month.monthValue}月" else "${month.year}/${month.monthValue}"
         val relativeDate = relativeCalendarDateLabel(today, selectedDate)
@@ -308,6 +333,16 @@ class MiuixRecordPage(
                     contentDescription = "跳转到日期",
                     onClick = { openDatePicker(hostView) }
                 )
+                if (activeTakeoverAaLedger != null) {
+                    MiuixTopBarCircleButton(
+                        imageVector = MiuixIcons.Regular.Community,
+                        contentDescription = "进入AA账本「${activeTakeoverAaLedger.name}」",
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            MiuixAaLedgerActivity.start(activity, activeTakeoverAaLedger.id)
+                        }
+                    )
+                }
                 MiuixTopBarCircleButton(
                     imageVector = MiuixIcons.Regular.Add,
                     contentDescription = "记一笔",

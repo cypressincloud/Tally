@@ -1,5 +1,6 @@
 package com.example.budgetapp.ui;
 
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -890,10 +891,21 @@ public class AiChatActivity extends AppCompatActivity {
     }
 
     private void addDraftCardsReply(List<TransactionDraft> drafts, List<AssetAccount> assets, String intro) {
-        // 【新增】：检查是否开启了AI静默记账
+        // 【新增】：检查是否开启了AI静默记账 & AA 账本半静默接管（方案 2）
         boolean isSilentAiRecordingEnabled = AiConfig.isSilentAiRecordingEnabled(this);
-        
-        if (isSilentAiRecordingEnabled) {
+        long aaTakeoverLedgerId = com.example.budgetapp.aa.AaQuickRecordHelper.getTakeoverLedgerId(this);
+        boolean hasExpenseDraft = false;
+        if (drafts != null) {
+            for (TransactionDraft d : drafts) {
+                if (d != null && !d.isTransfer && d.type == 0) {
+                    hasExpenseDraft = true;
+                    break;
+                }
+            }
+        }
+        boolean aaSemiSilentOverride = aaTakeoverLedgerId > 0L && hasExpenseDraft;
+
+        if (isSilentAiRecordingEnabled && !aaSemiSilentOverride) {
             // 静默记账模式：直接保存所有账单，然后显示已保存的卡片
             List<DraftCardModel> savedModels = new ArrayList<>();
             int savedCount = 0;
@@ -967,7 +979,11 @@ public class AiChatActivity extends AppCompatActivity {
                 draft.photoPath = currentScreenshotPath;
             }
             if (draft.ledgerId <= 0L) {
-                draft.ledgerId = defaultTargetLedgerId;
+                if (!draft.isTransfer && draft.type == 0 && aaTakeoverLedgerId > 0L) {
+                    draft.ledgerId = aaTakeoverLedgerId;
+                } else {
+                    draft.ledgerId = defaultTargetLedgerId;
+                }
             }
             models.add(new DraftCardModel(draft));
         }
@@ -1874,11 +1890,43 @@ public class AiChatActivity extends AppCompatActivity {
                 financeViewModel.transferAsset(fromAccount, toAccount, updatedDraft.amount, updatedDraft.discount, updatedDraft.note);
                 Toast.makeText(AiChatActivity.this, "转账已完成。", Toast.LENGTH_SHORT).show();
             } else {
-                // 普通记账逻辑：调用带有资产同步逻辑的方法
-                financeViewModel.addTransactionWithAssetSync(updatedDraft.toTransaction());
-                com.example.budgetapp.util.BookkeepingToastHelper.show(
-                        AiChatActivity.this, "AI对话记账", updatedDraft.type, updatedDraft.amount,
-                        updatedDraft.category, updatedDraft.subCategory, updatedDraft.note);
+                // 普通记账逻辑：若选中 AA 账本则分流至 AA 快捷入账（默认自己买单 + 全员均摊）
+                boolean isAaSelected = ledgerBinding != null && ledgerBinding.isSelectedAaLedger();
+                if (isAaSelected && updatedDraft.type != 0) {
+                    Toast.makeText(AiChatActivity.this, "AA 账本仅支持记录支出，请切换为支出或普通账本。", Toast.LENGTH_SHORT).show();
+                    model.saved = false;
+                    return;
+                }
+                if (isAaSelected) {
+                    final long aaLedgerId = updatedDraft.ledgerId;
+                    final double aaAmount = updatedDraft.amount;
+                    final String aaCat = updatedDraft.category;
+                    final String aaSub = updatedDraft.subCategory;
+                    final String aaNote = updatedDraft.note;
+                    final long aaDate = updatedDraft.date;
+                    final Context appCtx = getApplicationContext();
+                    AppDatabase.databaseWriteExecutor.execute(() -> {
+                        com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
+                                com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                                        appCtx, aaLedgerId, aaAmount, aaCat, aaSub, aaNote, aaNote, aaDate
+                                );
+                        runOnUiThread(() -> {
+                            if (res != null) {
+                                String tip = String.format(
+                                        Locale.CHINA,
+                                        "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                                        res.getLedgerName(), aaAmount, res.getPayerName(), res.getMemberCount()
+                                );
+                                Toast.makeText(AiChatActivity.this, tip, Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    });
+                } else {
+                    financeViewModel.addTransactionWithAssetSync(updatedDraft.toTransaction());
+                    com.example.budgetapp.util.BookkeepingToastHelper.show(
+                            AiChatActivity.this, "AI对话记账", updatedDraft.type, updatedDraft.amount,
+                            updatedDraft.category, updatedDraft.subCategory, updatedDraft.note);
+                }
             }
 
             bindSummary();

@@ -2532,6 +2532,30 @@ object MiuixViewStyler {
         editText.typeface = miuixTypeface(400)
     }
 
+    @JvmStatic
+    fun styleSpinner(context: Context, spinner: Spinner?) {
+        if (spinner == null || !ThemeConfig.isMiuixMode(context)) return
+        styleMiuixSpinner(spinner, resolvePalette(context))
+    }
+
+    @JvmStatic
+    fun createDropdownPopupBackground(context: Context): Drawable? {
+        if (!ThemeConfig.isMiuixMode(context)) return null
+        val palette = resolvePalette(context)
+        val radiusPx = dpToPx(context, 16f)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            if (palette.isCustomBgActive) {
+                setColor(ColorUtils.setAlphaComponent(palette.cardSurface, if (palette.isDark) 224 else 238))
+                setStroke(dpToPx(context, 1f).toInt().coerceAtLeast(1), palette.glassBorderColor)
+            } else {
+                setColor(palette.cardSurface)
+                setStroke(dpToPx(context, 0.8f).toInt().coerceAtLeast(1), palette.outline)
+            }
+        }
+    }
+
     private fun styleMiuixSpinner(spinner: Spinner, palette: Palette) {
         val ctx = spinner.context
         val radiusPx = dpToPx(ctx, 16f)

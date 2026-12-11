@@ -271,10 +271,11 @@ private val dayNumbers = Array(32) { it.toString() }
 @Composable
 private fun rememberSelectionOutlineProgress(selected: Boolean, isToday: Boolean, animateSelection: Boolean): Float {
     if (!selected || isToday) return 0f
-    if (!animateSelection) return 1f
-    val anim = remember { Animatable(0f) }
+    val anim = remember { Animatable(if (animateSelection) 0f else 1f) }
     LaunchedEffect(Unit) {
-        anim.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        if (anim.value < 1f) {
+            anim.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+        }
     }
     return anim.value
 }

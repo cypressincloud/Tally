@@ -56,10 +56,33 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="柏芸记账 是一个功能强大的记账应用，拥有自动记账、AI 智能记账、照片备份、WebDAV 云备份、自动续费提醒、多币种、关联资产等核心功能。所有数据存储在本地，可完全离线使用。WebDAV 云备份和 AI 记账功能需要联网，但完全由用户控制。"
+                    android:text="柏芸记账 是一款坚持「本地优先（Local-First）」的 Android 原生记账应用，集成了多账本管理、AA 多人端到端加密记账、无障碍与本地向量模型自动记账、多模态 AI 智能记账、三态手势日历、Miuix 澎湃风格实时毛玻璃主题、预算与储蓄目标、周期记账与自动续费提醒、照片本地备份、WebDAV 自动云备份、多币种及资产负债管理等核心功能。\n\n所有个人账单默认存储在本地，无需注册账号即可完全离线使用；WebDAV 云备份、AI 记账及 AA 多人同步均由用户自主配置并按需开启。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="6dp"
                     android:layout_marginTop="10dp"
+                    android:textColor="?android:attr/textColorPrimary"/>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#1F888888"
+                    android:layout_marginVertical="24dp"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="多账本与 AA 多人记账（含服务器配置）"
+                    android:textStyle="bold"
+                    android:textSize="17sp"
+                    android:textColor="?android:attr/colorPrimary"/>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="1. 开启与切换多账本\n• 进入「设置」→ 开启「多账本」开关。\n• 开启后，长按底部导航栏「记账」图标即可随时切换账本或进入「多账本管理」新建/归档账本。\n• 普通账本可自定义 1~4 字名称、描述及是否计入虚拟「总账本」汇总；AA 账本强制不计入个人「总账本」，避免多人垫付流水影响个人收支统计。\n\n2. AA 多人记账与结算\n• 新建或加入 AA 账本时需填写个人昵称；账单支持「均摊」「按金额」「按权重」三种分摊方式，内部以分（整数）精确计算并自动分配余数。\n• 账单流水按当前设备认领的成员视角自动区分「我买单（绿色应收）」「我参与（橙红应付）」与「未参与」。\n• 自动化接管：在 AA 账本内开启「接管自动/静默记账」后（全局同时最多启用一个），常规记账、快捷磁贴及小爱/无障碍半静默弹窗会自动预选该 AA 账本（按默认自己买单 + 全员均摊入账），记账页顶栏「跳转日期」右侧也会显示快捷进入该 AA 账本的群组按钮。\n• AI 批量导入与结算：支持在 AA 账本内通过 AI 识别账单截图/文本按日批量导入，并支持一键生成最少转账次数的最优清账方案及结转个人账本。\n\n3. 配置 AA 同步服务器（Cloudflare Workers 自托管）\n• AA 多人同步基于免账号、端到端加密（AES-256-GCM）架构，服务端模板位于项目仓库 aa-sync-worker 目录，可免费部署至个人 Cloudflare Workers + Durable Objects。\n• 客户端配置步骤：\n  ① 进入「多账本管理」右上角（或 AA 账本「多人同步」面板右上角）点击「AA 同步服务器 / 服务器」；\n  ② 填写自建 Worker 的 HTTPS 自定义域名（如 https://your-domain.example.com）；\n  ③ 若服务端设置了 CREATE_ROOM_PASSCODE，房主可在此选填「建房口令」（好友凭二维码或口令加入无需填写）；\n  ④ 点击「保存」（域名与口令仅保存在本机）。\n• 邀请与加入：房主开启同步后可展示二维码或复制邀请口令（加密密钥仅附带在 URL #k= 锚点中，不经过服务器）；好友用微信/浏览器扫码可直接只读查看账单，已安装 App 可在「多账本 → 加入 AA」中粘贴口令或从相册识码，选择认领已有成员视角或新建昵称协同记账。"
+                    android:textSize="15sp"
+                    android:lineSpacingExtra="8dp"
+                    android:layout_marginTop="12dp"
                     android:textColor="?android:attr/textColorPrimary"/>
 
                 <View
@@ -79,7 +102,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="• 记账助手设置：&quot;开启屏幕自动记账&quot;关闭，&quot;开启资产功能&quot;开启\n• 资产设置：&quot;开启自动资产&quot;关闭\n• 分类预设管理：&quot;开启二级分类&quot;关闭\n• 记账界面默认显示：&quot;结余&quot;\n• 货币单位设置：&quot;开启货币单位&quot;关闭，默认&quot;￥&quot;\n• 照片备注设置：&quot;开启照片备份&quot;关闭。备份为纯本地存储（原理是复制一份至指定路径），推荐新建以&quot;.&quot;开头（如 .柏芸记账）的空白文件夹作为存储路径\n• WebDAV 云备份：&quot;自动同步&quot;关闭。需配置 WebDAV 服务器地址、用户名和密码，支持坚果云等网盘服务。开启自动同步后，每次记账、修改资产、修改分类等操作都会自动备份到云端\n• AI 记账配置：&quot;启用 AI 记账&quot;关闭。需配置兼容 OpenAI 的 API 服务（如 DeepSeek、通义千问等），支持文本、图片、语音识别。可设置 AI 分类关键字规则，自动应用分类\n• 主题设置：&quot;跟随系统&quot;\n• 极简模式：关闭\n\n💡 隐藏彩蛋：长按当前界面左上角的&quot;用户须知&quot;标题，可以取消激活高级设置。"
+                    android:text="• 多账本与 AA 同步：&quot;多账本&quot;默认关闭，&quot;AA 接管自动/静默记账&quot;默认关闭\n• 记账助手设置：&quot;开启屏幕自动记账&quot;关闭，&quot;开启资产功能&quot;开启\n• 资产设置：&quot;开启自动资产&quot;关闭\n• 分类预设管理：&quot;开启二级分类&quot;关闭\n• 预算与周期：&quot;预算管理&quot;关闭，&quot;周期记账&quot;与&quot;自动续费&quot;默认关闭\n• 记账界面默认显示：&quot;结余&quot;；&quot;隐藏加班&quot;关闭；&quot;账单备注单行显示&quot;关闭\n• 货币单位设置：&quot;开启货币单位&quot;关闭，默认&quot;￥&quot;\n• 照片备注设置：&quot;开启照片备份&quot;关闭。备份为纯本地存储（原理是复制一份至指定路径），推荐新建以&quot;.&quot;开头（如 .柏芸记账）的空白文件夹作为存储路径\n• WebDAV 云备份：&quot;自动同步&quot;关闭。需配置 WebDAV 服务器地址、用户名和密码，支持坚果云等网盘服务。开启自动同步后，每次记账、修改资产、修改分类等操作都会自动备份到云端\n• AI 记账配置：&quot;启用 AI 记账&quot;关闭。需配置兼容 OpenAI 的 API 服务（如通义千问、DeepSeek 等），支持文本、图片、语音识别与分类关键字规则\n• 主题与交互：主题设置默认&quot;跟随系统&quot;（支持 Miuix 澎湃主题、日/夜双壁纸实时毛玻璃与传统主题切换）；&quot;振动&quot;默认开启；&quot;极简模式&quot;、&quot;生物识别锁&quot;与&quot;演示数据&quot;默认关闭\n\n💡 隐藏彩蛋：长按当前界面左上角的&quot;用户须知&quot;标题，可以取消激活高级设置。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="8dp"
                     android:layout_marginTop="12dp"
@@ -102,7 +125,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="• 自启动：用于自动记账进程的后台保活。\n• 无障碍：实现屏幕读取与自动记账的核心权限。\n• 悬浮窗：用于 1 像素保活机制及记账时的即时弹窗交互。\n• 通知：提供实时状态反馈，自动记账功能稳定后可手动关闭。"
+                    android:text="• 无障碍服务：实现屏幕文本读取与自动记账的核心权限（结合本地离线向量模型与规则自动识别金额、商户与分类）。\n• 悬浮窗：用于自动记账触发时的即时确认弹窗交互及后台保活机制。\n• 通知与前台服务 / 自启动：用于自动记账后台进程保活、实时状态提示，以及自动续费与周期记账到期提醒。\n• 互联网：仅在您主动启用 WebDAV 云备份、云端 AI 记账或 AA 多人同步时使用。\n• 相机与存储 / 相册：用于账单拍照备注、AI 截图/拍照识账、本地备份导出，以及从相册识别 AA 邀请二维码。\n• 麦克风录音：仅在您主动点击 AI 语音记账或语音输入时请求，用于录制并识别账单语音。\n• 应用列表查询：仅用于在「记账助手设置」中展示本机应用列表，供您勾选需要监听的支付或消费应用，绝不上传。\n• 生物识别：用于开启应用启动指纹/面容锁（仅调用系统验证接口，不采集生物特征数据）。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="10dp"
                     android:layout_marginTop="12dp"
@@ -117,7 +140,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="自动记账配置"
+                    android:text="自动记账与快捷记账配置"
                     android:textStyle="bold"
                     android:textSize="17sp"
                     android:textColor="?android:attr/colorPrimary"/>
@@ -125,7 +148,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="使用&quot;无障碍管理器&quot;锁死 柏芸记账 的无障碍权限。\n&quot;无障碍管理器&quot;和&quot;shizuku&quot;在123链接里面的&quot;辅助软件&quot;，具体使用方法看B站视频。"
+                    android:text="• 无障碍保活：可使用&quot;无障碍管理器&quot;或&quot;Shizuku&quot;锁定 柏芸记账 的无障碍权限（辅助软件可在下方 123 网盘链接中获取；注意部分系统如 ColorOS 16 可能与第三方无障碍保活工具存在兼容性差异）。\n• 本地智能分类：内置离线中文文本向量模型（BAAI/bge-small-zh-v1.5 + ONNX Runtime）与本地规则引擎，无需联网即可自动匹配账单分类。\n• 多入口快捷记账：除自动弹窗外，还支持系统控制中心「快捷磁贴」记账、澎湃小爱/支付界面半静默接管，以及系统分享面板将账单截图直接发送至「AI 记账助手」。"
                     android:textSize="15sp"
                     android:lineSpacingExtra="6dp"
                     android:layout_marginTop="10dp"

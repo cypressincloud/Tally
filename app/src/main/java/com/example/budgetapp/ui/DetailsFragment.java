@@ -1599,6 +1599,46 @@ public class DetailsFragment extends Fragment {
     }
 
     private void showFilterDialog() {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixModuleDialogsHelper.showDetailsFilterSheet(
+                    requireContext(),
+                    currentFilter.type,
+                    currentFilter.minAmount,
+                    currentFilter.maxAmount,
+                    currentFilter.category,
+                    currentFilter.assetName,
+                    currentFilter.startTime,
+                    currentFilter.endTime,
+                    new com.example.budgetapp.miuix.MiuixModuleDialogsHelper.DetailsFilterCallback() {
+                        @Override
+                        public void onApply(
+                                Integer type,
+                                Float minAmount,
+                                Float maxAmount,
+                                String category,
+                                String assetName,
+                                Long startTime,
+                                Long endTime
+                        ) {
+                            currentFilter.type = type;
+                            currentFilter.minAmount = minAmount;
+                            currentFilter.maxAmount = maxAmount;
+                            currentFilter.category = category;
+                            currentFilter.assetName = assetName;
+                            currentFilter.startTime = startTime;
+                            currentFilter.endTime = endTime;
+                            processAndDisplayData(0);
+                        }
+
+                        @Override
+                        public void onReset() {
+                            currentFilter.clear();
+                            processAndDisplayData(0);
+                        }
+                    }
+            );
+            return;
+        }
         View v = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_details_filter, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), v);
         AlertDialog dialog = new AlertDialog.Builder(getContext()).setView(v).create();

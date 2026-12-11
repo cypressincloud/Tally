@@ -669,11 +669,26 @@ public class SelectToSpeakService extends AccessibilityService {
             EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
             Spinner spAsset = floatView.findViewById(R.id.sp_asset);
+            long initialAaTakeoverId = (type == 0)
+                    ? com.example.budgetapp.aa.AaQuickRecordHelper.getTakeoverLedgerId(getApplicationContext())
+                    : 0L;
             final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
                     com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
-                            themeContext, getApplicationContext(), spAsset, false, 0L
+                            themeContext, getApplicationContext(), spAsset, false, initialAaTakeoverId
                     );
             Button btnSave = floatView.findViewById(R.id.btn_window_save);
+            ledgerBinding.setOnLedgerSelectedListener(selectedLedger -> {
+                boolean isAa = selectedLedger != null && selectedLedger.isAaMode();
+                if (isAa) {
+                    if (spAsset != null) spAsset.setVisibility(View.GONE);
+                    if (btnSave != null) btnSave.setText("记入 AA");
+                } else {
+                    if (spAsset != null) {
+                        spAsset.setVisibility(config.isAssetsEnabled() ? View.VISIBLE : View.GONE);
+                    }
+                    if (btnSave != null) btnSave.setText("保存");
+                }
+            });
             Button btnCancel = floatView.findViewById(R.id.btn_window_cancel);
             Button btnTakePhoto = floatView.findViewById(R.id.btn_window_take_photo);
             Button btnViewPhoto = floatView.findViewById(R.id.btn_window_view_photo);
@@ -851,7 +866,7 @@ public class SelectToSpeakService extends AccessibilityService {
 
             if (config == null) config = new AssistantConfig(this);
             if (config.isAssetsEnabled()) {
-                spAsset.setVisibility(View.VISIBLE);
+                spAsset.setVisibility(ledgerBinding.isSelectedAaLedger() ? View.GONE : View.VISIBLE);
                 com.example.budgetapp.util.AssetSpinnerAdapter adapter = new com.example.budgetapp.util.AssetSpinnerAdapter(themeContext);
                 spAsset.setAdapter(adapter);
                 com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
@@ -1193,6 +1208,33 @@ public class SelectToSpeakService extends AccessibilityService {
     private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
+            if (ledgerId > 0L) {
+                com.example.budgetapp.database.LedgerEntity targetLedger = db.ledgerDao().getLedgerByIdSync(ledgerId);
+                if (targetLedger != null && targetLedger.isAaMode()) {
+                    if (type == 0) {
+                        com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
+                                com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                                        getApplicationContext(),
+                                        ledgerId,
+                                        amount,
+                                        category,
+                                        subCategory,
+                                        note,
+                                        remark,
+                                        transactionTime
+                                );
+                        if (res != null) {
+                            String tip = String.format(
+                                    Locale.CHINA,
+                                    "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                                    res.getLedgerName(), amount, res.getPayerName(), res.getMemberCount()
+                            );
+                            handler.post(() -> Toast.makeText(getApplicationContext(), tip, Toast.LENGTH_SHORT).show());
+                        }
+                        return;
+                    }
+                }
+            }
 
             Transaction t = new Transaction();
             t.date = transactionTime;

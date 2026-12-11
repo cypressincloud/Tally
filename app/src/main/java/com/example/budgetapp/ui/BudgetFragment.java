@@ -335,6 +335,24 @@ public class BudgetFragment extends Fragment {
      * 弹出对话框修改特定分类的预算
      */
     private void showEditCategoryBudgetDialog(CategoryBudgetModel item) {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixModuleDialogsHelper.showBudgetAmountDialog(
+                    requireContext(),
+                    "修改 " + item.name + " 预算",
+                    item.limit,
+                    true,
+                    newLimit -> {
+                        SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+                        prefs.edit().putFloat("budget_cat_" + item.name, newLimit).apply();
+                        if (viewModel.getAllTransactions().getValue() != null) {
+                            calculateMonthHeader(viewModel.getAllTransactions().getValue());
+                            calculateDetailedBudgets(viewModel.getAllTransactions().getValue());
+                        }
+                        Toast.makeText(getContext(), "预算已更新", Toast.LENGTH_SHORT).show();
+                    }
+            );
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_set_month_budget, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
@@ -516,6 +534,33 @@ public class BudgetFragment extends Fragment {
             return;
         }
 
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            LocalDate today = LocalDate.now();
+            SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            float defaultBudget = prefs.getFloat("monthly_budget", 0f);
+            String monthKey = "budget_" + today.getYear() + "_" + today.getMonthValue();
+            float currentMonthBudget = prefs.getFloat(monthKey, defaultBudget);
+            com.example.budgetapp.miuix.MiuixModuleDialogsHelper.showBudgetAmountDialog(
+                    requireContext(),
+                    "设置 " + today.getYear() + "年" + today.getMonthValue() + "月 预算",
+                    currentMonthBudget,
+                    false,
+                    newBudget -> {
+                        prefs.edit().putFloat(monthKey, newBudget).apply();
+                        if (prefs.getLong("budget_start_time", 0) == 0) {
+                            prefs.edit().putLong("budget_start_time", System.currentTimeMillis()).apply();
+                        }
+                        if (viewModel.getAllTransactions().getValue() != null) {
+                            calculateMonthHeader(viewModel.getAllTransactions().getValue());
+                            if (goalAdapter != null) {
+                                goalAdapter.setTransactions(viewModel.getAllTransactions().getValue());
+                            }
+                        }
+                    }
+            );
+            return;
+        }
+
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_set_month_budget, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
@@ -558,6 +603,17 @@ public class BudgetFragment extends Fragment {
     }
 
     private void showAddGoalDialog() {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixModuleDialogsHelper.showAddGoalDialog(
+                    requireContext(),
+                    (name, targetAmount) -> {
+                        long startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+                        Goal goal = new Goal(name, targetAmount, 0, false, startOfDay);
+                        viewModel.insertGoal(goal);
+                    }
+            );
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_add_goal, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
@@ -585,6 +641,44 @@ public class BudgetFragment extends Fragment {
     }
 
     private void showEditGoalDialog(Goal goal) {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            com.example.budgetapp.miuix.MiuixModuleDialogsHelper.showEditGoalDialog(
+                    requireContext(),
+                    goal.name,
+                    goal.targetAmount,
+                    goal.savedAmount,
+                    goal.isPriority,
+                    new com.example.budgetapp.miuix.MiuixModuleDialogsHelper.EditGoalCallback() {
+                        @Override
+                        public void onUpdate(String name, double targetAmount, double savedAmount, boolean isPriority) {
+                            goal.name = name;
+                            goal.targetAmount = targetAmount;
+                            goal.savedAmount = savedAmount;
+                            if (isPriority) {
+                                viewModel.setPriorityGoal(goal);
+                            } else {
+                                goal.isPriority = false;
+                                viewModel.updateGoal(goal);
+                            }
+                        }
+
+                        @Override
+                        public void onFinishGoal() {
+                            goal.isFinished = true;
+                            goal.finishedDate = System.currentTimeMillis();
+                            goal.isPriority = false;
+                            viewModel.updateGoal(goal);
+                            Toast.makeText(getContext(), "🎉 目标已完成！已归档至历史记录", Toast.LENGTH_SHORT).show();
+                        }
+
+                        @Override
+                        public void onDeleteGoal() {
+                            showConfirmDeleteGoalDialog(goal, null);
+                        }
+                    }
+            );
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_edit_goal, null);
         com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(requireContext(), view);
@@ -633,6 +727,22 @@ public class BudgetFragment extends Fragment {
     }
 
     private void showConfirmDeleteGoalDialog(Goal goal, AlertDialog editDialog) {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext()) && getActivity() != null) {
+            com.example.budgetapp.miuix.MiuixDialogHelper.showConfirmDialog(
+                    getActivity(),
+                    "删除目标",
+                    "确定要删除“" + goal.name + "”这个目标吗？\n删除后进度数据将无法找回。",
+                    "删除",
+                    "取消",
+                    true,
+                    () -> {
+                        viewModel.deleteGoal(goal);
+                        if (editDialog != null) editDialog.dismiss();
+                        Toast.makeText(getContext(), "已删除目标", Toast.LENGTH_SHORT).show();
+                    }
+            );
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         View view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_confirm_delete, null);
         builder.setView(view);

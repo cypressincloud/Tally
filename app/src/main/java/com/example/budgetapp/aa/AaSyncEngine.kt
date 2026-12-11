@@ -52,6 +52,11 @@ object AaSyncEngine {
         val latestSeq: Long
     )
 
+    data class RemoteMemberPreview(
+        val memberId: String,
+        val nickname: String
+    )
+
     enum class WsState {
         CONNECTING,
         CONNECTED,
@@ -203,15 +208,66 @@ object AaSyncEngine {
     }
 
     /**
+     * 只读预检远端房间成员列表（不落库、不建账本），供加入房间时让用户选择认领已有成员视角或新建昵称。
+     */
+    fun previewRoomMembers(
+        context: Context,
+        invite: AaCrypto.InviteInfo,
+        onResult: (Result<List<RemoteMemberPreview>>) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        syncExecutor.execute {
+            try {
+                val baseUrl = AaSyncConfig.getServerUrl(appCtx)
+                if (baseUrl.isEmpty()) {
+                    throw IllegalStateException("请先配置同步服务器地址")
+                }
+                val memberMap = LinkedHashMap<String, MemberPayload>()
+                var cursor = 0L
+                while (true) {
+                    val (latestSeq, ops) = fetchRemoteOps(baseUrl, invite.roomId, invite.roomToken, cursor)
+                    if (ops.isEmpty()) break
+                    var maxSeq = cursor
+                    for (op in ops) {
+                        if (op.seq > maxSeq) maxSeq = op.seq
+                        if (op.entityType == PendingOpEntity.ENTITY_MEMBER) {
+                            try {
+                                val plain = AaCrypto.decrypt(op.payload, invite.roomSecret)
+                                val p = gson.fromJson(plain, MemberPayload::class.java) ?: continue
+                                val prev = memberMap[p.memberId]
+                                if (prev == null || p.updatedAt >= prev.updatedAt) {
+                                    memberMap[p.memberId] = p
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+                    cursor = maxSeq
+                    if (cursor >= latestSeq) break
+                }
+                val activeList = memberMap.values
+                    .filter { !it.isDeleted }
+                    .sortedBy { it.updatedAt }
+                    .map { RemoteMemberPreview(it.memberId, it.nickname.ifBlank { "成员" }) }
+                mainHandler.post { onResult(Result.success(activeList)) }
+            } catch (e: Throwable) {
+                Log.w(TAG, "previewRoomMembers failed", e)
+                mainHandler.post { onResult(Result.failure(e)) }
+            }
+        }
+    }
+
+    /**
      * 朋友通过二维码/口令链接加入 AA 房间：
-     * 1. 先验证拉取远端房间增量
+     * 1. 先验证并分页拉取远端房间全量增量
      * 2. 本地创建隔离 AA 账本并合并历史账单与成员
-     * 3. 创建本机成员并推送给房间内其他设备
+     * 3. 若传入 claimMemberId 且远端存在该成员，直接认领其视角（不新增成员）；否则创建本机新成员并推送
      */
     fun joinRoom(
         context: Context,
         invite: AaCrypto.InviteInfo,
         nickname: String,
+        claimMemberId: String? = null,
         onResult: (Result<Long>) -> Unit
     ) {
         val appCtx = context.applicationContext
@@ -222,24 +278,44 @@ object AaSyncEngine {
                     throw IllegalStateException("请先在「同步服务器设置」中填写后端域名")
                 }
                 val cleanNick = nickname.trim().ifEmpty { "伙伴" }
+                val claimId = claimMemberId?.trim()?.takeIf { it.isNotEmpty() }
                 val db = AppDatabase.getDatabase(appCtx)
 
-                // 若本机已加入过该房间，直接复用并触发同步
+                // 若本机已加入过该房间，直接复用并触发同步（若用户显式选择了视角则同步切换）
                 val existing = db.ledgerDao().getLedgerByRoomIdSync(invite.roomId)
                 if (existing != null) {
                     try {
                         pullOpsSync(appCtx, existing.id)
                     } catch (_: Throwable) {
                     }
+                    if (claimId != null) {
+                        val claimed = db.aaLedgerDao().getMemberByIdSync(claimId)
+                        if (claimed != null && !claimed.isDeleted) {
+                            db.ledgerDao().updateMyMemberId(existing.id, claimId)
+                        }
+                    }
                     mainHandler.post { onResult(Result.success(existing.id)) }
                     return@execute
                 }
 
-                // 1. 先尝试从服务端拉取历史操作（顺便校验 roomToken 合法性与网络连通）
-                val (latestSeq, remoteOps) = fetchRemoteOps(baseUrl, invite.roomId, invite.roomToken, 0L)
+                // 1. 分页拉取服务端全部历史操作（顺便校验 roomToken 合法性与网络连通）
+                val allOps = ArrayList<RemoteOp>()
+                var cursor = 0L
+                var finalLatestSeq = 0L
+                while (true) {
+                    val (latestSeq, batch) = fetchRemoteOps(baseUrl, invite.roomId, invite.roomToken, cursor)
+                    finalLatestSeq = maxOf(finalLatestSeq, latestSeq)
+                    if (batch.isEmpty()) break
+                    allOps.addAll(batch)
+                    val maxBatchSeq = batch.maxOf { it.seq }
+                    if (maxBatchSeq <= cursor) break
+                    cursor = maxBatchSeq
+                    if (cursor >= latestSeq) break
+                }
 
-                // 2. 在本地事务中创建隔离 AA 账本、合并历史记录并创建当前设备成员
+                // 2. 在本地事务中创建隔离 AA 账本、合并历史记录，并认领已有成员或创建新成员
                 var newLedgerId = 0L
+                var needPushSelf = false
                 db.runInTransaction {
                     val entity = LedgerEntity(
                         invite.ledgerName.take(4).ifBlank { "AA行程" },
@@ -251,27 +327,39 @@ object AaSyncEngine {
                     entity.roomId = invite.roomId
                     entity.roomToken = invite.roomToken
                     entity.roomSecret = invite.roomSecret
-                    entity.lastSyncSeq = latestSeq
+                    entity.lastSyncSeq = finalLatestSeq
                     newLedgerId = db.ledgerDao().insert(entity)
 
-                    applyRemoteOpsLocked(db, newLedgerId, invite.roomSecret, remoteOps)
+                    applyRemoteOpsLocked(db, newLedgerId, invite.roomSecret, allOps)
 
-                    // 创建当前设备成员并绑定 myMemberId
-                    val me = LedgerMemberEntity(newLedgerId, cleanNick)
-                    db.aaLedgerDao().upsertMember(me)
-                    db.ledgerDao().updateMyMemberId(newLedgerId, me.memberId)
+                    val claimedMember = if (claimId != null) {
+                        db.aaLedgerDao().getMemberByIdSync(claimId)?.takeIf { !it.isDeleted }
+                    } else {
+                        null
+                    }
+                    if (claimedMember != null) {
+                        // 直接绑定已有成员视角，不新增重复成员、不推送新 op
+                        db.ledgerDao().updateMyMemberId(newLedgerId, claimedMember.memberId)
+                    } else {
+                        val me = LedgerMemberEntity(newLedgerId, cleanNick)
+                        db.aaLedgerDao().upsertMember(me)
+                        db.ledgerDao().updateMyMemberId(newLedgerId, me.memberId)
 
-                    val encMe = encryptMember(me, invite.roomSecret)
-                    db.aaLedgerDao().insertPendingOp(
-                        PendingOpEntity(newLedgerId, PendingOpEntity.ENTITY_MEMBER, me.memberId, encMe)
-                    )
+                        val encMe = encryptMember(me, invite.roomSecret)
+                        db.aaLedgerDao().insertPendingOp(
+                            PendingOpEntity(newLedgerId, PendingOpEntity.ENTITY_MEMBER, me.memberId, encMe)
+                        )
+                        needPushSelf = true
+                    }
                 }
 
-                // 3. 推送自己的成员加入 op
-                try {
-                    pushPendingOpsSync(appCtx, newLedgerId)
-                } catch (e: Throwable) {
-                    Log.w(TAG, "Push self member after join failed", e)
+                // 3. 仅在新建成员时推送自己的成员加入 op
+                if (needPushSelf) {
+                    try {
+                        pushPendingOpsSync(appCtx, newLedgerId)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Push self member after join failed", e)
+                    }
                 }
 
                 mainHandler.post { onResult(Result.success(newLedgerId)) }

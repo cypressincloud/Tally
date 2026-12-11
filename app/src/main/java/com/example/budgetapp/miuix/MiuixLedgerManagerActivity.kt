@@ -776,7 +776,7 @@ private fun LedgerEditDialog(
     var type by remember { mutableStateOf(initialLedger?.type ?: LedgerEntity.TYPE_NORMAL) }
     var name by remember { mutableStateOf(initialLedger?.name ?: "") }
     var description by remember { mutableStateOf(initialLedger?.description ?: "") }
-    var ownerNickname by remember { mutableStateOf("我") }
+    var ownerNickname by remember { mutableStateOf("") }
     var includeInTotal by remember { mutableStateOf(initialLedger?.includeInTotal ?: true) }
 
     // 每次打开面板时按当前模式重置表单状态
@@ -785,7 +785,7 @@ private fun LedgerEditDialog(
             type = initialLedger?.type ?: LedgerEntity.TYPE_NORMAL
             name = initialLedger?.name ?: ""
             description = initialLedger?.description ?: ""
-            ownerNickname = "我"
+            ownerNickname = ""
             includeInTotal = initialLedger?.includeInTotal ?: true
         }
     }
@@ -804,12 +804,18 @@ private fun LedgerEditDialog(
             Toast.makeText(context, "账本名称最多 4 个字", Toast.LENGTH_SHORT).show()
             return
         }
+        val trimmedNick = ownerNickname.trim()
+        if (isCreate && isAa && trimmedNick.isEmpty()) {
+            HapticUtils.reject(hostView)
+            Toast.makeText(context, "请输入你在账本内的昵称", Toast.LENGTH_SHORT).show()
+            return
+        }
         onConfirm(
             trimmed,
             description.trim(),
             type,
             if (isAa) false else includeInTotal,
-            ownerNickname.trim().ifEmpty { "我" }
+            trimmedNick
         )
     }
 
@@ -952,18 +958,18 @@ private fun LedgerEditDialog(
                 )
             }
 
-            // 新建 AA 账本时填写自己在账本内的昵称
+            // 新建 AA 账本时填写自己在账本内的昵称（必填，不预留默认昵称）
             if (isCreate && isAa) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "我在账本内的昵称",
+                        text = "我在账本内的昵称（必填）",
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     TextField(
                         value = ownerNickname,
                         onValueChange = { ownerNickname = it.replace("\n", "").take(12) },
-                        label = "例如：我、阿明",
+                        label = "请起一个昵称，例如：阿明、小王",
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

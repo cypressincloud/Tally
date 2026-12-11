@@ -219,8 +219,8 @@ object MiuixWallpaperGlass {
     private fun drawMainWallpaperBlur(
         canvas: Canvas,
         view: View,
-        screenX: Float,
-        screenY: Float,
+        windowX: Float,
+        windowY: Float,
         hostLocation: IntArray,
         destination: RectF,
         paint: Paint
@@ -230,9 +230,9 @@ object MiuixWallpaperGlass {
         val host = root.findViewById<View>(R.id.root_layout) ?: return false
         if (host.width <= 0 || host.height <= 0) return false
         val wallpaper = getBlurredWallpaper(view.context) ?: return false
-        host.getLocationOnScreen(hostLocation)
-        val left = hostLocation[0] - screenX
-        val top = hostLocation[1] - screenY
+        host.getLocationInWindow(hostLocation)
+        val left = hostLocation[0] - windowX
+        val top = hostLocation[1] - windowY
         destination.set(left, top, left + host.width, top + host.height)
         canvas.drawBitmap(wallpaper, null, destination, paint)
         return true
@@ -519,7 +519,7 @@ object MiuixWallpaperGlass {
             val save = canvas.save()
             canvas.clipPath(clipPath)
 
-            view.getLocationOnScreen(viewLoc)
+            view.getLocationInWindow(viewLoc)
             sampledScreenX = viewLoc[0]
             sampledScreenY = viewLoc[1]
             val drewBlur = drawMainWallpaperBlur(
@@ -528,7 +528,7 @@ object MiuixWallpaperGlass {
             if (!drewBlur) {
                 val blurred = getBlurredWallpaper(view.context)
                 if (blurred != null && !blurred.isRecycled) {
-                    view.getLocationOnScreen(viewLoc)
+                    view.getLocationInWindow(viewLoc)
                     val dm = view.resources.displayMetrics
                     val screenW = dm.widthPixels.coerceAtLeast(1)
                     val screenH = dm.heightPixels.coerceAtLeast(1)
@@ -559,7 +559,7 @@ object MiuixWallpaperGlass {
 
         internal fun invalidateIfMoved() {
             val view = hostRef.get() ?: return
-            view.getLocationOnScreen(viewLoc)
+            view.getLocationInWindow(viewLoc)
             if (viewLoc[0] != sampledScreenX || viewLoc[1] != sampledScreenY) {
                 sampledScreenX = viewLoc[0]
                 sampledScreenY = viewLoc[1]
@@ -583,8 +583,13 @@ object MiuixWallpaperGlass {
             val nodeH = b.height() + pad * 2
             if (nodeW <= 0 || nodeH <= 0) return false
 
-            view.getLocationOnScreen(viewLoc)
-            bgHost.getLocationOnScreen(bgLoc)
+            if (view.rootView === bgHost.rootView) {
+                view.getLocationInWindow(viewLoc)
+                bgHost.getLocationInWindow(bgLoc)
+            } else {
+                view.getLocationOnScreen(viewLoc)
+                bgHost.getLocationOnScreen(bgLoc)
+            }
             val dx = (bgLoc[0] - (viewLoc[0] + b.left) + pad).toFloat()
             val dy = (bgLoc[1] - (viewLoc[1] + b.top) + pad).toFloat()
 
@@ -640,7 +645,12 @@ object MiuixWallpaperGlass {
         tintColor: Int,
         borderColor: Int,
         blurRadiusDp: Float = NAV_GLASS_BLUR_DP,
-        borderBottomColor: Int = borderColor
+        borderBottomColor: Int = borderColor,
+        inWindowX: Float = screenX,
+        inWindowY: Float = screenY,
+        relativeToHost: Boolean = false,
+        hostWidthPx: Int = 0,
+        hostHeightPx: Int = 0
     ) {
         val w = widthPx.toInt()
         val h = heightPx.toInt()
@@ -653,8 +663,8 @@ object MiuixWallpaperGlass {
         canvas.clipPath(clipPath)
 
         var drewLive = false
-        if (drawMainWallpaperBlur(
-                canvas, hostView, screenX, screenY, IntArray(2), RectF(),
+        if (!relativeToHost && drawMainWallpaperBlur(
+                canvas, hostView, inWindowX, inWindowY, IntArray(2), RectF(),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             )
         ) {
@@ -671,17 +681,43 @@ object MiuixWallpaperGlass {
                 lastWallpaperRootRef = WeakReference(bgHost)
             }
             val bgDrawable = bgHost?.background
-            if (bgHost != null && bgDrawable != null && bgHost.width > 0 && bgHost.height > 0) {
+                ?: if (relativeToHost) loadActiveWallpaperDrawable(hostView.context) else null
+            val resolvedHostW = when {
+                relativeToHost && hostWidthPx > 0 -> hostWidthPx
+                bgHost != null && bgHost.width > 0 -> bgHost.width
+                else -> hostView.resources.displayMetrics.widthPixels
+            }
+            val resolvedHostH = when {
+                relativeToHost && hostHeightPx > 0 -> hostHeightPx
+                bgHost != null && bgHost.height > 0 -> bgHost.height
+                else -> hostView.resources.displayMetrics.heightPixels
+            }
+            if (bgDrawable != null && resolvedHostW > 0 && resolvedHostH > 0) {
                 val blurPx = TypedValue.applyDimension(
                     TypedValue.COMPLEX_UNIT_DIP, blurRadiusDp, hostView.resources.displayMetrics
                 )
                 val pad = blurPx.toInt().coerceAtMost(64)
                 val nodeW = w + pad * 2
                 val nodeH = h + pad * 2
-                val bgLoc = IntArray(2)
-                bgHost.getLocationOnScreen(bgLoc)
-                val dx = bgLoc[0] - screenX + pad
-                val dy = bgLoc[1] - screenY + pad
+                val dx: Float
+                val dy: Float
+                if (relativeToHost) {
+                    dx = -inWindowX + pad
+                    dy = -inWindowY + pad
+                } else if (bgHost != null && bgHost.rootView === hostView.rootView) {
+                    val bgLoc = IntArray(2)
+                    bgHost.getLocationInWindow(bgLoc)
+                    dx = bgLoc[0] - inWindowX + pad
+                    dy = bgLoc[1] - inWindowY + pad
+                } else if (bgHost != null) {
+                    val bgLoc = IntArray(2)
+                    bgHost.getLocationOnScreen(bgLoc)
+                    dx = bgLoc[0] - screenX + pad
+                    dy = bgLoc[1] - screenY + pad
+                } else {
+                    dx = -inWindowX + pad
+                    dy = -inWindowY + pad
+                }
 
                 try {
                     renderNode.setPosition(0, 0, nodeW, nodeH)
@@ -691,7 +727,7 @@ object MiuixWallpaperGlass {
                     val rec = renderNode.beginRecording(nodeW, nodeH)
                     try {
                         rec.translate(dx, dy)
-                        bgDrawable.setBounds(0, 0, bgHost.width, bgHost.height)
+                        bgDrawable.setBounds(0, 0, resolvedHostW, resolvedHostH)
                         bgDrawable.draw(rec)
                     } finally {
                         renderNode.endRecording()
@@ -710,12 +746,11 @@ object MiuixWallpaperGlass {
             val blurred = getBlurredWallpaper(hostView.context)
             if (blurred != null && !blurred.isRecycled) {
                 val dm = hostView.resources.displayMetrics
-                val dst = Rect(
-                    -screenX.toInt(),
-                    -screenY.toInt(),
-                    -screenX.toInt() + dm.widthPixels.coerceAtLeast(1),
-                    -screenY.toInt() + dm.heightPixels.coerceAtLeast(1)
-                )
+                val fallbackW = if (relativeToHost && hostWidthPx > 0) hostWidthPx else dm.widthPixels.coerceAtLeast(1)
+                val fallbackH = if (relativeToHost && hostHeightPx > 0) hostHeightPx else dm.heightPixels.coerceAtLeast(1)
+                val ox = if (relativeToHost) inWindowX.toInt() else inWindowX.toInt()
+                val oy = if (relativeToHost) inWindowY.toInt() else inWindowY.toInt()
+                val dst = Rect(-ox, -oy, -ox + fallbackW, -oy + fallbackH)
                 canvas.drawBitmap(blurred, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             }
         }

@@ -44,6 +44,9 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     // 只在 SERIAL_EXECUTOR 上访问。
     private static final RecentFallbackTransactions RECENT_FALLBACK_TRANSACTIONS = new RecentFallbackTransactions();
+    // AA 半静默接管：基础段延迟兜底任务与已弹窗 billId 去重集合
+    private static final Map<String, Runnable> PENDING_AA_BASIC_POPUPS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> SHOWN_AA_BILL_IDS = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
     // 匹配超级小爱卡片标题，例如 "支出38元-餐饮"、"收入120.5元-工资"
     private static final Pattern TITLE_PATTERN = Pattern.compile("(支出|收入)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*元?(?:\\s*[-—:：]\\s*(.+))?");
@@ -128,6 +131,50 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         XiaoAiCategoryMatcher.MatchResult matched = XiaoAiCategoryMatcher.matchFast(
                 context, txType, rawCategory, "");
 
+        // 方案 2（半静默确认窗）：若开启了 AA 账本接管且本次为支出，不静默写入个人账本
+        long aaTakeoverLedgerId = (txType == 0)
+                ? com.example.budgetapp.aa.AaQuickRecordHelper.resolveActiveTakeoverLedgerIdSync(context)
+                : 0L;
+        if (aaTakeoverLedgerId > 0L) {
+            if (!FloatingConfirmWindowHelper.canShowOverlay(context)) {
+                logTrack(context, "[AA接管·基础段] 未授予悬浮窗权限，无法弹出 AA 确认窗");
+                showQuickToast(context, "AA 接管记账需要开启悬浮窗权限");
+                return;
+            }
+            com.example.budgetapp.ai.TransactionDraft draft = new com.example.budgetapp.ai.TransactionDraft();
+            draft.type = 0;
+            draft.amount = amount;
+            draft.category = matched.category;
+            draft.subCategory = matched.subCategory;
+            draft.note = rawCategory;
+            draft.date = timestamp;
+            draft.ledgerId = aaTakeoverLedgerId;
+
+            if (!TextUtils.isEmpty(billId)) {
+                if (SHOWN_AA_BILL_IDS.contains(billId)) {
+                    logTrack(context, "[AA接管·基础段] billId=" + billId + " 已弹出确认窗，跳过重复");
+                    return;
+                }
+                Runnable fallbackTask = () -> {
+                    PENDING_AA_BASIC_POPUPS.remove(billId);
+                    if (SHOWN_AA_BILL_IDS.add(billId)) {
+                        FloatingConfirmWindowHelper.showDrafts(context, java.util.Collections.singletonList(draft));
+                        logTrack(context, "[AA接管·基础段兜底] 详情未在 1.8s 内到达，已弹出预选 AA 确认窗 billId=" + billId);
+                    }
+                };
+                Runnable prev = PENDING_AA_BASIC_POPUPS.put(billId, fallbackTask);
+                if (prev != null) MAIN_HANDLER.removeCallbacks(prev);
+                MAIN_HANDLER.postDelayed(fallbackTask, 1800L);
+                logTrack(context, "[AA接管·基础段] billId=" + billId + " 唤醒钱包拉详情（1.8s 未到达则自动弹出 AA 确认窗）");
+                wakeWalletToFetchDetail(context, billId, timestamp);
+                return;
+            }
+
+            FloatingConfirmWindowHelper.showDrafts(context, java.util.Collections.singletonList(draft));
+            logTrack(context, "[AA接管·基础段] 已弹出预选 AA 账本确认窗 ledgerId=" + aaTakeoverLedgerId);
+            return;
+        }
+
         int assetId = resolveAssetId(context, appName, "");
         String noteText = formatNoteWithTime(timestamp, rawCategory);
 
@@ -198,6 +245,42 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         // 第 1 步（<50ms 立即落库完整备注）：走本地缓存 -> 离线向量模型 -> 实时分类树匹配
         XiaoAiCategoryMatcher.MatchResult fast = XiaoAiCategoryMatcher.matchFast(
                 context, txType, miCategoryName, rawNote);
+
+        // 方案 2（半静默确认窗）：若开启了 AA 账本接管且本次为支出，弹出预选该 AA 账本的悬浮确认窗，不静默入个人账本
+        long aaTakeoverLedgerId = (txType == 0)
+                ? com.example.budgetapp.aa.AaQuickRecordHelper.resolveActiveTakeoverLedgerIdSync(context)
+                : 0L;
+        if (aaTakeoverLedgerId > 0L) {
+            if (!TextUtils.isEmpty(billId)) {
+                Runnable pendingTask = PENDING_AA_BASIC_POPUPS.remove(billId);
+                if (pendingTask != null) {
+                    MAIN_HANDLER.removeCallbacks(pendingTask);
+                }
+                if (!SHOWN_AA_BILL_IDS.add(billId)) {
+                    logTrack(context, "[AA接管·详情段] billId=" + billId + " 已弹过确认窗，跳过重复");
+                    return;
+                }
+            }
+            if (!FloatingConfirmWindowHelper.canShowOverlay(context)) {
+                logTrack(context, "[AA接管·详情段] 未授予悬浮窗权限，无法弹出 AA 确认窗");
+                showQuickToast(context, "AA 接管记账需要开启悬浮窗权限");
+                return;
+            }
+            String cleanRemark = !TextUtils.isEmpty(fast.remark) ? fast.remark : rawNote;
+            com.example.budgetapp.ai.TransactionDraft draft = new com.example.budgetapp.ai.TransactionDraft();
+            draft.type = 0;
+            draft.amount = amount;
+            draft.category = fast.category;
+            draft.subCategory = fast.subCategory;
+            draft.note = cleanRemark;
+            draft.date = timestamp;
+            draft.ledgerId = aaTakeoverLedgerId;
+            FloatingConfirmWindowHelper.showDrafts(context, java.util.Collections.singletonList(draft));
+            logTrack(context, String.format(Locale.CHINA,
+                    "[AA接管·详情段] billId=%s ¥%.2f 分类=%s/%s 备注=%s -> 弹出 AA 确认窗 (ledgerId=%d)",
+                    billId, amount, fast.category, fast.subCategory, cleanRemark, aaTakeoverLedgerId));
+            return;
+        }
 
         AppDatabase db = AppDatabase.getDatabase(context);
         int existingTxId = !TextUtils.isEmpty(billId) ? XiaoAiBillStore.getLocalTxId(context, billId) : -1;
@@ -575,10 +658,23 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
 
             if (validDrafts.isEmpty()) return;
 
-            // 默认模式（不静默入库）：即时弹出无障碍同款记账确认悬浮窗
-            if (!silent) {
+            // 方案 2（半静默确认窗）：若开启了 AA 账本接管，为支出草稿预选该 AA 账本并强制弹出确认窗（即使开启了 AI 兜底静默入库）
+            long aaTakeoverLedgerId = com.example.budgetapp.aa.AaQuickRecordHelper.resolveActiveTakeoverLedgerIdSync(context);
+            boolean hasAaExpenseDraft = false;
+            if (aaTakeoverLedgerId > 0L) {
+                for (com.example.budgetapp.ai.TransactionDraft d : validDrafts) {
+                    if (!d.isTransfer && d.type == 0) {
+                        d.ledgerId = aaTakeoverLedgerId;
+                        hasAaExpenseDraft = true;
+                    }
+                }
+            }
+
+            // 默认模式（不静默入库）或 AA 接管半静默模式：即时弹出无障碍同款记账确认悬浮窗
+            if (!silent || hasAaExpenseDraft) {
                 if (FloatingConfirmWindowHelper.canShowOverlay(context)) {
-                    logTrack(context, "[AI兜底] 识别到 " + validDrafts.size() + " 笔账单，即时弹出确认悬浮窗");
+                    logTrack(context, "[AI兜底] 识别到 " + validDrafts.size() + " 笔账单，即时弹出确认悬浮窗"
+                            + (hasAaExpenseDraft ? "（AA 接管预选 ledgerId=" + aaTakeoverLedgerId + "）" : ""));
                     FloatingConfirmWindowHelper.showDrafts(context, validDrafts);
                 } else {
                     logTrack(context, "[AI兜底] 未授予悬浮窗权限，回退打开 AI 记账确认页");

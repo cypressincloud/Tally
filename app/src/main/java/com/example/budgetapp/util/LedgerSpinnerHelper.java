@@ -24,15 +24,61 @@ import java.util.List;
  */
 public final class LedgerSpinnerHelper {
 
+    public interface OnLedgerSelectedListener {
+        void onLedgerSelected(@Nullable LedgerEntity ledger);
+    }
+
     public static final class Binding {
         private final List<LedgerEntity> ledgers = new ArrayList<>();
         @Nullable
         private final Spinner spinner;
         private volatile long fallbackLedgerId;
+        @Nullable
+        private OnLedgerSelectedListener listener;
 
         Binding(@Nullable Spinner spinner, long fallbackLedgerId) {
             this.spinner = spinner;
             this.fallbackLedgerId = fallbackLedgerId;
+            if (this.spinner != null) {
+                this.spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                        if (listener != null) {
+                            listener.onLedgerSelected(getSelectedLedger());
+                        }
+                    }
+
+                    @Override
+                    public void onNothingSelected(android.widget.AdapterView<?> parent) {
+                    }
+                });
+            }
+        }
+
+        public void setOnLedgerSelectedListener(@Nullable OnLedgerSelectedListener listener) {
+            this.listener = listener;
+            if (listener != null && !ledgers.isEmpty()) {
+                listener.onLedgerSelected(getSelectedLedger());
+            }
+        }
+
+        @Nullable
+        public LedgerEntity getSelectedLedger() {
+            if (spinner != null && spinner.getVisibility() == View.VISIBLE) {
+                int pos = spinner.getSelectedItemPosition();
+                if (pos >= 0 && pos < ledgers.size()) {
+                    return ledgers.get(pos);
+                }
+            }
+            for (LedgerEntity l : ledgers) {
+                if (l.id == fallbackLedgerId) return l;
+            }
+            return null;
+        }
+
+        public boolean isSelectedAaLedger() {
+            LedgerEntity selected = getSelectedLedger();
+            return selected != null && selected.isAaMode();
         }
 
         public long getSelectedLedgerId() {
@@ -49,14 +95,17 @@ public final class LedgerSpinnerHelper {
             ledgers.clear();
             if (list != null) {
                 for (LedgerEntity l : list) {
-                    // 普通记账选择器仅列出普通物理账本，AA 账本走专属行程页
-                    if (l != null && l.isNormalMode()) {
+                    // 列出所有未归档的普通账本与 AA 账本（AA 账本支持默认自己买单 + 全员均摊快捷入账）
+                    if (l != null && !l.isArchived) {
                         ledgers.add(l);
                     }
                 }
             }
             fallbackLedgerId = targetId > 0L ? targetId : LedgerManager.DEFAULT_LEDGER_ID;
-            if (spinner == null) return;
+            if (spinner == null) {
+                if (listener != null) listener.onLedgerSelected(getSelectedLedger());
+                return;
+            }
             List<String> labels = new ArrayList<>();
             int selectedIdx = 0;
             for (int i = 0; i < ledgers.size(); i++) {
@@ -67,15 +116,55 @@ public final class LedgerSpinnerHelper {
                     selectedIdx = i;
                 }
             }
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(
+            ArrayAdapter<String> adapter = new ArrayAdapter<String>(
                     spinner.getContext(),
-                    android.R.layout.simple_spinner_item,
+                    com.example.budgetapp.R.layout.item_spinner_asset,
+                    com.example.budgetapp.R.id.tv_asset_name,
                     labels
-            );
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            ) {
+                private View bindItemView(int position, @Nullable View convertView, @NonNull ViewGroup parent, boolean isDropdown) {
+                    View v = convertView;
+                    if (v == null) {
+                        v = android.view.LayoutInflater.from(getContext())
+                                .inflate(com.example.budgetapp.R.layout.item_spinner_asset, parent, false);
+                    }
+                    View ivIcon = v.findViewById(com.example.budgetapp.R.id.iv_asset_icon);
+                    if (ivIcon != null) {
+                        ivIcon.setVisibility(View.GONE);
+                    }
+                    android.widget.TextView tv = v.findViewById(com.example.budgetapp.R.id.tv_asset_name);
+                    if (tv != null) {
+                        tv.setText(getItem(position));
+                        boolean isSelected = isDropdown && position == spinner.getSelectedItemPosition();
+                        int colorRes = isSelected
+                                ? com.example.budgetapp.R.color.app_blue
+                                : com.example.budgetapp.R.color.text_primary;
+                        tv.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(getContext(), colorRes));
+                        tv.setTypeface(null, isSelected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                    }
+                    return v;
+                }
+
+                @NonNull
+                @Override
+                public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+                    // ListPopupWindow 渲染下拉项时会调用 getView(parent instanceof ListView)
+                    boolean inPopupList = parent instanceof android.widget.ListView;
+                    return bindItemView(position, convertView, parent, inPopupList);
+                }
+
+                @Override
+                public View getDropDownView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+                    return bindItemView(position, convertView, parent, true);
+                }
+            };
             spinner.setAdapter(adapter);
+            AssetSpinnerAdapter.limitDropDownHeight(spinner);
             if (selectedIdx >= 0 && selectedIdx < labels.size()) {
                 spinner.setSelection(selectedIdx);
+            }
+            if (listener != null) {
+                listener.onLedgerSelected(getSelectedLedger());
             }
         }
     }
@@ -111,29 +200,37 @@ public final class LedgerSpinnerHelper {
         }
 
         ViewGroup parent = (ViewGroup) anchorView.getParent();
-        Spinner spLedger = new Spinner(themeCtx);
+        Spinner spLedger = new Spinner(themeCtx, Spinner.MODE_DROPDOWN);
+        spLedger.setGravity(android.view.Gravity.CENTER_VERTICAL);
         if (anchorView.getBackground() != null && anchorView.getBackground().getConstantState() != null) {
             spLedger.setBackground(anchorView.getBackground().getConstantState().newDrawable(themeCtx.getResources()).mutate());
+        } else {
+            spLedger.setBackgroundResource(com.example.budgetapp.R.drawable.bg_input_field);
         }
-        int padH = anchorView.getPaddingLeft();
-        int padV = Math.max(anchorView.getPaddingTop(), (int) (8 * themeCtx.getResources().getDisplayMetrics().density));
-        spLedger.setPadding(padH, padV, anchorView.getPaddingRight(), padV);
+        float density = themeCtx.getResources().getDisplayMetrics().density;
+        int defaultPadH = (int) (12 * density);
+        int padL = anchorView.getPaddingLeft() > 0 ? anchorView.getPaddingLeft() : defaultPadH;
+        int padR = anchorView.getPaddingRight() > 0 ? anchorView.getPaddingRight() : defaultPadH;
+        spLedger.setPadding(padL, anchorView.getPaddingTop(), padR, anchorView.getPaddingBottom());
 
         ViewGroup.LayoutParams lp;
         ViewGroup.LayoutParams anchorLp = anchorView.getLayoutParams();
+        int defaultBottomMargin = (int) (16 * density);
         if (anchorLp instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams src = (LinearLayout.LayoutParams) anchorLp;
             LinearLayout.LayoutParams dst = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    src.height > 0 ? src.height : ViewGroup.LayoutParams.WRAP_CONTENT
+                    src.height > 0 ? src.height : (int) (56 * density)
             );
-            dst.setMargins(src.leftMargin, src.topMargin, src.rightMargin, (int) (8 * themeCtx.getResources().getDisplayMetrics().density));
+            int bottomMargin = src.bottomMargin > 0 ? src.bottomMargin : defaultBottomMargin;
+            dst.setMargins(src.leftMargin, src.topMargin, src.rightMargin, bottomMargin);
             lp = dst;
         } else {
-            lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (56 * density));
         }
         int index = parent.indexOfChild(anchorView);
         parent.addView(spLedger, Math.max(0, index), lp);
+        com.example.budgetapp.miuix.MiuixViewStyler.styleSpinner(themeCtx, spLedger);
 
         Binding binding = new Binding(spLedger, LedgerManager.DEFAULT_LEDGER_ID);
         Handler mainHandler = new Handler(Looper.getMainLooper());

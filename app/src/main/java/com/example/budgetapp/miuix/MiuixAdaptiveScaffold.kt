@@ -79,7 +79,10 @@ import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -144,6 +147,12 @@ private class MiuixDialogHostState {
 
 private val LocalMiuixDialogHost = compositionLocalOf<MiuixDialogHostState?> { null }
 
+internal class MiuixPageCoordsHolder {
+    var coords: LayoutCoordinates? = null
+}
+
+private val LocalMiuixWallpaperPageCoords = compositionLocalOf<MiuixPageCoordsHolder?> { null }
+
 /**
  * Reusable real-time 120fps GPU frosted glass Modifier for any Compose component
  * (cards, circular top-bar buttons, text fields, buttons, segmented bars).
@@ -179,31 +188,62 @@ fun Modifier.miuixLiveGlass(
             RenderNode("miuix_live_glass_mod")
         } else null
     }
-    var screenX by remember { mutableFloatStateOf(0f) }
-    var screenY by remember { mutableFloatStateOf(0f) }
+    val pageCoordsHolder = LocalMiuixWallpaperPageCoords.current
+    val myCoordsHolder = remember { MiuixPageCoordsHolder() }
 
     this
         .onGloballyPositioned { coords ->
-            val pos = coords.positionOnScreen()
-            screenX = pos.x
-            screenY = pos.y
+            myCoordsHolder.coords = coords
         }
         .drawBehind {
+            val myCoords = myCoordsHolder.coords?.takeIf { it.isAttached } ?: return@drawBehind
+            val pageCoords = pageCoordsHolder?.coords?.takeIf { it.isAttached }
             val rPx = if (isCircle) size.minDimension * 0.5f else fixedRadiusPx
-            MiuixWallpaperGlass.drawLiveGlassOnCanvas(
-                canvas = drawContext.canvas.nativeCanvas,
-                hostView = hostView,
-                renderNode = renderNode,
-                widthPx = size.width,
-                heightPx = size.height,
-                screenX = screenX,
-                screenY = screenY,
-                radiusPx = rPx,
-                tintColor = resolvedTint,
-                borderColor = resolvedBorderTop,
-                blurRadiusDp = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP,
-                borderBottomColor = resolvedBorderBottom
-            )
+            val samePageHierarchy = pageCoords != null &&
+                pageCoords.findRootCoordinates() === myCoords.findRootCoordinates()
+
+            if (samePageHierarchy && pageCoords != null) {
+                val localPos = pageCoords.localPositionOf(myCoords, Offset.Zero)
+                MiuixWallpaperGlass.drawLiveGlassOnCanvas(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    hostView = hostView,
+                    renderNode = renderNode,
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    screenX = localPos.x,
+                    screenY = localPos.y,
+                    radiusPx = rPx,
+                    tintColor = resolvedTint,
+                    borderColor = resolvedBorderTop,
+                    blurRadiusDp = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP,
+                    borderBottomColor = resolvedBorderBottom,
+                    inWindowX = localPos.x,
+                    inWindowY = localPos.y,
+                    relativeToHost = true,
+                    hostWidthPx = pageCoords.size.width,
+                    hostHeightPx = pageCoords.size.height
+                )
+            } else {
+                val winPos = myCoords.positionInWindow()
+                val scrPos = myCoords.positionOnScreen()
+                MiuixWallpaperGlass.drawLiveGlassOnCanvas(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    hostView = hostView,
+                    renderNode = renderNode,
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    screenX = scrPos.x,
+                    screenY = scrPos.y,
+                    radiusPx = rPx,
+                    tintColor = resolvedTint,
+                    borderColor = resolvedBorderTop,
+                    blurRadiusDp = MiuixWallpaperGlass.NAV_GLASS_BLUR_DP,
+                    borderBottomColor = resolvedBorderBottom,
+                    inWindowX = winPos.x,
+                    inWindowY = winPos.y,
+                    relativeToHost = false
+                )
+            }
         }
 }
 
@@ -667,6 +707,7 @@ fun MiuixAdaptiveScaffold(
         MiuixTheme(colors = effectiveScheme) {
             val hazeState = remember { HazeState() }
             val dialogHost = remember { MiuixDialogHostState() }
+            val pageCoordsHolder = remember { MiuixPageCoordsHolder() }
             val hazeStyle = remember(bgColor, isCustomBg, isDark, scrollProgress) {
                 val tintAlpha = if (isCustomBg) {
                     (if (isDark) 0.30f else 0.36f) * scrollProgress
@@ -679,7 +720,12 @@ fun MiuixAdaptiveScaffold(
                 )
             }
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalMiuixWallpaperPageCoords provides pageCoordsHolder) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { pageCoordsHolder.coords = it }
+            ) {
                 // Full-screen background + scrollable content wrapped as Haze source
                 Box(
                     modifier = Modifier
@@ -861,6 +907,7 @@ fun MiuixAdaptiveScaffold(
                         )
                     }
                 }
+            }
             }
         }
     }
