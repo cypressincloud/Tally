@@ -205,12 +205,8 @@ private fun MiuixLedgerManagerScreen(
                 )
             }
         ) { paddingValues, listState ->
-            val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
-            val bareHintColor = if (isCustomBg) {
-                if (MiuixWallpaperGlass.shouldUseLightBareText(context)) Color(0xEBFFFFFF) else Color(0xCC1F1F1F)
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            }
+            val bareHintColor = miuixBareWallpaperTextColor(isSecondary = true)
+            val bareHintShadow = miuixBareWallpaperShadow()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -318,14 +314,20 @@ private fun MiuixLedgerManagerScreen(
                         ) {
                             Text(
                                 text = "已归档账本 (${archivedLedgers.size})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = bareHintColor
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = bareHintColor,
+                                    shadow = bareHintShadow
+                                )
                             )
                             Text(
                                 text = if (showArchived) "收起" else "展开",
-                                fontSize = 12.sp,
-                                color = MiuixTheme.colorScheme.primary
+                                style = androidx.compose.ui.text.TextStyle(
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    shadow = bareHintShadow
+                                )
                             )
                         }
                     }
@@ -405,8 +407,11 @@ private fun MiuixLedgerManagerScreen(
                 item(key = "footer_hint") {
                     Text(
                         text = "点击任意账本立即切换；长按底部「记账」图标可随时回到此页",
-                        fontSize = 12.sp,
-                        color = bareHintColor,
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontSize = 12.sp,
+                            color = bareHintColor,
+                            shadow = bareHintShadow
+                        ),
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }

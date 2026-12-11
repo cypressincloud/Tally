@@ -899,28 +899,44 @@ fun MiuixAdaptiveScaffold(
                             .background(bgColor)
                     }).alpha(if (hasActiveDialog) 0.42f else 1f)
 
-                    val topBarScheme = if (isCustomBg) {
-                        val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
-                        val bareOnSurface = if (useLightBare) Color(0xF8FFFFFF) else Color(0xEB111111)
-                        MiuixTheme.colorScheme.copy(onSurface = bareOnSurface)
+                    val bareTitleColor = if (isCustomBg) {
+                        miuixBareWallpaperTextColor(isSecondary = false)
                     } else {
-                        MiuixTheme.colorScheme
+                        MiuixTheme.colorScheme.onSurface
                     }
-                    MiuixTheme(colors = topBarScheme) {
+                    val bareTitleShadow = if (isCustomBg) miuixBareWallpaperShadow() else null
+                    val baseColors = MiuixTheme.colorScheme
+                    val baseTextStyles = MiuixTheme.textStyles
+                    val topBarTextStyles = remember(baseTextStyles, bareTitleShadow) {
+                        if (bareTitleShadow != null) {
+                            baseTextStyles.copy(main = baseTextStyles.main.copy(shadow = bareTitleShadow))
+                        } else {
+                            baseTextStyles
+                        }
+                    }
+                    MiuixTheme(colors = baseColors, textStyles = topBarTextStyles) {
                         TopAppBar(
                             title = title,
+                            titleColor = bareTitleColor,
+                            largeTitleColor = bareTitleColor,
                             color = Color.Transparent,
                             scrollBehavior = scrollBehavior,
                             modifier = topBarModifier,
                             navigationIcon = {
-                                MiuixTopBarCircleButton(
-                                    imageVector = MiuixIcons.Regular.ChevronBackward,
-                                    contentDescription = "返回",
-                                    onClick = onBack,
-                                    modifier = Modifier.padding(start = MiuixTopBarActionEdgePadding)
-                                )
+                                MiuixTheme(colors = baseColors, textStyles = baseTextStyles) {
+                                    MiuixTopBarCircleButton(
+                                        imageVector = MiuixIcons.Regular.ChevronBackward,
+                                        contentDescription = "返回",
+                                        onClick = onBack,
+                                        modifier = Modifier.padding(start = MiuixTopBarActionEdgePadding)
+                                    )
+                                }
                             },
-                            actions = actions
+                            actions = {
+                                MiuixTheme(colors = baseColors, textStyles = baseTextStyles) {
+                                    actions()
+                                }
+                            }
                         )
                     }
                 }
@@ -931,9 +947,52 @@ fun MiuixAdaptiveScaffold(
 }
 
 /**
+ * 与明细模块 `MiuixViewStyler.applyBareWallpaperText` 完全一致的裸露壁纸文字颜色：
+ * - 浅色模式：主文字 `#F8FFFFFF`，次文字 `#E0FFFFFF`
+ * - 深色模式：主文字 `#EB111111`，次文字 `#C2222222`
+ */
+@Composable
+fun miuixBareWallpaperTextColor(isSecondary: Boolean = false): Color {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg) {
+        return if (isSecondary) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else {
+            MiuixTheme.colorScheme.onSurface
+        }
+    }
+    val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
+    return if (useLightBare) {
+        if (isSecondary) Color(0xE0FFFFFF) else Color(0xF8FFFFFF)
+    } else {
+        if (isSecondary) Color(0xC2222222) else Color(0xEB111111)
+    }
+}
+
+/**
+ * 与明细模块 `MiuixViewStyler.applyBareWallpaperText` 完全一致的裸露浅色文字阴影：
+ * `radius = 3dp`, `dy = 1dp`, `color = #66000000`；非自定义背景或深色文字时返回 `null`。
+ */
+@Composable
+fun miuixBareWallpaperShadow(): Shadow? {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    if (!isCustomBg || !MiuixWallpaperGlass.shouldUseLightBareText(context)) return null
+    val density = LocalDensity.current
+    return remember(density) {
+        Shadow(
+            color = Color(0x66000000),
+            offset = Offset(0f, with(density) { 1.dp.toPx() }),
+            blurRadius = with(density) { 3.dp.toPx() }
+        )
+    }
+}
+
+/**
  * Package-level drop-in replacement for Miuix `SmallTitle` that adapts bare-on-wallpaper
  * section titles to the user's custom-wallpaper bare-text color setting (Auto / Dark / Light),
- * adding a subtle soft shadow when light text is active for legibility over bright highlights.
+ * adding the exact same shadow as DetailsFragment when light text is active.
  */
 @Composable
 fun SmallTitle(
@@ -953,29 +1012,16 @@ fun SmallTitle(
         )
         return
     }
-    val useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context)
-    val resolvedColor = if (useLightBare) Color(0xEBFFFFFF) else Color(0xCC1F1F1F)
-    val style = if (useLightBare) {
-        TextStyle(
+    val resolvedColor = miuixBareWallpaperTextColor(isSecondary = true)
+    val shadow = miuixBareWallpaperShadow()
+    Text(
+        text = text,
+        style = TextStyle(
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = resolvedColor,
-            shadow = Shadow(
-                color = Color(0x66000000),
-                offset = Offset(0f, 1.5f),
-                blurRadius = 4f
-            )
-        )
-    } else {
-        TextStyle(
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = resolvedColor
-        )
-    }
-    Text(
-        text = text,
-        style = style,
+            shadow = shadow
+        ),
         modifier = modifier.padding(insideMargin)
     )
 }
