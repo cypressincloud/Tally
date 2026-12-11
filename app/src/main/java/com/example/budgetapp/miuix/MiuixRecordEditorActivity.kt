@@ -167,7 +167,14 @@ private fun MiuixRecordEditorScreen(
     val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
     val allLedgers by viewModel.allLedgers.observeAsState(emptyList())
-    val normalLedgers = remember(allLedgers) { allLedgers.filter { it.isNormalMode } }
+    val isEditMode = editTxId > 0
+    val selectableLedgers = remember(allLedgers, isEditMode) {
+        if (isEditMode) {
+            allLedgers.filter { it.isNormalMode }
+        } else {
+            allLedgers.filter { !it.isArchived }
+        }
+    }
     val isMultiLedgerEnabled = remember(context) {
         com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(context)
     }
@@ -175,7 +182,6 @@ private fun MiuixRecordEditorScreen(
     val existingTx = remember(editTxId, allTransactions) {
         if (editTxId > 0) allTransactions.firstOrNull { it.id == editTxId } else null
     }
-    val isEditMode = editTxId > 0
 
     val isAssetEnabled = remember { assistantConfig.isAssetsEnabled }
     val isBudgetFeatureEnabled = remember { prefs.getBoolean("is_budget_enabled", false) }
@@ -212,6 +218,19 @@ private fun MiuixRecordEditorScreen(
     var selectedAssetIndex by remember { mutableIntStateOf(0) }
     var selectedLedgerId by remember { mutableLongStateOf(com.example.budgetapp.util.LedgerManager.DEFAULT_LEDGER_ID) }
     var ledgerInitialized by remember { mutableStateOf(false) }
+    val selectedLedgerEntity = remember(selectableLedgers, selectedLedgerId) {
+        selectableLedgers.firstOrNull { it.id == selectedLedgerId }
+    }
+    val isAaLedgerSelected = !isEditMode && isMultiLedgerEnabled && (selectedLedgerEntity?.isAaMode == true)
+    LaunchedEffect(isAaLedgerSelected) {
+        if (isAaLedgerSelected && typeTabIndex != 0) {
+            typeTabIndex = 0
+            if (!expenseCategories.contains(selectedCategory)) {
+                selectedCategory = expenseCategories.firstOrNull() ?: "餐饮"
+                selectedSubCategory = ""
+            }
+        }
+    }
     var timestampMillis by remember {
         val cal = Calendar.getInstance().apply {
             set(Calendar.YEAR, initialDate.year)
@@ -336,6 +355,51 @@ private fun MiuixRecordEditorScreen(
         val assetId = if (isAssetEnabled && selectedAssetIndex in selectableAssets.indices) {
             selectableAssets[selectedAssetIndex].id
         } else 0
+
+        // AA 账本快捷入账分流：默认自己买单 + 全员均摊，不写入个人 transactions 与资产余额
+        val liveTargetLedger = selectableLedgers.firstOrNull { it.id == selectedLedgerId }
+        if (!isEditMode && isMultiLedgerEnabled && liveTargetLedger != null && liveTargetLedger.isAaMode) {
+            if (txType != 0) {
+                Toast.makeText(context, "AA 账本仅支持记录支出", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val appCtx = context.applicationContext
+            val aaLedgerId = liveTargetLedger.id
+            val aaSub = selectedSubCategory
+            val aaRemark = remarkText.trim()
+            com.example.budgetapp.util.HapticUtils.confirm(hostView)
+            com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute {
+                val res = try {
+                    com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                        appCtx,
+                        aaLedgerId,
+                        amount,
+                        finalCategory,
+                        aaSub,
+                        aaRemark.ifEmpty { finalCategory },
+                        aaRemark,
+                        timestampMillis
+                    )
+                } catch (e: Throwable) {
+                    android.util.Log.e("MiuixRecordEditor", "insertQuickAaExpenseSync failed", e)
+                    null
+                }
+                Handler(Looper.getMainLooper()).post {
+                    if (res != null) {
+                        val tip = String.format(
+                            Locale.CHINA,
+                            "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                            res.ledgerName, amount, res.payerName, res.memberCount
+                        )
+                        Toast.makeText(appCtx, tip, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(appCtx, "记入 AA 账本失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                    }
+                    onFinish()
+                }
+            }
+            return
+        }
 
         val noteText = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(timestampMillis))
         val newTx = Transaction(
@@ -740,8 +804,8 @@ private fun MiuixRecordEditorScreen(
                             }
                         }
                     )
-                    if (isMultiLedgerEnabled && normalLedgers.isNotEmpty()) {
-                        val selectedLedgerIdx = normalLedgers.indexOfFirst { it.id == selectedLedgerId }.coerceAtLeast(0)
+                    if (isMultiLedgerEnabled && selectableLedgers.isNotEmpty()) {
+                        val selectedLedgerIdx = selectableLedgers.indexOfFirst { it.id == selectedLedgerId }.coerceAtLeast(0)
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,
@@ -749,17 +813,29 @@ private fun MiuixRecordEditorScreen(
                         )
                         SuperDropdown(
                             title = "所属账本",
-                            items = normalLedgers.map { ledger -> ledger.name },
+                            items = selectableLedgers.map { ledger ->
+                                if (ledger.isAaMode) "${ledger.name} (AA)" else ledger.name
+                            },
                             selectedIndex = selectedLedgerIdx,
                             onSelectedIndexChange = { idx ->
-                                if (idx in normalLedgers.indices) {
-                                    selectedLedgerId = normalLedgers[idx].id
+                                if (idx in selectableLedgers.indices) {
+                                    selectedLedgerId = selectableLedgers[idx].id
                                     ledgerInitialized = true
                                 }
                             }
                         )
+                        if (isAaLedgerSelected) {
+                            Text(
+                                text = "AA 账本快捷记账：默认自己买单 · 全员均摊，仅记录支出且不直接变动个人资产余额",
+                                fontSize = 12.sp,
+                                color = Color(0xFFE66A2C),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                        }
                     }
-                    if (isAssetEnabled && selectableAssets.isNotEmpty()) {
+                    if (!isAaLedgerSelected && isAssetEnabled && selectableAssets.isNotEmpty()) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,
@@ -772,7 +848,7 @@ private fun MiuixRecordEditorScreen(
                             onSelectedIndexChange = { selectedAssetIndex = it }
                         )
                     }
-                    if (isPhotoBackupEnabled || photoPath.isNotEmpty()) {
+                    if (!isAaLedgerSelected && (isPhotoBackupEnabled || photoPath.isNotEmpty())) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,

@@ -111,11 +111,14 @@ internal class MiuixNavStackState<T>(initialRoute: T) {
 internal fun <T> rememberMiuixNavStackState(initialRoute: T): MiuixNavStackState<T> =
     remember { MiuixNavStackState(initialRoute) }
 
-private fun Modifier.blockBehindInput(): Modifier =
+private fun Modifier.blockInputWhen(blocked: () -> Boolean): Modifier =
     pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (blocked()) {
+                    event.changes.forEach { it.consume() }
+                }
             }
         }
     }
@@ -132,11 +135,26 @@ internal fun <T> MiuixNavStackHost(
     content: @Composable (route: T) -> Unit,
 ) {
     val progress = remember { Animatable(1f) }
+    var activeTransitionId by remember { mutableIntStateOf(state.transitionId) }
+
+    val readProgress: () -> Float = {
+        if (activeTransitionId != state.transitionId) {
+            when (state.direction) {
+                MiuixNavDirection.PUSH -> 0f
+                MiuixNavDirection.POP -> 1f
+                MiuixNavDirection.IDLE -> 1f
+            }
+        } else {
+            progress.value
+        }
+    }
 
     LaunchedEffect(state.transitionId) {
+        val tid = state.transitionId
         when (state.direction) {
             MiuixNavDirection.PUSH -> {
                 progress.snapTo(0f)
+                activeTransitionId = tid
                 progress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
@@ -148,6 +166,7 @@ internal fun <T> MiuixNavStackHost(
             }
             MiuixNavDirection.POP -> {
                 progress.snapTo(1f)
+                activeTransitionId = tid
                 progress.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(
@@ -161,6 +180,7 @@ internal fun <T> MiuixNavStackHost(
             }
             MiuixNavDirection.IDLE -> {
                 progress.snapTo(1f)
+                activeTransitionId = tid
             }
         }
     }
@@ -172,7 +192,6 @@ internal fun <T> MiuixNavStackHost(
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val dir = state.direction
-        val animValue = progress.value
         val stackSize = state.stack.size
         val popping = state.poppingEntry
 
@@ -191,12 +210,15 @@ internal fun <T> MiuixNavStackHost(
                     MiuixNavDirection.POP -> !isTop
                     MiuixNavDirection.IDLE -> !isTop
                 }
-                val interactive = dir == MiuixNavDirection.IDLE && isTop
+                val isBlocked by androidx.compose.runtime.rememberUpdatedState(
+                    !(dir == MiuixNavDirection.IDLE && isTop)
+                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val animValue = readProgress()
                             when {
                                 isEnteringTop -> {
                                     translationX = widthPx * (1f - animValue)
@@ -216,22 +238,26 @@ internal fun <T> MiuixNavStackHost(
                                 }
                             }
                         }
-                        .then(if (interactive) Modifier else Modifier.blockBehindInput())
+                        .blockInputWhen { isBlocked }
                 ) {
                     content(entry.route)
 
                     // Subtle left-edge depth shadow on the incoming page during push.
-                    if (isEnteringTop && animValue < 0.999f) {
+                    if (isEnteringTop) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .width(12.dp)
-                                .graphicsLayer { translationX = -size.width }
+                                .graphicsLayer {
+                                    val animValue = readProgress()
+                                    translationX = -size.width
+                                    alpha = if (animValue < 0.999f) 1f - animValue * 0.5f else 0f
+                                }
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.08f * (1f - animValue * 0.5f))
+                                            Color.Black.copy(alpha = 0.08f)
                                         )
                                     )
                                 )
@@ -239,11 +265,15 @@ internal fun <T> MiuixNavStackHost(
                     }
 
                     // Dim scrim over the previous page as the new page slides over it.
-                    if (isUnderlay && animValue > 0.001f) {
+                    if (isUnderlay) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = NAV_DIM_MAX_ALPHA * animValue))
+                                .graphicsLayer {
+                                    val animValue = readProgress()
+                                    alpha = if (animValue > 0.001f) NAV_DIM_MAX_ALPHA * animValue else 0f
+                                }
+                                .background(Color.Black)
                         )
                     }
                 }
@@ -257,28 +287,31 @@ internal fun <T> MiuixNavStackHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val animValue = readProgress()
                             translationX = widthPx * (1f - animValue)
                         }
-                        .blockBehindInput()
+                        .blockInputWhen { true }
                 ) {
                     content(popping.route)
 
-                    if (animValue > 0.001f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .width(12.dp)
-                                .graphicsLayer { translationX = -size.width }
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.Black.copy(alpha = 0.08f * animValue)
-                                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(12.dp)
+                            .graphicsLayer {
+                                val animValue = readProgress()
+                                translationX = -size.width
+                                alpha = if (animValue > 0.001f) animValue else 0f
+                            }
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.08f)
                                     )
                                 )
-                        )
-                    }
+                            )
+                    )
                 }
             }
         }

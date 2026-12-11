@@ -109,6 +109,24 @@ public class FinanceViewModel extends AndroidViewModel {
      */
     public void addTransactionWithAssetSync(Transaction transaction) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
+            // 兜底保护：若目标账本为 AA 账本且为支出，自动分流写入 split_expenses 并触发云端同步，绝不误入个人 transactions
+            if (transaction != null && transaction.ledgerId > 0L && transaction.type == 0) {
+                LedgerEntity targetLedger = ledgerDao.getLedgerByIdSync(transaction.ledgerId);
+                if (targetLedger != null && targetLedger.isAaMode()) {
+                    com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                            getApplication(),
+                            transaction.ledgerId,
+                            transaction.amount,
+                            transaction.category,
+                            transaction.subCategory,
+                            transaction.note,
+                            transaction.remark,
+                            transaction.date
+                    );
+                    notifyWidgetUpdate();
+                    return;
+                }
+            }
             database.runInTransaction(() -> {
                 // 1. 处理己方支付账户（如微信、支付宝）的资产变更
                 if (transaction.assetId != 0) {
@@ -1018,8 +1036,10 @@ public class FinanceViewModel extends AndroidViewModel {
             database.runInTransaction(() -> {
                 String cleanName = name != null ? name.trim() : "";
                 String cleanDesc = description != null ? description.trim() : "";
-                String cleanNick = (ownerNickname != null && !ownerNickname.trim().isEmpty())
-                        ? ownerNickname.trim() : "我";
+                String cleanNick = ownerNickname != null ? ownerNickname.trim() : "";
+                if (cleanName.isEmpty() || cleanNick.isEmpty()) {
+                    return;
+                }
                 LedgerEntity entity = new LedgerEntity(cleanName, cleanDesc, LedgerEntity.TYPE_AA, false);
                 entity.sortOrder = ledgerDao.countAllLedgersSync();
                 long newId = ledgerDao.insert(entity);

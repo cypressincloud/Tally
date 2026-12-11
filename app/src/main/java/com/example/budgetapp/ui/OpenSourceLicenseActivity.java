@@ -119,6 +119,18 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                         "https://github.com/material-components/material-components-android"
                 ),
                 new LicenseItem(
+                        "OkHttp (Square)",
+                        "Apache 2.0",
+                        "HTTP/2 与 WebSocket 网络客户端（AA 多人实时同步与云端接口通信）",
+                        "https://github.com/square/okhttp"
+                ),
+                new LicenseItem(
+                        "ZXing (Zebra Crossing)",
+                        "Apache 2.0",
+                        "AA 多人邀请二维码生成与相册图片识码解码引擎",
+                        "https://github.com/zxing/zxing"
+                ),
+                new LicenseItem(
                         "MPAndroidChart",
                         "Apache 2.0",
                         "收支统计图表与可视化展示",
@@ -183,6 +195,12 @@ public class OpenSourceLicenseActivity extends AppCompatActivity {
                         "Apache 2.0",
                         "澎湃 OS 小爱自动记账接管与 AI 记账劫持模块编译期接口",
                         "https://github.com/rovo89/XposedBridge"
+                ),
+                new LicenseItem(
+                        "Cloudflare Workers & Wrangler",
+                        "Apache 2.0",
+                        "AA 多人同步边缘计算服务端模板与 SQLite Durable Objects 运行时支持",
+                        "https://github.com/cloudflare/workers-sdk"
                 )
         );
     }

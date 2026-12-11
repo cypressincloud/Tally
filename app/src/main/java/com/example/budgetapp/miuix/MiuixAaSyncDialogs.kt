@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -128,7 +131,9 @@ fun AaServerConfigDialog(
 
 /**
  * 扫码 / 口令加入 AA 房间弹窗（原生 Miuix WindowDialog）
+ * 支持「认领房间已有成员视角」或「新建我的昵称」两种加入方式。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AaJoinRoomDialog(
     show: Boolean,
@@ -143,13 +148,64 @@ fun AaJoinRoomDialog(
     var nickname by remember { mutableStateOf("") }
     var joining by remember { mutableStateOf(false) }
 
+    // 身份模式：true = 认领已有成员视角，false = 新建昵称
+    var useExistingMember by remember { mutableStateOf(false) }
+    var remoteMembers by remember { mutableStateOf<List<AaSyncEngine.RemoteMemberPreview>>(emptyList()) }
+    var loadingMembers by remember { mutableStateOf(false) }
+    var membersLoadError by remember { mutableStateOf<String?>(null) }
+    var selectedMemberId by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(show, initialLink) {
-        if (show && initialLink.isNotBlank()) {
-            linkText = initialLink
+        if (show) {
+            if (initialLink.isNotBlank()) {
+                linkText = initialLink
+            }
+        } else {
+            joining = false
         }
     }
 
     val parsedInvite = remember(linkText) { AaCrypto.parseInviteLink(linkText) }
+    val serverConfigured = AaSyncConfig.isConfigured(context)
+
+    // 链接解析成功后自动只读预拉取房间已有成员列表
+    LaunchedEffect(show, parsedInvite?.roomId, parsedInvite?.roomToken, parsedInvite?.roomSecret, serverConfigured, reloadNonce) {
+        if (!show || parsedInvite == null || !serverConfigured) {
+            remoteMembers = emptyList()
+            selectedMemberId = null
+            loadingMembers = false
+            membersLoadError = null
+            return@LaunchedEffect
+        }
+        loadingMembers = true
+        membersLoadError = null
+        AaSyncEngine.previewRoomMembers(context, parsedInvite) { res ->
+            loadingMembers = false
+            res.onSuccess { list ->
+                remoteMembers = list
+                membersLoadError = null
+                if (selectedMemberId != null && list.none { it.memberId == selectedMemberId }) {
+                    selectedMemberId = null
+                }
+                if (list.isNotEmpty() && selectedMemberId == null) {
+                    selectedMemberId = list.first().memberId
+                }
+            }.onFailure { err ->
+                remoteMembers = emptyList()
+                membersLoadError = err.message ?: "获取成员列表失败"
+            }
+        }
+    }
+
+    val duplicateExistingMember = remember(nickname, remoteMembers, useExistingMember) {
+        val clean = nickname.trim()
+        if (!useExistingMember && clean.isNotEmpty()) {
+            remoteMembers.firstOrNull { it.nickname.equals(clean, ignoreCase = true) }
+        } else {
+            null
+        }
+    }
 
     val qrImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -175,7 +231,7 @@ fun AaJoinRoomDialog(
     WindowDialog(
         show = show,
         title = "加入多人 AA 账本",
-        summary = "粘贴好友发来的邀请链接或从相册识码，端到端密钥仅在本地解密。",
+        summary = "粘贴好友发来的邀请链接或从相册识码，可认领已有成员视角或新建昵称加入。",
         onDismissRequest = { if (!joining) onDismiss() }
     ) {
         Column(
@@ -185,7 +241,7 @@ fun AaJoinRoomDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp)
+                    .heightIn(max = 400.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -232,23 +288,206 @@ fun AaJoinRoomDialog(
                         fontWeight = FontWeight.Medium,
                         color = Color(0xFF2E9E5B)
                     )
-                } else if (linkText.isNotBlank()) {
-                    Text(
-                        text = "口令格式无效，请检查是否完整复制",
-                        fontSize = 12.sp,
-                        color = Color(0xFFE66A2C)
+
+                    // 二选一身份绑定方式：认领已有成员视角 / 新建我的昵称
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 11.dp,
+                                    fallbackBg = if (!useExistingMember) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                    },
+                                    highlighted = !useExistingMember
+                                )
+                                .clickable {
+                                    HapticUtils.tap(hostView)
+                                    useExistingMember = false
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "新建我的昵称",
+                                fontSize = 13.sp,
+                                fontWeight = if (!useExistingMember) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (!useExistingMember) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 11.dp,
+                                    fallbackBg = if (useExistingMember) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                    },
+                                    highlighted = useExistingMember
+                                )
+                                .clickable {
+                                    HapticUtils.tap(hostView)
+                                    useExistingMember = true
+                                    if (remoteMembers.isEmpty() && !loadingMembers && serverConfigured) {
+                                        reloadNonce++
+                                    }
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (remoteMembers.isNotEmpty()) "选择已有成员 (${remoteMembers.size})" else "选择已有成员",
+                                fontSize = 13.sp,
+                                fontWeight = if (useExistingMember) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (useExistingMember) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (useExistingMember) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 12.dp,
+                                    fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                )
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (loadingMembers) {
+                                Text(
+                                    text = "正在拉取并本地解密房间成员列表...",
+                                    fontSize = 12.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            } else if (membersLoadError != null) {
+                                Text(
+                                    text = "拉取成员失败：$membersLoadError",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFE66A2C)
+                                )
+                                TextButton(
+                                    text = "重试拉取成员",
+                                    onClick = { reloadNonce++ },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else if (remoteMembers.isEmpty()) {
+                                Text(
+                                    text = "房间内暂无可认领的成员，请切换为「新建我的昵称」加入。",
+                                    fontSize = 12.5.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                            } else {
+                                Text(
+                                    text = "点击选择你在该房间中已有的身份（适合误删本地账本或换机重进，不产生重复成员）：",
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    lineHeight = 16.sp
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    remoteMembers.forEach { m ->
+                                        val selected = m.memberId == selectedMemberId
+                                        Box(
+                                            modifier = Modifier
+                                                .miuixDialogItemGlass(
+                                                    cornerRadius = 10.dp,
+                                                    fallbackBg = if (selected) {
+                                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                    } else {
+                                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                                    },
+                                                    highlighted = selected
+                                                )
+                                                .clickable {
+                                                    HapticUtils.tap(hostView)
+                                                    selectedMemberId = m.memberId
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = m.nickname,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        TextField(
+                            value = nickname,
+                            onValueChange = { nickname = it.replace("\n", "").take(12) },
+                            label = "我在该行程中的昵称（如：小王）",
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (duplicateExistingMember != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixDialogItemGlass(
+                                        cornerRadius = 10.dp,
+                                        fallbackBg = Color(0xFFE66A2C).copy(alpha = 0.12f)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "房间内已有「${duplicateExistingMember.nickname}」，避免重名建议直接认领",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFFE66A2C),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "去认领",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            HapticUtils.tap(hostView)
+                                            selectedMemberId = duplicateExistingMember.memberId
+                                            useExistingMember = true
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    if (linkText.isNotBlank()) {
+                        Text(
+                            text = "口令格式无效，请检查是否完整复制",
+                            fontSize = 12.sp,
+                            color = Color(0xFFE66A2C)
+                        )
+                    }
+                    TextField(
+                        value = nickname,
+                        onValueChange = { nickname = it.replace("\n", "").take(12) },
+                        label = "我在该行程中的昵称（如：小王）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                TextField(
-                    value = nickname,
-                    onValueChange = { nickname = it.replace("\n", "").take(12) },
-                    label = "我在该行程中的昵称（如：小王）",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (!AaSyncConfig.isConfigured(context)) {
+                if (!serverConfigured) {
                     Text(
                         text = "当前尚未配置同步服务器地址，点击下方按钮填写后再加入。",
                         fontSize = 12.sp,
@@ -286,14 +525,24 @@ fun AaJoinRoomDialog(
                             Toast.makeText(context, "请先输入或识别有效的邀请口令", Toast.LENGTH_SHORT).show()
                             return@TextButton
                         }
-                        val cleanNick = nickname.trim()
-                        if (cleanNick.isEmpty()) {
+                        val claimId = if (useExistingMember) selectedMemberId else null
+                        val cleanNick = if (useExistingMember) {
+                            remoteMembers.firstOrNull { it.memberId == claimId }?.nickname.orEmpty()
+                        } else {
+                            nickname.trim()
+                        }
+                        if (useExistingMember && claimId.isNullOrBlank()) {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "请选择一个已有成员，或切换为新建昵称", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        if (!useExistingMember && cleanNick.isEmpty()) {
                             HapticUtils.reject(hostView)
                             Toast.makeText(context, "请输入你在行程中的昵称", Toast.LENGTH_SHORT).show()
                             return@TextButton
                         }
                         joining = true
-                        AaSyncEngine.joinRoom(context, invite, cleanNick) { result ->
+                        AaSyncEngine.joinRoom(context, invite, cleanNick, claimId) { result ->
                             joining = false
                             result.onSuccess { newLedgerId ->
                                 HapticUtils.confirm(hostView)

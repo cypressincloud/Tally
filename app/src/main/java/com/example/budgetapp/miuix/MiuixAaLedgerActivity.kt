@@ -51,17 +51,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
+import com.example.budgetapp.aa.AaAiCategoryMatcher
+import com.example.budgetapp.aa.AaQuickRecordHelper
 import com.example.budgetapp.aa.AaSplitCalculator
 import com.example.budgetapp.aa.AaSyncEngine
 import com.example.budgetapp.database.LedgerEntity
 import com.example.budgetapp.database.LedgerMemberEntity
 import com.example.budgetapp.database.SplitExpenseEntity
+import com.example.budgetapp.util.AssistantConfig
+import com.example.budgetapp.util.CategoryManager
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Copy
@@ -182,10 +188,15 @@ private fun MiuixAaLedgerScreen(
 
     var showMembersDialog by remember { mutableStateOf(false) }
     var showSettlementDialog by remember { mutableStateOf(false) }
+    var showBatchImportSheet by remember { mutableStateOf(false) }
+    var batchImportTargetLedgerId by remember { mutableStateOf(1L) }
     var showSyncDialog by remember { mutableStateOf(false) }
     var showServerConfigDialog by remember { mutableStateOf(false) }
     var wsState by remember { mutableStateOf(AaSyncEngine.WsState.DISCONNECTED) }
     var reconnectNonce by remember { mutableStateOf(0) }
+    var isTakeoverEnabled by remember(ledgerId) {
+        mutableStateOf(AaQuickRecordHelper.isTakeoverEnabledFor(context, ledgerId))
+    }
 
     val isSyncedRoom = AaSyncEngine.isLedgerSynced(ledger)
 
@@ -275,6 +286,36 @@ private fun MiuixAaLedgerScreen(
                     )
                 }
 
+                // 1.5 半静默自动记账接管开关（方案 2）
+                if (ledger?.isArchived != true) {
+                    item(key = "aa_takeover_switch") {
+                        MiuixSubPageCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 18.dp
+                        ) {
+                            SuperSwitch(
+                                title = "接管自动/静默记账",
+                                summary = if (isTakeoverEnabled) {
+                                    "已开启：小爱/自动记账捕获支出时将弹出确认窗并预选本 AA 账本（自己买单·全员均摊）"
+                                } else {
+                                    "开启后，旅途中自动记账的支出将优先弹出确认窗记入本 AA 账本"
+                                },
+                                checked = isTakeoverEnabled,
+                                onCheckedChange = { checked ->
+                                    HapticUtils.toggle(hostView, checked)
+                                    isTakeoverEnabled = checked
+                                    AaQuickRecordHelper.setTakeoverLedgerId(context, if (checked) ledgerId else 0L)
+                                    Toast.makeText(
+                                        context,
+                                        if (checked) "已开启「$pageTitle」接管自动记账（弹出确认窗）" else "已关闭 AA 接管，自动记账恢复默认账本",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                        }
+                    }
+                }
+
                 // 2. 账单流水区标题
                 item(key = "aa_list_header") {
                     Row(
@@ -358,6 +399,7 @@ private fun MiuixAaLedgerScreen(
             AaMembersDialog(
                 show = showMembersDialog,
                 members = activeMembers,
+                expenses = expenses,
                 myMemberId = myMemberId,
                 onDismiss = { showMembersDialog = false },
                 onAddMember = { nickname ->
@@ -386,6 +428,7 @@ private fun MiuixAaLedgerScreen(
                                 viewModel.setAaMyMemberId(ledgerId, next.memberId)
                             }
                         }
+                        Toast.makeText(context, "已删除成员「${member.nickname}」", Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -405,28 +448,23 @@ private fun MiuixAaLedgerScreen(
                     HapticUtils.confirm(hostView)
                     Toast.makeText(context, "已复制结算清单", Toast.LENGTH_SHORT).show()
                 },
-                onTransferToPersonal = { targetLedger, amountCents, category ->
-                    val amountYuan = amountCents / 100.0
-                    val note = "AA结算 · $pageTitle"
-                    val remark = "行程总支出 $currency${AaSplitCalculator.formatCents(settlement.totalExpenseCents)}，个人实摊"
-                    viewModel.transferAaSettlementToPersonalLedger(
-                        targetLedger.id,
-                        amountYuan,
-                        category,
-                        note,
-                        remark
-                    ) {
-                        (context as? ComponentActivity)?.runOnUiThread {
-                            HapticUtils.confirm(hostView)
-                            Toast.makeText(
-                                context,
-                                "已转入「${targetLedger.name}」$currency${AaSplitCalculator.formatCents(amountCents)}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            showSettlementDialog = false
-                        }
-                    }
+                onOpenAiBatchImport = { targetLedger ->
+                    batchImportTargetLedgerId = targetLedger.id
+                    showSettlementDialog = false
+                    showBatchImportSheet = true
                 }
+            )
+
+            // AI 智能分类按日逐笔导入个人账本抽屉（方式 A + 备注追加总金额 + 关联默认资产）
+            AaBatchImportSheet(
+                show = showBatchImportSheet,
+                ledger = ledger,
+                currency = currency,
+                myMemberId = myMemberId,
+                expenses = expenses,
+                normalLedgers = normalLedgers,
+                initialTargetLedgerId = batchImportTargetLedgerId,
+                onDismiss = { showBatchImportSheet = false }
             )
 
             // 多人同步 / 邀请二维码底部面板（原生 Miuix WindowBottomSheet）
@@ -807,6 +845,7 @@ private fun AaSelectChip(
 private fun AaMembersDialog(
     show: Boolean,
     members: List<LedgerMemberEntity>,
+    expenses: List<SplitExpenseEntity>,
     myMemberId: String?,
     onDismiss: () -> Unit,
     onAddMember: (String) -> Unit,
@@ -819,11 +858,15 @@ private fun AaMembersDialog(
     var newName by remember { mutableStateOf("") }
     var renamingMember by remember { mutableStateOf<LedgerMemberEntity?>(null) }
     var renameInput by remember { mutableStateOf("") }
+    var deletingMember by remember { mutableStateOf<LedgerMemberEntity?>(null) }
+    var deleteConfirmInput by remember { mutableStateOf("") }
 
     LaunchedEffect(show) {
         if (!show) {
             renamingMember = null
             renameInput = ""
+            deletingMember = null
+            deleteConfirmInput = ""
         }
     }
 
@@ -992,7 +1035,16 @@ private fun AaMembersDialog(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(CircleShape)
-                                .clickable { onRemoveMember(m) },
+                                .clickable {
+                                    if (members.size <= 1) {
+                                        HapticUtils.reject(hostView)
+                                        Toast.makeText(context, "至少保留 1 位成员", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        HapticUtils.tap(hostView)
+                                        deleteConfirmInput = ""
+                                        deletingMember = m
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -1004,6 +1056,85 @@ private fun AaMembersDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // 删除成员二次确认弹窗（必须输入「确认删除」）
+    var lastDeletingMember by remember { mutableStateOf<LedgerMemberEntity?>(null) }
+    if (deletingMember != null) lastDeletingMember = deletingMember
+    val displayDelMember = deletingMember ?: lastDeletingMember
+    val relatedExpenseCount = remember(displayDelMember?.memberId, expenses) {
+        val mid = displayDelMember?.memberId ?: return@remember 0
+        expenses.count { exp ->
+            if (exp.isDeleted) false
+            else exp.payerId == mid || AaSplitCalculator.parseShares(exp.sharesJson).containsKey(mid)
+        }
+    }
+    val isDeletingMe = displayDelMember != null && displayDelMember.memberId == myMemberId
+    val canConfirmDelete = deleteConfirmInput.trim() == "确认删除"
+
+    WindowDialog(
+        show = deletingMember != null,
+        title = "删除成员「${displayDelMember?.nickname.orEmpty()}」",
+        summary = buildString {
+            if (relatedExpenseCount > 0) {
+                append("该成员已关联 $relatedExpenseCount 笔历史账单，删除后不影响历史结算与账单记录，但无法再被选为新账单的买单人或参与人。")
+            } else {
+                append("删除后该成员将从当前 AA 账本中移除并同步至其他设备。")
+            }
+            if (isDeletingMe) {
+                append("\n删除当前设备视角后，视角将自动切换至其他成员。")
+            }
+        },
+        onDismissRequest = {
+            deletingMember = null
+            deleteConfirmInput = ""
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TextField(
+                value = deleteConfirmInput,
+                onValueChange = { deleteConfirmInput = it.replace("\n", "") },
+                label = "请输入「确认删除」以继续",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = {
+                        deletingMember = null
+                        deleteConfirmInput = ""
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认删除",
+                    enabled = canConfirmDelete,
+                    onClick = {
+                        val targetDel = deletingMember ?: return@TextButton
+                        if (deleteConfirmInput.trim() != "确认删除") {
+                            HapticUtils.reject(hostView)
+                            Toast.makeText(context, "请输入「确认删除」", Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
+                        deletingMember = null
+                        deleteConfirmInput = ""
+                        onRemoveMember(targetDel)
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        color = MiuixTheme.colorScheme.errorContainer,
+                        textColor = MiuixTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -1019,7 +1150,7 @@ private fun AaSettlementDialog(
     normalLedgers: List<LedgerEntity>,
     onDismiss: () -> Unit,
     onCopySummary: (String) -> Unit,
-    onTransferToPersonal: (LedgerEntity, Long, String) -> Unit
+    onOpenAiBatchImport: (LedgerEntity) -> Unit
 ) {
     val hostView = LocalView.current
     val context = LocalContext.current
@@ -1177,7 +1308,7 @@ private fun AaSettlementDialog(
                 }
             }
 
-            // 3. 结算并转入个人账本
+            // 3. 结算并按日逐笔导入个人账本（AI 匹配用户一/二级分类 + 备注附总金额 + 关联默认资产）
             if (myShareCents > 0L && normalLedgers.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -1190,13 +1321,13 @@ private fun AaSettlementDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "结算并转入个人账本",
+                        text = "结算并按日导入个人账本",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "将我的实际个人净支出 $currency${AaSplitCalculator.formatCents(myShareCents)} 生成一笔支出账单写入所选普通账本，正式计入总账本。",
+                        text = "将我参与的账单按原消费日期逐笔导入所选普通账本（总实摊 $currency${AaSplitCalculator.formatCents(myShareCents)}），先由 AI 适配您的一/二级分类、备注附项目总金额并关联默认资产账户。",
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         lineHeight = 17.sp
@@ -1219,19 +1350,483 @@ private fun AaSettlementDialog(
                         }
                     }
                     TextButton(
-                        text = "转入个人账本 ($currency${AaSplitCalculator.formatCents(myShareCents)})",
+                        text = "AI 智能分类并预览导入 ($currency${AaSplitCalculator.formatCents(myShareCents)})",
                         onClick = {
                             val target = normalLedgers.firstOrNull { it.id == selectedTargetId } ?: defaultNormal
                             if (target == null) {
                                 Toast.makeText(context, "未找到可用的普通账本", Toast.LENGTH_SHORT).show()
                             } else {
-                                onTransferToPersonal(target, myShareCents, "旅行")
+                                HapticUtils.tap(hostView)
+                                onOpenAiBatchImport(target)
                             }
                         },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AaBatchImportSheet(
+    show: Boolean,
+    ledger: LedgerEntity?,
+    currency: String,
+    myMemberId: String?,
+    expenses: List<SplitExpenseEntity>,
+    normalLedgers: List<LedgerEntity>,
+    initialTargetLedgerId: Long,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+
+    var loading by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var aiSummary by remember { mutableStateOf("") }
+    var items by remember { mutableStateOf<List<AaAiCategoryMatcher.ImportPreviewItem>>(emptyList()) }
+    var checkedMap by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var targetLedgerId by remember { mutableStateOf(initialTargetLedgerId) }
+    var defaultAssetName by remember { mutableStateOf<String?>(null) }
+    var editingCategoryItemId by remember { mutableStateOf<String?>(null) }
+
+    val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA) }
+
+    LaunchedEffect(show, ledger?.id, myMemberId, initialTargetLedgerId) {
+        if (!show || ledger == null) {
+            editingCategoryItemId = null
+            return@LaunchedEffect
+        }
+        targetLedgerId = if (normalLedgers.any { it.id == initialTargetLedgerId }) {
+            initialTargetLedgerId
+        } else {
+            normalLedgers.firstOrNull { it.isDefault }?.id ?: normalLedgers.firstOrNull()?.id ?: 1L
+        }
+        loading = true
+        importing = false
+        items = emptyList()
+        checkedMap = emptyMap()
+        aiSummary = "正在调用 AI 适配您的一/二级分类..."
+
+        // 查询默认资产名称用于预览提示
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute {
+            val cfg = AssistantConfig(context)
+            var resolvedName: String? = null
+            if (cfg.isAssetsEnabled && cfg.defaultAssetId > 0) {
+                resolvedName = com.example.budgetapp.database.AppDatabase
+                    .getDatabase(context.applicationContext)
+                    .assetAccountDao()
+                    .getAssetByIdSync(cfg.defaultAssetId)
+                    ?.name
+            }
+            (context as? ComponentActivity)?.runOnUiThread {
+                defaultAssetName = resolvedName
+            }
+        }
+
+        AaAiCategoryMatcher.prepareImportPreview(
+            context = context,
+            ledger = ledger,
+            myMemberId = myMemberId,
+            expenses = expenses,
+            currency = currency
+        ) { previewList, summary ->
+            loading = false
+            items = previewList
+            aiSummary = summary
+            checkedMap = previewList.associate { it.expenseId to !it.alreadyImported }
+        }
+    }
+
+    val selectedItems = remember(items, checkedMap) {
+        items.filter { checkedMap[it.expenseId] == true }
+    }
+    val selectedTotalCents = remember(selectedItems) {
+        selectedItems.sumOf { it.myShareCents }
+    }
+
+    WindowBottomSheet(
+        show = show && ledger != null,
+        title = "AI 分类预览 · 按日导入",
+        allowDismiss = !importing,
+        onDismissRequest = { if (!importing) onDismiss() }
+    ) {
+        val targetLedger = ledger ?: return@WindowBottomSheet
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // 顶部状态与关联资产说明
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .miuixDialogItemGlass(
+                        cornerRadius = 12.dp,
+                        fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = aiSummary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (!defaultAssetName.isNullOrBlank()) {
+                        "将自动关联默认资产账户：「$defaultAssetName」并扣减对应实摊金额"
+                    } else {
+                        "当前未设置默认资产账户（可在资产设置中配置），导入将不关联资产"
+                    },
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+
+            // 目标普通账本选择
+            if (normalLedgers.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    normalLedgers.forEach { nl ->
+                        AaSelectChip(
+                            text = if (nl.isDefault) "${nl.name} (默认)" else nl.name,
+                            selected = targetLedgerId == nl.id,
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                targetLedgerId = nl.id
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 预览列表
+            if (loading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "AI 正在分析账单并匹配您的一/二级分类...",
+                        fontSize = 13.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            } else if (items.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "暂无可导入的个人分摊账单",
+                        fontSize = 13.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items.forEach { item ->
+                        val isChecked = checkedMap[item.expenseId] == true
+                        val catDisplay = if (item.matchedSubCategory.isNotEmpty()) {
+                            "${item.matchedCategory} · ${item.matchedSubCategory}"
+                        } else {
+                            item.matchedCategory
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 12.dp,
+                                    fallbackBg = if (isChecked) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                    highlighted = isChecked
+                                )
+                                .clickable {
+                                    HapticUtils.tap(hostView)
+                                    checkedMap = checkedMap + (item.expenseId to !isChecked)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { next ->
+                                    HapticUtils.tap(hostView)
+                                    checkedMap = checkedMap + (item.expenseId to next)
+                                }
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (item.alreadyImported) {
+                                        Text(
+                                            text = "已导入",
+                                            fontSize = 10.sp,
+                                            color = GREEN_RECEIVABLE,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(GREEN_RECEIVABLE.copy(alpha = 0.14f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = dateFmt.format(Date(item.expenseDate)),
+                                        fontSize = 11.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                    Text(
+                                        text = catDisplay,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                            .clickable {
+                                                HapticUtils.tap(hostView)
+                                                editingCategoryItemId = item.expenseId
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = item.remarkWithTotal,
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "$currency${AaSplitCalculator.formatCents(item.myShareCents)}",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MiuixTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 底部确认按钮
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { if (!importing) onDismiss() },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = when {
+                        importing -> "导入中..."
+                        selectedItems.isEmpty() -> "请选择账单"
+                        else -> "导入 ${selectedItems.size} 笔 ($currency${AaSplitCalculator.formatCents(selectedTotalCents)})"
+                    },
+                    enabled = !loading && !importing && selectedItems.isNotEmpty(),
+                    onClick = {
+                        if (importing || selectedItems.isEmpty()) return@TextButton
+                        importing = true
+                        AaAiCategoryMatcher.executeBatchImport(
+                            context = context,
+                            aaLedgerId = targetLedger.id,
+                            targetNormalLedgerId = targetLedgerId,
+                            items = selectedItems
+                        ) { res ->
+                            importing = false
+                            res.onSuccess { stat ->
+                                HapticUtils.confirm(hostView)
+                                val assetTip = if (!stat.assetName.isNullOrBlank()) "，已关联「${stat.assetName}」" else ""
+                                Toast.makeText(
+                                    context,
+                                    "已按日导入 ${stat.importedCount} 笔（$currency${AaSplitCalculator.formatCents(stat.totalImportedCents)}）$assetTip",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                onDismiss()
+                            }.onFailure { err ->
+                                HapticUtils.reject(hostView)
+                                Toast.makeText(context, "导入失败：${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1.4f)
+                )
+            }
+        }
+    }
+
+    // 单条账单分类微调弹窗（支持调整一级 + 二级分类）
+    val editingItem = remember(editingCategoryItemId, items) {
+        items.firstOrNull { it.expenseId == editingCategoryItemId }
+    }
+    var lastEditingItem by remember { mutableStateOf<AaAiCategoryMatcher.ImportPreviewItem?>(null) }
+    if (editingItem != null) lastEditingItem = editingItem
+    val displayEditItem = editingItem ?: lastEditingItem
+
+    val userExpenseCats = remember(context) {
+        CategoryManager.getExpenseCategories(context).filter { it.isNotBlank() && it != "自定义" }
+    }
+    val isSubEnabled = remember(context) { CategoryManager.isSubCategoryEnabled(context) }
+    var pickedCat by remember { mutableStateOf("") }
+    var pickedSub by remember { mutableStateOf("") }
+    LaunchedEffect(editingCategoryItemId) {
+        val target = items.firstOrNull { it.expenseId == editingCategoryItemId }
+        if (target != null) {
+            pickedCat = target.matchedCategory
+            pickedSub = target.matchedSubCategory
+        }
+    }
+    val availableSubs = remember(pickedCat, isSubEnabled) {
+        if (isSubEnabled && pickedCat.isNotEmpty()) {
+            CategoryManager.getSubCategories(context, pickedCat).filter { it.isNotBlank() }
+        } else {
+            emptyList()
+        }
+    }
+
+    WindowDialog(
+        show = editingCategoryItemId != null && displayEditItem != null,
+        title = "调整分类 · ${displayEditItem?.title.orEmpty()}",
+        onDismissRequest = { editingCategoryItemId = null }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "一级分类",
+                fontSize = 12.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                userExpenseCats.forEach { c ->
+                    AaSelectChip(
+                        text = c,
+                        selected = pickedCat == c,
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            pickedCat = c
+                            val nextSubs = if (isSubEnabled) CategoryManager.getSubCategories(context, c) else emptyList()
+                            if (pickedSub !in nextSubs) pickedSub = ""
+                        }
+                    )
+                }
+            }
+
+            if (isSubEnabled && availableSubs.isNotEmpty()) {
+                Text(
+                    text = "二级分类（可选）",
+                    fontSize = 12.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AaSelectChip(
+                        text = "不选",
+                        selected = pickedSub.isEmpty(),
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            pickedSub = ""
+                        }
+                    )
+                    availableSubs.forEach { s ->
+                        AaSelectChip(
+                            text = s,
+                            selected = pickedSub == s,
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                pickedSub = s
+                            }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { editingCategoryItemId = null },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确定",
+                    onClick = {
+                        val id = editingCategoryItemId
+                        if (id != null && pickedCat.isNotEmpty()) {
+                            items = items.map { it ->
+                                if (it.expenseId == id) {
+                                    it.copy(
+                                        matchedCategory = pickedCat,
+                                        matchedSubCategory = pickedSub,
+                                        matchSource = "manual"
+                                    )
+                                } else it
+                            }
+                        }
+                        editingCategoryItemId = null
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

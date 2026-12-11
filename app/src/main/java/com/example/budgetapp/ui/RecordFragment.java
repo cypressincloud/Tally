@@ -2289,6 +2289,37 @@ public class RecordFragment extends Fragment {
                         t.ledgerId = selectedLedgerId;
                     }
 
+                    // AA 账本快捷入账分流：默认自己买单 + 全员均摊，写入 split_expenses 并触发同步
+                    if (ledgerBinding.isSelectedAaLedger()) {
+                        if (type != 0) {
+                            Toast.makeText(getContext(), "AA 账本仅支持记录支出", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        final Context appCtx = requireContext().getApplicationContext();
+                        final long aaLedgerId = selectedLedgerId;
+                        final String aaCat = category;
+                        final String aaSub = selectedSubCategory[0];
+                        final String aaNote = noteContent;
+                        final String aaRemark = userRemark;
+                        final long aaTs = ts;
+                        AppDatabase.databaseWriteExecutor.execute(() -> {
+                            com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
+                                    com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                                            appCtx, aaLedgerId, amount, aaCat, aaSub, aaNote, aaRemark, aaTs
+                                    );
+                            if (res != null && getActivity() != null) {
+                                String tip = String.format(
+                                        Locale.CHINA,
+                                        "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                                        res.getLedgerName(), amount, res.getPayerName(), res.getMemberCount()
+                                );
+                                getActivity().runOnUiThread(() -> Toast.makeText(appCtx, tip, Toast.LENGTH_SHORT).show());
+                            }
+                        });
+                        dialog.dismiss();
+                        return;
+                    }
+
                     // 使用事务保证账单和多资产同步更新
                     final int finalAssetId = selectedAssetId;
                     final String finalTargetObj = targetObj;

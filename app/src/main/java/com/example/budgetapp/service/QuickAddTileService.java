@@ -335,17 +335,12 @@ public class QuickAddTileService extends TileService {
             SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
             etNote.setText(sdf.format(new Date()));
 
-            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
-                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
-                            this, getApplicationContext(), spAsset, false, 0L
-                    );
-
             AssistantConfig config = new AssistantConfig(this);
             boolean isAssetEnabled = config.isAssetsEnabled();
 
             if (isAssetEnabled) {
                 spAsset.setVisibility(View.VISIBLE);
-                com.example.budgetapp.util.AssetSpinnerAdapter adapter = new com.example.budgetapp.util.AssetSpinnerAdapter(this);
+                com.example.budgetapp.util.AssetSpinnerAdapter adapter = new com.example.budgetapp.util.AssetSpinnerAdapter(themeContext);
                 spAsset.setAdapter(adapter);
                 com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
 
@@ -361,9 +356,6 @@ public class QuickAddTileService extends TileService {
 
                     if (assets != null) loadedAssets.addAll(assets);
                     if (liabilities != null) loadedAssets.addAll(liabilities);
-
-//                    List<String> names = new ArrayList<>();
-//                    for (AssetAccount a : loadedAssets) names.add(a.name);
 
                     int defaultAssetId = config.getDefaultAssetId();
                     new Handler(Looper.getMainLooper()).post(() -> {
@@ -383,6 +375,25 @@ public class QuickAddTileService extends TileService {
             } else {
                 spAsset.setVisibility(View.GONE);
             }
+
+            long initialAaTakeoverId = com.example.budgetapp.aa.AaQuickRecordHelper.getTakeoverLedgerId(getApplicationContext());
+            final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
+                    com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
+                            themeContext, getApplicationContext(), spAsset, false, initialAaTakeoverId
+                    );
+            ledgerBinding.setOnLedgerSelectedListener(selectedLedger -> {
+                boolean isAa = selectedLedger != null && selectedLedger.isAaMode();
+                if (isAa) {
+                    if (rgType.getCheckedRadioButtonId() != R.id.rb_window_expense) {
+                        rgType.check(R.id.rb_window_expense);
+                    }
+                    spAsset.setVisibility(View.GONE);
+                    btnSave.setText("记入 AA");
+                } else {
+                    spAsset.setVisibility(isAssetEnabled ? View.VISIBLE : View.GONE);
+                    btnSave.setText("保存");
+                }
+            });
 
             btnSave.setOnClickListener(v -> {
                 String amountStr = etAmount.getText().toString();
@@ -433,12 +444,19 @@ public class QuickAddTileService extends TileService {
 
                     String symbol = isCurrencyEnabled ? btnCurrency.getText().toString() : "¥";
                     long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
+                    boolean isAaSelected = ledgerBinding.isSelectedAaLedger();
+                    if (isAaSelected && finalType != 0) {
+                        Toast.makeText(this, "AA 账本仅支持记录支出", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
 
                     // 【修改】加上最后的 isExcludedFromBudget[0] 与 selectedLedgerId
                     saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
                     closeWindow(windowManager, floatView);
-                    com.example.budgetapp.util.BookkeepingToastHelper.show(
-                            this, "快捷磁贴记账", finalType, finalAmount, finalCat, selectedSubCategory, finalRemark);
+                    if (!isAaSelected) {
+                        com.example.budgetapp.util.BookkeepingToastHelper.show(
+                                this, "快捷磁贴记账", finalType, finalAmount, finalCat, selectedSubCategory, finalRemark);
+                    }
                 } catch (Exception e) {
                     Toast.makeText(this, "金额格式错误", Toast.LENGTH_SHORT).show();
                 }
@@ -635,6 +653,33 @@ public class QuickAddTileService extends TileService {
     private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
+            if (ledgerId > 0L) {
+                com.example.budgetapp.database.LedgerEntity targetLedger = db.ledgerDao().getLedgerByIdSync(ledgerId);
+                if (targetLedger != null && targetLedger.isAaMode() && type == 0) {
+                    com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
+                            com.example.budgetapp.aa.AaQuickRecordHelper.insertQuickAaExpenseSync(
+                                    getApplicationContext(),
+                                    ledgerId,
+                                    amount,
+                                    category,
+                                    subCategory,
+                                    note,
+                                    remark,
+                                    System.currentTimeMillis()
+                            );
+                    if (res != null) {
+                        String tip = String.format(
+                                Locale.CHINA,
+                                "[AA·%s] 已记入 %.2f（%s买单·%d人均摊）",
+                                res.getLedgerName(), amount, res.getPayerName(), res.getMemberCount()
+                        );
+                        new Handler(Looper.getMainLooper()).post(() ->
+                                Toast.makeText(getApplicationContext(), tip, Toast.LENGTH_SHORT).show()
+                        );
+                    }
+                    return;
+                }
+            }
 
             Transaction t = new Transaction();
             t.date = System.currentTimeMillis();
