@@ -510,17 +510,24 @@ fun MiuixPrivacyPolicyScreen(onBack: () -> Unit) {
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val bareShadow = miuixBareWallpaperShadow()
                     Text(
                         text = "感谢您信任并使用 柏芸记账！",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            shadow = bareShadow
+                        )
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "我们将持续努力保护您的个人信息安全。",
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontSize = 13.sp,
+                            color = miuixBareWallpaperTextColor(isSecondary = true),
+                            shadow = bareShadow
+                        )
                     )
                 }
             }
