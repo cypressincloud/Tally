@@ -18,6 +18,8 @@ import com.example.budgetapp.database.AaLedgerDao;
 import com.example.budgetapp.database.AppDatabase;
 import com.example.budgetapp.database.AssetAccount;
 import com.example.budgetapp.database.AssetAccountDao;
+import com.example.budgetapp.database.BigItem;
+import com.example.budgetapp.database.BigItemDao;
 import com.example.budgetapp.database.Goal;
 import com.example.budgetapp.database.GoalDao;
 import com.example.budgetapp.database.LedgerDao;
@@ -43,11 +45,13 @@ public class FinanceViewModel extends AndroidViewModel {
     private final GoalDao goalDao; // 新增 GoalDao
     private final LedgerDao ledgerDao; // 新增多账本 DAO
     private final AaLedgerDao aaLedgerDao; // 新增 AA 记账 DAO
+    private final BigItemDao bigItemDao; // 新增我的大件 DAO
     private final AppDatabase database; // 显式持有数据库引用以供 DAO 访问
 
     private final LiveData<List<Transaction>> allTransactions;
     private final LiveData<List<AssetAccount>> allAssets;
     private final LiveData<List<Goal>> allGoals; // 新增 LiveData 观察存储目标
+    private final LiveData<List<BigItem>> allBigItems; // 新增 LiveData 观察我的大件
     private final LiveData<List<LedgerEntity>> allLedgers;
     private final LiveData<List<LedgerDao.LedgerSummary>> ledgerSummaries;
     private final LiveData<List<AaLedgerDao.AaLedgerSummary>> aaLedgerSummaries;
@@ -74,6 +78,7 @@ public class FinanceViewModel extends AndroidViewModel {
         goalDao = database.goalDao(); // 初始化新 DAO
         ledgerDao = database.ledgerDao();
         aaLedgerDao = database.aaLedgerDao();
+        bigItemDao = database.bigItemDao();
 
         // 3. 初始化 LiveData (观察者模式)
         effectiveLedgerId = LedgerManager.getEffectiveLedgerIdLive(application);
@@ -85,6 +90,7 @@ public class FinanceViewModel extends AndroidViewModel {
         );
         allAssets = assetDao.getAllAssets();
         allGoals = goalDao.getAllGoals(); // 获取所有目标
+        allBigItems = bigItemDao.getAllBigItemsLive();
 
         rangeAndLedgerTrigger.addSource(currentRangeFilter, range -> emitRangeAndLedger(range, effectiveLedgerId.getValue()));
         rangeAndLedgerTrigger.addSource(effectiveLedgerId, ledgerId -> emitRangeAndLedger(currentRangeFilter.getValue(), ledgerId));
@@ -181,6 +187,7 @@ public class FinanceViewModel extends AndroidViewModel {
                 if (transaction.ledgerId <= 0L) {
                     transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
                 }
+                com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
                 transactionDao.insert(transaction);
             });
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
@@ -516,6 +523,19 @@ public class FinanceViewModel extends AndroidViewModel {
                     }
                 }
 
+                // 2b. 若该支出已存在报销/退款抵扣并入账到资产，撤回时同步回滚该入账资产余额
+                if (transaction.type == 0 && transaction.reimbursedAmount > 0.004 && transaction.reimburseAssetId > 0) {
+                    AssetAccount reimburseAsset = assetDao.getAssetByIdSync(transaction.reimburseAssetId);
+                    if (reimburseAsset != null) {
+                        if (reimburseAsset.type == 0) {
+                            reimburseAsset.amount -= transaction.reimbursedAmount;
+                        } else if (reimburseAsset.type == 1 || reimburseAsset.type == 2) {
+                            reimburseAsset.amount += transaction.reimbursedAmount;
+                        }
+                        assetDao.update(reimburseAsset);
+                    }
+                }
+
                 // 3. 撤回对方资产 (负债/借出对象) 并自动删除归零账户
                 if (transaction.type == 3 || transaction.type == 4) {
                     // 撤回负债借入或借出：减少对应账户金额
@@ -555,6 +575,173 @@ public class FinanceViewModel extends AndroidViewModel {
         });
     }
 
+    // ================= 我的大件 (BigItem) 相关 =================
+
+    public LiveData<List<BigItem>> getAllBigItems() {
+        return allBigItems;
+    }
+
+    public void insertBigItem(BigItem item) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            bigItemDao.insert(item);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void updateBigItem(BigItem item) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            bigItemDao.update(item);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    public void deleteBigItem(BigItem item) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            bigItemDao.delete(item);
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+        });
+    }
+
+    /**
+     * 记一笔并同步创建关联大件（原支出与大件卡片原子写入，自动绑定 linkedTransactionId）
+     */
+    public void addTransactionWithAssetSyncAndBigItem(Transaction transaction, BigItem optionalBigItem) {
+        if (optionalBigItem == null) {
+            addTransactionWithAssetSync(transaction);
+            return;
+        }
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            database.runInTransaction(() -> {
+                if (transaction.assetId != 0) {
+                    AssetAccount asset = assetDao.getAssetByIdSync(transaction.assetId);
+                    if (asset != null) {
+                        applyAssetBalance(asset, transaction);
+                        assetDao.update(asset);
+                    }
+                }
+                if (transaction.ledgerId <= 0L) {
+                    transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
+                }
+                long newTxId = transactionDao.insertAndReturnId(transaction);
+                optionalBigItem.linkedTransactionId = (int) newTxId;
+                bigItemDao.insert(optionalBigItem);
+            });
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+            notifyWidgetUpdate();
+        });
+    }
+
+    // ================= 报销与退款抵扣相关 =================
+
+    public LiveData<List<Transaction>> getPendingReimburseTransactionsLive() {
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getPendingReimburseTransactionsByLedgerLive(
+                        ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
+    }
+
+    public LiveData<List<Transaction>> getReimburseHistoryTransactionsLive() {
+        return Transformations.switchMap(effectiveLedgerId, ledgerId ->
+                transactionDao.getReimburseHistoryTransactionsByLedgerLive(
+                        ledgerId != null ? ledgerId : LedgerManager.TOTAL_LEDGER_ID
+                )
+        );
+    }
+
+    /**
+     * 对支出账单发起报销或退款抵扣（支持部分抵扣与多次追加抵扣），同步增加入账资产余额（或减少信用卡负债）。
+     */
+    public void applyReimbursement(int txId, double deltaAmount, int targetAssetId, long reimburseTime, Consumer<Boolean> callback) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            final boolean[] ok = {false};
+            database.runInTransaction(() -> {
+                Transaction tx = transactionDao.getByIdSync(txId);
+                if (tx == null || tx.type != 0 || deltaAmount <= 0.004) {
+                    return;
+                }
+                double remaining = tx.getRemainingReimbursableAmount();
+                if (remaining <= 0.004) {
+                    return;
+                }
+                double actualDelta = Math.min(deltaAmount, remaining);
+                double newReimbursed = tx.reimbursedAmount + actualDelta;
+                if (tx.amount - newReimbursed <= 0.005) {
+                    newReimbursed = tx.amount;
+                    tx.reimburseStatus = Transaction.REIMBURSE_DONE;
+                } else {
+                    if (tx.reimburseStatus == Transaction.REIMBURSE_NONE) {
+                        tx.reimburseStatus = Transaction.REIMBURSE_DONE;
+                    }
+                }
+                tx.reimbursedAmount = newReimbursed;
+                tx.reimburseTime = reimburseTime > 0L ? reimburseTime : System.currentTimeMillis();
+                if (targetAssetId > 0) {
+                    tx.reimburseAssetId = targetAssetId;
+                    AssetAccount asset = assetDao.getAssetByIdSync(targetAssetId);
+                    if (asset != null) {
+                        if (asset.type == 0) {
+                            asset.amount += actualDelta;
+                        } else if (asset.type == 1 || asset.type == 2) {
+                            asset.amount = Math.max(0.0, asset.amount - actualDelta);
+                        }
+                        assetDao.update(asset);
+                    }
+                }
+                transactionDao.update(tx);
+                ok[0] = true;
+            });
+            if (ok[0]) {
+                com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+                notifyWidgetUpdate();
+            }
+            if (callback != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> callback.accept(ok[0]));
+            }
+        });
+    }
+
+    /**
+     * 撤销某笔支出的全部报销/退款抵扣，同步回滚入账资产余额。
+     */
+    public void revokeReimbursement(int txId, boolean revertToPending, Consumer<Boolean> callback) {
+        AppDatabase.databaseWriteExecutor.execute(() -> {
+            final boolean[] ok = {false};
+            database.runInTransaction(() -> {
+                Transaction tx = transactionDao.getByIdSync(txId);
+                if (tx == null || tx.type != 0) {
+                    return;
+                }
+                double prevReimbursed = tx.reimbursedAmount;
+                int prevAssetId = tx.reimburseAssetId;
+                if (prevReimbursed > 0.004 && prevAssetId > 0) {
+                    AssetAccount asset = assetDao.getAssetByIdSync(prevAssetId);
+                    if (asset != null) {
+                        if (asset.type == 0) {
+                            asset.amount -= prevReimbursed;
+                        } else if (asset.type == 1 || asset.type == 2) {
+                            asset.amount += prevReimbursed;
+                        }
+                        assetDao.update(asset);
+                    }
+                }
+                tx.reimbursedAmount = 0.0;
+                tx.reimburseTime = 0L;
+                tx.reimburseAssetId = 0;
+                tx.reimburseStatus = revertToPending ? Transaction.REIMBURSE_PENDING : Transaction.REIMBURSE_NONE;
+                transactionDao.update(tx);
+                ok[0] = true;
+            });
+            if (ok[0]) {
+                com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+                notifyWidgetUpdate();
+            }
+            if (callback != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> callback.accept(ok[0]));
+            }
+        });
+    }
+
     public void updateGoal(Goal goal) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             goalDao.update(goal);
@@ -588,6 +775,7 @@ public class FinanceViewModel extends AndroidViewModel {
                 transaction.note = "项目: " + renewal.object;
                 transaction.date = System.currentTimeMillis();
                 transaction.assetId = assetId;
+                com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
                 transactionDao.insert(transaction);
                 com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
                 notifyWidgetUpdate(); // 【新增】
@@ -668,7 +856,8 @@ public class FinanceViewModel extends AndroidViewModel {
                     transaction.date = System.currentTimeMillis();
                     transaction.assetId = fromAccount.id;
 
-                    transactionDao.insert(transaction);
+                    com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
+                transactionDao.insert(transaction);
                     com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
                     notifyWidgetUpdate();
                     return;

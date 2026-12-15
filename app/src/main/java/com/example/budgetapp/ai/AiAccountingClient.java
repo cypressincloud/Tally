@@ -52,12 +52,13 @@ public class AiAccountingClient {
 
     public List<TransactionDraft> parseText(Context context, String text) throws Exception {
         ensureTextReady();
+        String safeText = AiPrivacySanitizer.sanitizeForCloudAi(text);
         String reply = chatWithEndpoint(
                 config.textModel,
                 config.getEffectiveTextBaseUrl(),
                 config.getEffectiveTextApiKey(),
                 buildSystemPrompt(context),
-                new JSONObject().put("role", "user").put("content", text)
+                new JSONObject().put("role", "user").put("content", safeText)
         );
         return parseDrafts(context, reply);
     }
@@ -74,12 +75,13 @@ public class AiAccountingClient {
      */
     public String completeTextFast(String systemPrompt, String userContent, int maxTokens) throws Exception {
         ensureTextReady();
+        String safeUserContent = AiPrivacySanitizer.sanitizeForCloudAi(userContent);
         return chatWithEndpoint(
                 config.textModel,
                 config.getEffectiveTextBaseUrl(),
                 config.getEffectiveTextApiKey(),
                 systemPrompt,
-                new JSONObject().put("role", "user").put("content", userContent),
+                new JSONObject().put("role", "user").put("content", safeUserContent),
                 maxTokens
         );
     }
@@ -89,6 +91,8 @@ public class AiAccountingClient {
      */
     public String answerLedgerQuestion(Context context, String question, String ledgerContext, List<String[]> recentQaHistory) throws Exception {
         ensureTextReady();
+        String safeQuestion = AiPrivacySanitizer.sanitizeForCloudAi(question);
+        String safeLedgerContext = AiPrivacySanitizer.sanitizeForCloudAi(ledgerContext);
         String systemPrompt = "你是 柏芸记账 个人记账与查账助手。请严格依据下面提供的【本机账本真实数据】回答用户的查账、统计、预算与资产问题。\n"
                 + "规则：\n"
                 + "1. 严禁编造数据中不存在的账单、金额或日期；若数据中没有相关记录，请如实说明。\n"
@@ -97,7 +101,7 @@ public class AiAccountingClient {
                 + "   - 分点展开时，每个要点用「### 1. 简短标题」开头，要点之间空一行；每个要点下用 1~2 条简短「- 」说明（每条尽量 1~2 句话，不要写大段文字）。\n"
                 + "   - 重要金额、占比、日期用 **加粗** 突出；如有优化建议，集中在最后的「### 建议」中给出 1~2 条具体可执行的做法。\n"
                 + "3. 整体精炼克制（一般控制在 150~350 字），不要输出 JSON 代码块或宽表格。\n\n"
-                + ledgerContext;
+                + safeLedgerContext;
 
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject().put("role", "system").put("content", systemPrompt));
@@ -106,12 +110,12 @@ public class AiAccountingClient {
             for (int i = start; i < recentQaHistory.size(); i++) {
                 String[] pair = recentQaHistory.get(i);
                 if (pair != null && pair.length >= 2) {
-                    messages.put(new JSONObject().put("role", "user").put("content", pair[0]));
-                    messages.put(new JSONObject().put("role", "assistant").put("content", pair[1]));
+                    messages.put(new JSONObject().put("role", "user").put("content", AiPrivacySanitizer.sanitizeForCloudAi(pair[0])));
+                    messages.put(new JSONObject().put("role", "assistant").put("content", AiPrivacySanitizer.sanitizeForCloudAi(pair[1])));
                 }
             }
         }
-        messages.put(new JSONObject().put("role", "user").put("content", question));
+        messages.put(new JSONObject().put("role", "user").put("content", safeQuestion));
 
         return chatMessagesWithEndpoint(
                 config.textModel,
@@ -123,6 +127,7 @@ public class AiAccountingClient {
 
     public List<TransactionDraft> parseVisionImage(Context context, String prompt, byte[] imageBytes, String mimeType) throws Exception {
         ensureVisionReady();
+        String safePrompt = AiPrivacySanitizer.sanitizeForCloudAi(prompt);
         String base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP);
         JSONArray content = new JSONArray();
 
@@ -136,9 +141,9 @@ public class AiAccountingClient {
             content.put(new JSONObject().put("type", "image_url").put("image_url", imageUrl));
             // 先用 OCR 提取文字，再附加用户的记账提示
             content.put(new JSONObject().put("type", "text").put("text",
-                    "<image>\n<|grounding|>OCR this image.\n\n" + prompt));
+                    "<image>\n<|grounding|>OCR this image.\n\n" + safePrompt));
         } else {
-            content.put(new JSONObject().put("type", "text").put("text", prompt));
+            content.put(new JSONObject().put("type", "text").put("text", safePrompt));
             JSONObject imageUrl = new JSONObject();
             imageUrl.put("url", "data:" + mimeType + ";base64," + base64);
             imageUrl.put("detail", "high");
@@ -520,6 +525,11 @@ public class AiAccountingClient {
 
         builder.append("\n\n收入分类与二级分类：");
         appendCategories(builder, buildPromptCategories(context, true), context);
+
+        // 若启用了标准「预设分类」，附加 7 条极简消歧边界规则
+        if (CategoryManager.isPresetCategoryEnabled(context)) {
+            builder.append(com.example.budgetapp.util.CategoryPresetDefinitions.buildAiDisambiguationRules());
+        }
 
         // 添加资产账户信息
         builder.append("\n\n可用资产账户：");

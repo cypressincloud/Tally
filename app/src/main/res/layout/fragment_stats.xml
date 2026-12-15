@@ -39,6 +39,41 @@
                 android:id="@+id/stats_controls_header"
                 layout="@layout/item_stats_controls_header" />
 
+            <LinearLayout
+                android:id="@+id/ll_monthly_report_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="6dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                app:layout_scrollFlags="scroll|enterAlways">
+
+                <TextView
+                    android:id="@+id/tv_monthly_report_banner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="上月财务体检报告已生成，点击查看 ›"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/app_blue" />
+
+                <TextView
+                    android:id="@+id/btn_dismiss_report_banner"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="2dp"
+                    android:text="✕"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
+
         </com.google.android.material.appbar.AppBarLayout>
 
         <androidx.viewpager2.widget.ViewPager2

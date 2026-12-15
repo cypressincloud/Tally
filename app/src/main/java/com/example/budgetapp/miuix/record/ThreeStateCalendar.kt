@@ -50,7 +50,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,7 +70,10 @@ import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.RenewalItem
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.FinanceColors
+import com.example.budgetapp.miuix.MiuixAssetTransferActivity
 import com.example.budgetapp.ui.DetailsAdapter
+import com.example.budgetapp.util.CreditCardBillingHelper
+import com.example.budgetapp.util.HapticUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -211,12 +216,26 @@ internal fun ThreeStateCalendar(
     openBill: (Transaction) -> Unit,
     billActions: (Transaction) -> Unit,
 ) {
-    val gridData = remember(summaries, dailyBudgets, showBudgetDates, lunar, renewalItems) {
+    val creditAccounts = remember(assets) {
+        assets.values.filter { it.hasCreditBillingConfig() }
+    }
+    val selectedDayRepayAccounts = remember(selection.date, creditAccounts) {
+        CreditCardBillingHelper.getRepaymentMapForMonth(
+            selection.date.year, selection.date.monthValue, creditAccounts
+        )[selection.date.dayOfMonth].orEmpty()
+    }
+    val selectedDayBillAccounts = remember(selection.date, creditAccounts) {
+        CreditCardBillingHelper.getBillingMapForMonth(
+            selection.date.year, selection.date.monthValue, creditAccounts
+        )[selection.date.dayOfMonth].orEmpty()
+    }
+    val gridData = remember(summaries, dailyBudgets, showBudgetDates, lunar, renewalItems, creditAccounts) {
         CalendarGridData(
             summaries = summaries,
             dailyBudgets = if (showBudgetDates) dailyBudgets else emptyMap(),
             lunar = lunar,
-            renewalItems = renewalItems
+            renewalItems = renewalItems,
+            creditAccounts = creditAccounts
         )
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -392,6 +411,15 @@ internal fun ThreeStateCalendar(
                     item(key = "lunar_date") {
                         LunarDateCard(selectedDate, summaryBackground)
                     }
+                    if (selectedDayRepayAccounts.isNotEmpty() || selectedDayBillAccounts.isNotEmpty()) {
+                        item(key = "credit_reminder") {
+                            CreditBillingReminderCard(
+                                repayAccounts = selectedDayRepayAccounts,
+                                billAccounts = selectedDayBillAccounts,
+                                background = summaryBackground
+                            )
+                        }
+                    }
                     if (showBudgetCard) {
                         item(key = "day_budget") {
                             DailyBudgetCard(selectedDate, today, dailyBudgets[selectedDate], budgetLoaded, summaryBackground)
@@ -482,6 +510,102 @@ internal fun ThreeStateCalendar(
                 calendarSurface.placeRelative(0, 0)
                 sheet.placeRelative(0, surfaceHeight)
                 calendarGrid.placeRelative(0, 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditBillingReminderCard(
+    repayAccounts: List<AssetAccount>,
+    billAccounts: List<AssetAccount>,
+    background: Color,
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val colors = MiuixTheme.colorScheme
+    RecordSummaryCard(background) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            repayAccounts.forEach { acc ->
+                val accent = Color(CreditCardBillingHelper.resolveHighlightColorInt(acc))
+                val sym = acc.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(8.dp).background(accent, CircleShape))
+                            Text(
+                                "${acc.name} · 还款日",
+                                color = colors.onSurface,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            if (acc.amount > 0.005) "当前待还 $sym${String.format(Locale.US, "%.2f", acc.amount)}"
+                            else "当前已结清",
+                            color = colors.onSurfaceVariantSummary,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                    if (acc.amount > 0.005) {
+                        Text(
+                            text = "一键还款",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent.copy(alpha = 0.14f))
+                                .clickable {
+                                    HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                    MiuixAssetTransferActivity.startForRepayment(
+                                        context,
+                                        acc.id,
+                                        acc.amount,
+                                        "${acc.name} 还款"
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+            billAccounts.forEach { acc ->
+                val accent = Color(CreditCardBillingHelper.resolveBillingHighlightColorInt(acc))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).background(accent, CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${acc.name} · 账单日",
+                            color = colors.onSurface,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            CreditCardBillingHelper.formatRuleShortText(acc),
+                            color = colors.onSurfaceVariantSummary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             }
         }
     }

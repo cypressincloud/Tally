@@ -66,29 +66,14 @@ object MiuixThemeSettingsEntry {
 @Composable
 fun MiuixThemeSettingsScreen(
     onBack: () -> Unit,
-    onSwitchOutOfMiuix: () -> Unit
+    onSwitchOutOfMiuix: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val themeModeItems = remember {
-        listOf("跟随系统", "日间模式", "夜间模式", "自定义主题", "Miuix")
-    }
     val colorModeItems = remember {
         ThemeConfig.MIUIX_COLOR_MODE_LABELS.toList()
     }
     val topBarStyleItems = remember {
         ThemeConfig.MIUIX_TOPBAR_STYLE_LABELS.toList()
-    }
-
-    var selectedThemeIndex by remember {
-        mutableIntStateOf(
-            when (ThemeConfig.getThemeMode(context)) {
-                AppCompatDelegate.MODE_NIGHT_NO -> 1
-                AppCompatDelegate.MODE_NIGHT_YES -> 2
-                ThemeConfig.THEME_MODE_CUSTOM_BG -> 3
-                ThemeConfig.THEME_MODE_MIUIX -> 4
-                else -> 0
-            }
-        )
     }
 
     var selectedColorMode by remember {
@@ -159,34 +144,7 @@ fun MiuixThemeSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
                 item {
-                    SmallTitle(text = "主题模式")
-                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        SuperDropdown(
-                            title = "界面主题",
-                            summary = "切换传统界面或 Miuix (HyperOS) 风格界面",
-                            items = themeModeItems,
-                            selectedIndex = selectedThemeIndex,
-                            onSelectedIndexChange = { index ->
-                                selectedThemeIndex = index
-                                val newMode = when (index) {
-                                    1 -> AppCompatDelegate.MODE_NIGHT_NO
-                                    2 -> AppCompatDelegate.MODE_NIGHT_YES
-                                    3 -> ThemeConfig.THEME_MODE_CUSTOM_BG
-                                    4 -> ThemeConfig.THEME_MODE_MIUIX
-                                    else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                                }
-                                ThemeConfig.setThemeMode(context, newMode)
-                                ThemeConfig.applyNightMode(context)
-                                if (newMode != ThemeConfig.THEME_MODE_MIUIX) {
-                                    onSwitchOutOfMiuix()
-                                }
-                            }
-                        )
-                    }
-                }
-
-                item {
-                    SmallTitle(text = "Miuix 外观配置")
+                    SmallTitle(text = "外观配置")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "深浅色与 Monet 取色",
@@ -299,47 +257,6 @@ fun MiuixThemeSettingsScreen(
                     }
                 }
 
-                item {
-                    SmallTitle(text = "Miuix 视觉预览")
-                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "HyperOS / Miuix 设计语言",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "保留原有主界面布局与全部功能，底栏替换为澎湃风格悬浮导航栏（FloatingNavigationBar），并应用 Miuix 圆角卡片、设置分组列表、深浅色与系统 Monet 动态取色。",
-                                fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    text = "立即体验主界面",
-                                    onClick = {
-                                        val intent = Intent(context, MainActivity::class.java).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.textButtonColorsPrimary()
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 }

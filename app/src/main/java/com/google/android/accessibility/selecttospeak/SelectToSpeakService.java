@@ -638,9 +638,7 @@ public class SelectToSpeakService extends AccessibilityService {
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             params.dimAmount = 0.5f;
-            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
-            params.gravity = Gravity.CENTER;
-            params.y = -350;
+            com.example.budgetapp.miuix.MiuixQuickOverlayController.configureLayoutParams(this, params);
 
             ContextThemeWrapper themeContext = new ContextThemeWrapper(this, R.style.Theme_BudgetApp);
             LayoutInflater inflater = LayoutInflater.from(themeContext);
@@ -666,7 +664,6 @@ public class SelectToSpeakService extends AccessibilityService {
             RecyclerView rvCategory = floatView.findViewById(R.id.rv_window_category);
             EditText etCategory = floatView.findViewById(R.id.et_window_category);
             EditText etTarget = floatView.findViewById(R.id.et_window_target);
-            EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
             Spinner spAsset = floatView.findViewById(R.id.sp_asset);
             long initialAaTakeoverId = (type == 0)
@@ -724,8 +721,12 @@ public class SelectToSpeakService extends AccessibilityService {
             }
             // ================= 【新增】不计入预算逻辑结束 =================
 
+            final long[] selectedTime = { transactionTime > 0L ? transactionTime : System.currentTimeMillis() };
             etAmount.setText(String.valueOf(amount));
-            etNote.setText(note);
+            String extractedRemark = com.example.budgetapp.util.ThemeConfig.extractEditableRemark(note, "");
+            if (etRemark != null && extractedRemark != null && !extractedRemark.isEmpty()) {
+                etRemark.setText(extractedRemark);
+            }
 
             if (isCurrencyEnabled) {
                 btnCurrency.setVisibility(View.VISIBLE);
@@ -908,7 +909,7 @@ public class SelectToSpeakService extends AccessibilityService {
             btnSave.setOnClickListener(v -> {
                 try {
                     double finalAmountValue = Double.parseDouble(etAmount.getText().toString());
-                    String finalNoteText = etNote.getText().toString();
+                    String finalNoteText = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
                     String finalRemarkText = etRemark.getText().toString().trim();
 
                     int checkedId = rgType.getCheckedRadioButtonId();
@@ -951,7 +952,7 @@ public class SelectToSpeakService extends AccessibilityService {
                     // 【核心】：带上对方资产信息
                     // 【修改】：末尾加上 isExcludedFromBudget[0] 与 selectedLedgerId
                     long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
-                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], transactionTime, targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
+                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], selectedTime[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
                     closeWindow(windowManager, floatView);
                     com.example.budgetapp.util.BookkeepingToastHelper.show(
                             this, "无障碍自动记账", finalTypeInt, finalAmountValue, finalCatName, selectedSubCategory, finalRemarkText);
@@ -962,7 +963,18 @@ public class SelectToSpeakService extends AccessibilityService {
 
             btnCancel.setOnClickListener(v -> closeWindow(windowManager, floatView));
             com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(this, floatView);
-            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(this, params);
+            com.example.budgetapp.miuix.MiuixQuickOverlayController.attach(
+                    themeContext,
+                    floatView,
+                    true,
+                    selectedTime[0],
+                    ts -> selectedTime[0] = ts,
+                    selectedSubCategory,
+                    sub -> {
+                        selectedSubCategory = sub;
+                        refreshCategoryHint(tvCategoryHint, selectedCategory[0], selectedSubCategory, etCategory);
+                    }
+            );
             windowManager.addView(floatView, params);
 
         } catch (Exception e) {

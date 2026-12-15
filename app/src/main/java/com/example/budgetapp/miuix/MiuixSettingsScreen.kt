@@ -197,7 +197,7 @@ fun MiuixSettingsScreen(
                                 MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                                     SuperArrow(
                                         title = "主题设置",
-                                        summary = "Miuix · $colorModeLabel",
+                                        summary = if (customBgActive) "$colorModeLabel · 自定义背景" else colorModeLabel,
                                         onClick = { navState.push(MiuixSettingsRoute.ThemeSettings) }
                                     )
                                     SuperArrow(

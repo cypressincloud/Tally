@@ -381,6 +381,42 @@ public class RecordFragment extends Fragment {
                 selectedDate = date;
                 adapter.setSelectedDate(date, currentMonth);
 
+                // 若当日为信用卡/花呗/白条账单日或还款日，给出轻量应用内提示
+                if (cachedAssets != null && !cachedAssets.isEmpty()) {
+                    java.util.Map<Integer, List<AssetAccount>> repayMap =
+                            com.example.budgetapp.util.CreditCardBillingHelper.getRepaymentMapForMonth(
+                                    date.getYear(), date.getMonthValue(), cachedAssets);
+                    java.util.Map<Integer, List<AssetAccount>> billMap =
+                            com.example.budgetapp.util.CreditCardBillingHelper.getBillingMapForMonth(
+                                    date.getYear(), date.getMonthValue(), cachedAssets);
+                    List<AssetAccount> dueList = repayMap.get(date.getDayOfMonth());
+                    List<AssetAccount> billList = billMap.get(date.getDayOfMonth());
+                    StringBuilder sb = new StringBuilder();
+                    if (dueList != null && !dueList.isEmpty()) {
+                        sb.append("还款日：");
+                        for (int i = 0; i < dueList.size(); i++) {
+                            AssetAccount acc = dueList.get(i);
+                            if (i > 0) sb.append("、");
+                            sb.append(acc.name);
+                            if (acc.amount > 0.005) {
+                                String sym = (acc.currencySymbol != null && !acc.currencySymbol.isEmpty()) ? acc.currencySymbol : "¥";
+                                sb.append(String.format(java.util.Locale.CHINA, "（待还 %s%.2f）", sym, acc.amount));
+                            }
+                        }
+                    }
+                    if (billList != null && !billList.isEmpty()) {
+                        if (sb.length() > 0) sb.append(" | ");
+                        sb.append("账单日：");
+                        for (int i = 0; i < billList.size(); i++) {
+                            if (i > 0) sb.append("、");
+                            sb.append(billList.get(i).name);
+                        }
+                    }
+                    if (sb.length() > 0) {
+                        Toast.makeText(requireContext(), sb.toString(), Toast.LENGTH_SHORT).show();
+                    }
+                }
+
                 // 立即刷新预算卡片 (保留高性能的 getRangeTransactions)
                 List<Transaction> currentList = viewModel.getRangeTransactions().getValue();
                 if (currentList != null) {
@@ -389,6 +425,11 @@ public class RecordFragment extends Fragment {
             }
         });
         adapter.setRenewalItems(assistantConfig.getRenewalList());
+        List<AssetAccount> initialAssets = viewModel.getAllAssets().getValue();
+        if (initialAssets != null && !initialAssets.isEmpty()) {
+            cachedAssets = initialAssets;
+            adapter.setCreditAccounts(initialAssets, currentMonth);
+        }
         calendarPager.setAdapter(adapter);
         calendarPager.setCurrentItem(CalendarMonthPagerAdapter.CENTER_POSITION, false);
 
@@ -531,6 +572,9 @@ public class RecordFragment extends Fragment {
         viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
             if (assets != null) {
                 cachedAssets = assets;
+                if (adapter != null) {
+                    adapter.setCreditAccounts(assets, currentMonth);
+                }
                 if (currentDetailAdapter != null) {
                     currentDetailAdapter.setAssets(assets);
                 }

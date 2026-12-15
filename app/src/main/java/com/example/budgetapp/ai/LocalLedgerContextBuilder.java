@@ -534,7 +534,8 @@ public final class LocalLedgerContextBuilder {
             String typeStr = t.type == 1 ? "收入" : (t.type == 2 ? "转账" : "支出");
             String catStr = TextUtils.isEmpty(t.subCategory) ? t.category : (t.category + "/" + t.subCategory);
             String assetStr = t.assetId > 0 ? assetNameMap.getOrDefault(t.assetId, "") : "";
-            String noteStr = !TextUtils.isEmpty(t.remark) ? t.remark : (t.note != null ? t.note : "");
+            String rawNoteStr = !TextUtils.isEmpty(t.remark) ? t.remark : (t.note != null ? t.note : "");
+            String noteStr = AiPrivacySanitizer.sanitizeForCloudAi(rawNoteStr);
             sb.append(String.format(Locale.US, "%s | %s | %s | ¥%.2f | %s | %s\n",
                     sdf.format(new Date(t.date)), typeStr, catStr, t.amount, assetStr, noteStr));
         }

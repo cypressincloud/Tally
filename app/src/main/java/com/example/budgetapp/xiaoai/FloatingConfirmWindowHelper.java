@@ -118,10 +118,7 @@ public final class FloatingConfirmWindowHelper {
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             params.dimAmount = 0.5f;
-            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(appCtx, params);
-            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
-            params.gravity = Gravity.CENTER;
-            params.y = -350;
+            com.example.budgetapp.miuix.MiuixQuickOverlayController.configureLayoutParams(appCtx, params);
 
             ContextThemeWrapper themeCtx = new ContextThemeWrapper(appCtx, R.style.Theme_BudgetApp);
             View floatView = LayoutInflater.from(themeCtx).inflate(R.layout.window_confirm_transaction, null);
@@ -151,7 +148,6 @@ public final class FloatingConfirmWindowHelper {
             RadioGroup rgType = floatView.findViewById(R.id.rg_window_type);
             RecyclerView rvCategory = floatView.findViewById(R.id.rv_window_category);
             EditText etCategory = floatView.findViewById(R.id.et_window_category);
-            EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
             Spinner spAsset = floatView.findViewById(R.id.sp_asset);
             Button btnCurrency = floatView.findViewById(R.id.btn_window_currency);
@@ -305,14 +301,11 @@ public final class FloatingConfirmWindowHelper {
                 }
             });
 
-            // 预填记录标识（时间 + AI 提取的商户/备注）
-            long txTime = draft.date > 0L ? draft.date : System.currentTimeMillis();
-            SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
-            String timeStr = sdf.format(new Date(txTime));
-            String parsedNote = draft.note != null ? draft.note.trim() : "";
-            etNote.setText(parsedNote.isEmpty() ? timeStr : (timeStr + " " + parsedNote));
+            // 预填时间与备注（备注统一填入备注输入框，不再显示旧「记录标识」框，保存时仍保留时间戳到 note）
+            final long[] selectedTime = { draft.date > 0L ? draft.date : System.currentTimeMillis() };
+            String initialRemark = com.example.budgetapp.util.ThemeConfig.extractEditableRemark(draft.note, "");
             if (etRemark != null) {
-                etRemark.setText("");
+                etRemark.setText(initialRemark != null ? initialRemark : "");
             }
 
             // 预填资产列表 & 多账本轻量选择器（若 draft 指定了 AA 接管账本则直接预选，允许自由切换）
@@ -427,8 +420,9 @@ public final class FloatingConfirmWindowHelper {
                 String finalSymbol = (isCurrencyEnabled && btnCurrency != null)
                         ? btnCurrency.getText().toString()
                         : "¥";
-                String finalNote = etNote.getText().toString().trim();
+                String finalNote = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
                 String finalRemark = etRemark != null ? etRemark.getText().toString().trim() : "";
+                final long finalTxTime = selectedTime[0];
                 String finalSub = selectedSubCategory[0] != null ? selectedSubCategory[0] : "";
 
                 final int txType = finalType;
@@ -456,7 +450,7 @@ public final class FloatingConfirmWindowHelper {
                                         finalSub,
                                         finalNote,
                                         finalRemark,
-                                        txTime
+                                        finalTxTime
                                 );
                         if (res != null) {
                             String tip = String.format(
@@ -470,7 +464,7 @@ public final class FloatingConfirmWindowHelper {
                     }
                     AppDatabase db = AppDatabase.getDatabase(appCtx);
                     Transaction tx = new Transaction();
-                    tx.date = txTime;
+                    tx.date = finalTxTime;
                     tx.type = txType;
                     tx.amount = finalAmount;
                     tx.category = txCat;
@@ -509,6 +503,18 @@ public final class FloatingConfirmWindowHelper {
 
             try {
                 com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(themeCtx, floatView);
+                com.example.budgetapp.miuix.MiuixQuickOverlayController.attach(
+                        themeCtx,
+                        floatView,
+                        true,
+                        selectedTime[0],
+                        ts -> selectedTime[0] = ts,
+                        selectedSubCategory[0],
+                        sub -> {
+                            selectedSubCategory[0] = sub;
+                            updateCategoryHint.run();
+                        }
+                );
             } catch (Throwable styleErr) {
                 Log.w(TAG, "applyToViewTree in overlay failed, continuing with base layout", styleErr);
             }

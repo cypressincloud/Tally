@@ -62,6 +62,7 @@ import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.service.DailyInterestService
 import com.example.budgetapp.util.AssetCategoryManager
 import com.example.budgetapp.util.AssetIconHelper
+import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.CurrencyUtils
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
@@ -242,6 +243,17 @@ private fun MiuixAssetEditorScreen(
     var noteText by remember { mutableStateOf("") }
     var photoPaths by remember { mutableStateOf<List<String>>(emptyList()) }
 
+    // 负债（type == 1）可选信用账单与还款日设置
+    var creditBillingEnabled by remember { mutableStateOf(false) }
+    var creditLimitText by remember { mutableStateOf("") }
+    val dayOfMonthOptions = remember { (1..31).map { if (it >= 29) "每月 ${it} 日（小月取月末）" else "每月 ${it} 日" } }
+    var billingDayIndex by remember { mutableIntStateOf(0) }
+    var repaymentDayType by remember { mutableIntStateOf(CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) }
+    var fixedRepayDayIndex by remember { mutableIntStateOf(9) }
+    var offsetRepayDaysText by remember { mutableStateOf("20") }
+    var repayHighlightHex by remember { mutableStateOf(CreditCardBillingHelper.DEFAULT_HIGHLIGHT_HEX) }
+    var billHighlightHex by remember { mutableStateOf(CreditCardBillingHelper.DEFAULT_BILLING_HIGHLIGHT_HEX) }
+
     val multiPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
@@ -287,6 +299,23 @@ private fun MiuixAssetEditorScreen(
                 }
             }
             svgIcon = AssetIconHelper.normalizeSvg(existing.svgIcon)
+            if (existing.type == 1 && existing.hasCreditBillingConfig()) {
+                creditBillingEnabled = true
+                creditLimitText = if (existing.creditLimit > 0.0) String.format(Locale.US, "%.2f", existing.creditLimit) else ""
+                billingDayIndex = (existing.billingDay - 1).coerceIn(0, 30)
+                repaymentDayType = if (existing.repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+                    CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL
+                } else {
+                    CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
+                }
+                if (repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+                    offsetRepayDaysText = existing.repaymentDayValue.coerceIn(1, 60).toString()
+                } else {
+                    fixedRepayDayIndex = (existing.repaymentDayValue - 1).coerceIn(0, 30)
+                }
+                repayHighlightHex = CreditCardBillingHelper.resolveRepaymentHighlightHex(existing)
+                billHighlightHex = CreditCardBillingHelper.resolveBillingHighlightHex(existing)
+            }
             if (existing.type == 3) {
                 depositTypeIndex = if (existing.isFixedTerm) 0 else 1
                 interestTypeIndex = if (existing.isCompoundInterest) 1 else 0
@@ -538,6 +567,173 @@ private fun MiuixAssetEditorScreen(
                 }
             }
 
+            // 3.4 负债专属：信用卡 / 花呗 / 白条 账单日与还款日设置
+            if (currentType == 1) {
+                item {
+                    SmallTitle(text = "信用账单与还款日（选填）")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SuperSwitch(
+                                title = "启用账单日 / 还款日提醒",
+                                summary = "适用于信用卡、花呗、白条等，在日历上高亮标注还款日",
+                                checked = creditBillingEnabled,
+                                onCheckedChange = {
+                                    HapticUtils.tap(hostView, HapticUtils.Scope.SWITCH_TOGGLE)
+                                    creditBillingEnabled = it
+                                }
+                            )
+                            if (creditBillingEnabled) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    TextField(
+                                        value = creditLimitText,
+                                        onValueChange = { creditLimitText = sanitizeAssetDecimal(it) },
+                                        label = "信用额度（选填，用于展示可用额度与使用率）",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    SuperDropdown(
+                                        title = "每月账单日",
+                                        items = dayOfMonthOptions,
+                                        selectedIndex = billingDayIndex.coerceIn(0, 30),
+                                        onSelectedIndexChange = { billingDayIndex = it }
+                                    )
+                                    MiuixSlidingTabRow(
+                                        tabs = listOf("每月固定还款日", "账单日后 N 天"),
+                                        selectedTabIndex = repaymentDayType,
+                                        onTabSelected = {
+                                            HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                            repaymentDayType = it
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) {
+                                        SuperDropdown(
+                                            title = "每月还款日",
+                                            items = dayOfMonthOptions,
+                                            selectedIndex = fixedRepayDayIndex.coerceIn(0, 30),
+                                            onSelectedIndexChange = { fixedRepayDayIndex = it }
+                                        )
+                                    } else {
+                                        TextField(
+                                            value = offsetRepayDaysText,
+                                            onValueChange = { input ->
+                                                offsetRepayDaysText = input.filter { it.isDigit() }.take(2)
+                                            },
+                                            label = "账单日后顺延天数（如 20，范围 1~60）",
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "日历还款日高亮颜色",
+                                        fontSize = 13.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CreditCardBillingHelper.PRESET_HIGHLIGHT_COLORS.forEach { (hex, _) ->
+                                            val isPicked = repayHighlightHex.equals(hex, ignoreCase = true)
+                                            val parsed = try {
+                                                Color(AndroidColor.parseColor(hex))
+                                            } catch (_: Exception) {
+                                                Color(0xFFFF9500)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(parsed)
+                                                    .then(
+                                                        if (isPicked) {
+                                                            Modifier.border(
+                                                                2.5.dp,
+                                                                MiuixTheme.colorScheme.onSurface,
+                                                                CircleShape
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                                        repayHighlightHex = hex
+                                                    }
+                                            )
+                                        }
+                                    }
+                                    TextField(
+                                        value = repayHighlightHex,
+                                        onValueChange = { repayHighlightHex = it.trim().take(9) },
+                                        label = "还款日自定义色值 HEX（如 #FF9500）",
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    Text(
+                                        text = "日历账单日高亮颜色",
+                                        fontSize = 13.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CreditCardBillingHelper.PRESET_HIGHLIGHT_COLORS.forEach { (hex, _) ->
+                                            val isPicked = billHighlightHex.equals(hex, ignoreCase = true)
+                                            val parsed = try {
+                                                Color(AndroidColor.parseColor(hex))
+                                            } catch (_: Exception) {
+                                                Color(0xFF3478F6)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(parsed)
+                                                    .then(
+                                                        if (isPicked) {
+                                                            Modifier.border(
+                                                                2.5.dp,
+                                                                MiuixTheme.colorScheme.onSurface,
+                                                                CircleShape
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                                        billHighlightHex = hex
+                                                    }
+                                            )
+                                        }
+                                    }
+                                    TextField(
+                                        value = billHighlightHex,
+                                        onValueChange = { billHighlightHex = it.trim().take(9) },
+                                        label = "账单日自定义色值 HEX（如 #3478F6）",
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 3.5 负债 / 借出 / 分期：可选文字描述与多张图片备注
             if (currentType == 1 || currentType == 2 || currentType == 4) {
                 item {
@@ -764,6 +960,45 @@ private fun MiuixAssetEditorScreen(
                             } else {
                                 accountToSave.noteText = ""
                                 accountToSave.setPhotoPathsList(emptyList())
+                            }
+
+                            if (currentType == 1 && creditBillingEnabled) {
+                                val parsedLimit = creditLimitText.trim().toDoubleOrNull() ?: 0.0
+                                val repayVal = if (repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+                                    offsetRepayDaysText.trim().toIntOrNull()?.coerceIn(1, 60) ?: 20
+                                } else {
+                                    fixedRepayDayIndex + 1
+                                }
+                                val rawHex = repayHighlightHex.trim()
+                                val normalizedHex = if (rawHex.isEmpty()) {
+                                    CreditCardBillingHelper.DEFAULT_HIGHLIGHT_HEX
+                                } else if (rawHex.startsWith("#")) rawHex else "#$rawHex"
+                                val rawBillHex = billHighlightHex.trim()
+                                val normalizedBillHex = if (rawBillHex.isEmpty()) {
+                                    CreditCardBillingHelper.DEFAULT_BILLING_HIGHLIGHT_HEX
+                                } else if (rawBillHex.startsWith("#")) rawBillHex else "#$rawBillHex"
+                                try {
+                                    AndroidColor.parseColor(normalizedHex)
+                                    AndroidColor.parseColor(normalizedBillHex)
+                                } catch (_: Exception) {
+                                    HapticUtils.reject(hostView)
+                                    Toast.makeText(context, "高亮色值格式不正确（示例：#FF9500）", Toast.LENGTH_SHORT).show()
+                                    return@TextButton
+                                }
+                                accountToSave.creditLimit = parsedLimit.coerceAtLeast(0.0)
+                                accountToSave.billingDay = billingDayIndex + 1
+                                accountToSave.repaymentDayType = repaymentDayType
+                                accountToSave.repaymentDayValue = repayVal
+                                accountToSave.repaymentHighlightColor = CreditCardBillingHelper.encodeHighlightColors(
+                                    normalizedHex,
+                                    normalizedBillHex
+                                )
+                            } else {
+                                accountToSave.creditLimit = 0.0
+                                accountToSave.billingDay = 0
+                                accountToSave.repaymentDayType = 0
+                                accountToSave.repaymentDayValue = 0
+                                accountToSave.repaymentHighlightColor = ""
                             }
 
                             if (currentType == 3) {

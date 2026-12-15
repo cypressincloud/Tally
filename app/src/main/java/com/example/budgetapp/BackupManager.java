@@ -98,6 +98,7 @@ public class BackupManager {
         AppDatabase db = AppDatabase.getDatabase(context);
         List<com.example.budgetapp.database.RecurringRule> recurringRules = db.recurringRuleDao().getAllRulesSync();
         data.recurringRules = recurringRules;
+        data.bigItems = db.bigItemDao().getAllBigItemsSync();
         data.ledgers = db.ledgerDao().getAllLedgersSync();
         data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
         data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
@@ -1263,6 +1264,13 @@ public class BackupManager {
                             db.recurringRuleDao().insert(rule);
                         }
                     }
+                    if (data.bigItems != null && !data.bigItems.isEmpty()) {
+                        AppDatabase db = AppDatabase.getDatabase(context);
+                        for (com.example.budgetapp.database.BigItem item : data.bigItems) {
+                            item.id = 0;
+                            db.bigItemDao().insert(item);
+                        }
+                    }
 
                     // 【多账本】恢复账本列表并兼容老版本备份（缺省 ledgerId 回落至默认账本 1）
                     restoreLedgersAndNormalizeRecords(context, data, false);
@@ -2287,6 +2295,7 @@ public class BackupManager {
         data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
         data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
         data.recurringRules = db.recurringRuleDao().getAllRulesSync();
+        data.bigItems = db.bigItemDao().getAllBigItemsSync();
 
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         Map<String, BackupData.PrefItem> prefsMap = new HashMap<>();

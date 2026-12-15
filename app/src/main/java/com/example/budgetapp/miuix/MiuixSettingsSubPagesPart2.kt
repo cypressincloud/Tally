@@ -501,9 +501,14 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var subCatEnabled by remember { mutableStateOf(CategoryManager.isSubCategoryEnabled(context)) }
     var detailedEnabled by remember { mutableStateOf(CategoryManager.isDetailedCategoryEnabled(context)) }
+    var hideCustomCat by remember { mutableStateOf(CategoryManager.isCustomCategoryHidden(context)) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0=支出, 1=收入
     var expenseCats by remember { mutableStateOf(CategoryManager.getExpenseCategories(context)) }
     var incomeCats by remember { mutableStateOf(CategoryManager.getIncomeCategories(context)) }
+    val presetController = rememberMiuixPresetCategoryController(context) {
+        expenseCats = CategoryManager.getExpenseCategories(context)
+        incomeCats = CategoryManager.getIncomeCategories(context)
+    }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<String?>(null) }
@@ -537,6 +542,16 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                     SmallTitle(text = "分类选项")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperSwitch(
+                            title = "预设分类",
+                            summary = if (presetController.presetEnabled) {
+                                "已启用标准预设分类，关闭可还原原有分类与账单"
+                            } else {
+                                "开启后使用全领域标准分类体系（共 30 类），便于统计与 AI 记账"
+                            },
+                            checked = presetController.presetEnabled,
+                            onCheckedChange = { presetController.onToggleRequested(it) }
+                        )
+                        SuperSwitch(
                             title = "启用二级分类",
                             summary = "点击一级分类后可继续细分二级分类",
                             checked = subCatEnabled,
@@ -552,6 +567,17 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                             onCheckedChange = {
                                 detailedEnabled = it
                                 CategoryManager.setDetailedCategoryEnabled(context, it)
+                            }
+                        )
+                        SuperSwitch(
+                            title = "关闭「自定义」分类",
+                            summary = "隐藏记账时的「自定义」入口，仅使用预设或已添加的分类",
+                            checked = hideCustomCat,
+                            onCheckedChange = {
+                                hideCustomCat = it
+                                CategoryManager.setCustomCategoryHidden(context, it)
+                                expenseCats = CategoryManager.getExpenseCategories(context)
+                                incomeCats = CategoryManager.getIncomeCategories(context)
                             }
                         )
                     }
@@ -797,6 +823,11 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+
+            MiuixPresetCategoryDialogs(
+                context = context,
+                controller = presetController
+            )
         }
 }
 

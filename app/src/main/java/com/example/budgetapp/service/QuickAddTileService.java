@@ -125,10 +125,7 @@ public class QuickAddTileService extends TileService {
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             params.dimAmount = 0.5f;
-            com.example.budgetapp.miuix.MiuixViewStyler.applyHyperOsGlassLayoutParams(this, params);
-            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN;
-            params.gravity = Gravity.CENTER;
-            params.y = -350;
+            com.example.budgetapp.miuix.MiuixQuickOverlayController.configureLayoutParams(this, params);
 
             ContextThemeWrapper themeContext = new ContextThemeWrapper(this, R.style.Theme_BudgetApp);
             LayoutInflater inflater = LayoutInflater.from(themeContext);
@@ -153,7 +150,6 @@ public class QuickAddTileService extends TileService {
             RecyclerView rvCategory = floatView.findViewById(R.id.rv_window_category);
             TextView tvCategoryHint = floatView.findViewById(R.id.tv_window_category_hint);
             EditText etCategory = floatView.findViewById(R.id.et_window_category);
-            EditText etNote = floatView.findViewById(R.id.et_window_note);
             EditText etRemark = floatView.findViewById(R.id.et_window_remark);
             Spinner spAsset = floatView.findViewById(R.id.sp_asset);
             Button btnCurrency = floatView.findViewById(R.id.btn_window_currency);
@@ -332,8 +328,7 @@ public class QuickAddTileService extends TileService {
                 updateCategoryHint.run();
             });
 
-            SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
-            etNote.setText(sdf.format(new Date()));
+            final long[] selectedTime = { System.currentTimeMillis() };
 
             AssistantConfig config = new AssistantConfig(this);
             boolean isAssetEnabled = config.isAssetsEnabled();
@@ -403,7 +398,7 @@ public class QuickAddTileService extends TileService {
                 }
                 try {
                     double finalAmount = Double.parseDouble(amountStr);
-                    String finalNote = etNote.getText().toString();
+                    String finalNote = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
                     String finalRemark = etRemark.getText().toString().trim();
 
                     int checkedId = rgType.getCheckedRadioButtonId();
@@ -450,8 +445,8 @@ public class QuickAddTileService extends TileService {
                         return;
                     }
 
-                    // 【修改】加上最后的 isExcludedFromBudget[0] 与 selectedLedgerId
-                    saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
+                    // 【修改】加上最后的 isExcludedFromBudget[0]、selectedLedgerId 与 selectedTime[0]
+                    saveToDatabase(finalAmount, finalType, finalCat, selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId, selectedTime[0]);
                     closeWindow(windowManager, floatView);
                     if (!isAaSelected) {
                         com.example.budgetapp.util.BookkeepingToastHelper.show(
@@ -464,6 +459,18 @@ public class QuickAddTileService extends TileService {
 
             btnCancel.setOnClickListener(v -> closeWindow(windowManager, floatView));
             com.example.budgetapp.miuix.MiuixViewStyler.applyToViewTree(this, floatView);
+            com.example.budgetapp.miuix.MiuixQuickOverlayController.attach(
+                    themeContext,
+                    floatView,
+                    false,
+                    selectedTime[0],
+                    ts -> selectedTime[0] = ts,
+                    selectedSubCategory,
+                    sub -> {
+                        selectedSubCategory = sub;
+                        updateCategoryHint.run();
+                    }
+            );
             windowManager.addView(floatView, params);
 
         } catch (Exception e) {
@@ -650,7 +657,8 @@ public class QuickAddTileService extends TileService {
         }
     }
 
-    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
+    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId, long txTime) {
+        final long finalTxTime = txTime > 0L ? txTime : System.currentTimeMillis();
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
             if (ledgerId > 0L) {
@@ -665,7 +673,7 @@ public class QuickAddTileService extends TileService {
                                     subCategory,
                                     note,
                                     remark,
-                                    System.currentTimeMillis()
+                                    finalTxTime
                             );
                     if (res != null) {
                         String tip = String.format(
@@ -682,7 +690,7 @@ public class QuickAddTileService extends TileService {
             }
 
             Transaction t = new Transaction();
-            t.date = System.currentTimeMillis();
+            t.date = finalTxTime;
             t.type = type;
             t.category = category;
             t.subCategory = subCategory;
@@ -699,6 +707,7 @@ public class QuickAddTileService extends TileService {
                     ? ledgerId
                     : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
 
+            com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(this, t);
             db.transactionDao().insert(t);
 
             // 1. 同步影响【对方资产】（负债/借出对象）

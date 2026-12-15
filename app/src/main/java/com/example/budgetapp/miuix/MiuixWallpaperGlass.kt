@@ -811,11 +811,22 @@ object MiuixWallpaperGlass {
         return false
     }
 
+    private val composeGlassInvalidators = java.util.WeakHashMap<View, () -> Unit>()
+
+    @JvmStatic
+    fun registerComposeGlassInvalidator(view: View, onInvalidate: () -> Unit) {
+        synchronized(composeGlassInvalidators) {
+            composeGlassInvalidators[view] = onInvalidate
+        }
+    }
+
     @JvmStatic
     fun invalidateGlassChildren(parent: View) {
         if (containsFrostedGlass(parent.background)) {
             parent.invalidate()
         }
+        val composeCallback = synchronized(composeGlassInvalidators) { composeGlassInvalidators[parent] }
+        composeCallback?.invoke()
         if (parent is ViewGroup) {
             for (i in 0 until parent.childCount) {
                 invalidateGlassChildren(parent.getChildAt(i))

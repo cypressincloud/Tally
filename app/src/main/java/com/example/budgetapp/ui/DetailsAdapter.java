@@ -88,6 +88,9 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
                         && o.date == n.date
                         && o.type == n.type
                         && Double.compare(o.amount, n.amount) == 0
+                        && o.reimburseStatus == n.reimburseStatus
+                        && Double.compare(o.reimbursedAmount, n.reimbursedAmount) == 0
+                        && TextUtils.equals(o.tags, n.tags)
                         && o.assetId == n.assetId
                         && o.isSettled == n.isSettled
                         && TextUtils.equals(o.category, n.category)
@@ -255,7 +258,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
 
         // ================= 3. 数据绑定 =================
         String symbol = (current.currencySymbol != null && !current.currencySymbol.isEmpty()) ? current.currencySymbol : "¥";
-        String amountStr = String.format(Locale.CHINA, "%.2f", current.amount);
+        double shownAmount = (current.type == 0) ? current.getEffectiveAmount() : current.amount;
+        String amountStr = String.format(Locale.CHINA, "%.2f", shownAmount);
         String displayAmount = showCurrency ? (symbol + " " + amountStr) : amountStr;
 
         // 【周期记账】判断是否为未生效账单
@@ -300,7 +304,8 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             
             // 设置金额颜色
             int amountColor = current.type == 2 ? R.color.app_blue
-                    : current.type == 1 ? R.color.income_red : R.color.expense_green;
+                    : current.type == 1 ? R.color.income_red
+                    : (current.hasReimbursement() && current.getEffectiveAmount() <= 0.004 ? R.color.text_secondary : R.color.expense_green);
             holder.tvAmount.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, amountColor));
             
             // 恢复其他文字的正常颜色
@@ -326,13 +331,55 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         } else if (current.type == 1) {
             holder.tvAmount.setText("+" + displayAmount);
         } else {
-            holder.tvAmount.setText("-" + displayAmount);
+            holder.tvAmount.setText((current.hasReimbursement() && shownAmount <= 0.004) ? displayAmount : ("-" + displayAmount));
         }
 
         holder.tvDate.setText(current.category); // 注意原XML中ID是tv_detail_date，但存的是分类名
 
-        if (!TextUtils.isEmpty(current.subCategory)) {
-            holder.tvSubCategory.setText(current.subCategory);
+        String reimburseBadge = null;
+        int reimburseBadgeColor = 0;
+        if (current.type == 0 && current.reimburseStatus == Transaction.REIMBURSE_PENDING) {
+            reimburseBadge = current.hasReimbursement()
+                    ? String.format(Locale.CHINA, "待报销·已抵%.2f", current.reimbursedAmount)
+                    : "待报销";
+            reimburseBadgeColor = android.graphics.Color.parseColor("#FF9500");
+        } else if (current.hasReimbursement()) {
+            reimburseBadge = current.getEffectiveAmount() <= 0.004
+                    ? String.format(Locale.CHINA, "已报销·原%.2f", current.amount)
+                    : String.format(Locale.CHINA, "已抵%.2f·原%.2f", current.reimbursedAmount, current.amount);
+            reimburseBadgeColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
+        }
+
+        java.util.List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(current.tags);
+        if (!TextUtils.isEmpty(current.subCategory) || reimburseBadge != null || !tagList.isEmpty()) {
+            android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder();
+            if (!TextUtils.isEmpty(current.subCategory)) {
+                ssb.append(current.subCategory);
+            }
+            if (!tagList.isEmpty()) {
+                int tagColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
+                int showCount = Math.min(2, tagList.size());
+                for (int i = 0; i < showCount; i++) {
+                    if (ssb.length() > 0) ssb.append(" ");
+                    int start = ssb.length();
+                    ssb.append("#").append(tagList.get(i));
+                    if (!isUnsettled) {
+                        ssb.setSpan(new android.text.style.ForegroundColorSpan(tagColor), start, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                }
+                if (tagList.size() > 2) {
+                    ssb.append(" +").append(String.valueOf(tagList.size() - 2));
+                }
+            }
+            if (reimburseBadge != null) {
+                if (ssb.length() > 0) ssb.append(" · ");
+                int start = ssb.length();
+                ssb.append(reimburseBadge);
+                if (!isUnsettled) {
+                    ssb.setSpan(new android.text.style.ForegroundColorSpan(reimburseBadgeColor), start, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+            holder.tvSubCategory.setText(ssb);
             holder.tvSubCategory.setVisibility(View.VISIBLE);
         } else {
             holder.tvSubCategory.setVisibility(View.GONE);

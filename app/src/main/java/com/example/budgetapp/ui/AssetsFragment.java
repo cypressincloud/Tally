@@ -48,7 +48,7 @@ public class AssetsFragment extends Fragment {
 
     private FinanceViewModel viewModel;
     private AssistantConfig config;
-    private TextView tvTotalAssets, tvTotalLiability, tvTotalLent, tvListTitle;
+    private TextView tvTotalAssets, tvTotalLiability, tvTotalLent, tvTotalPendingReimburse, tvListTitle;
     private LinearLayout layoutAssets, layoutLiability, layoutLent;
     private HorizontalScrollView hsvAssetCategoryFilter;
     private ChipGroup cgAssetCategoryFilter;
@@ -59,6 +59,8 @@ public class AssetsFragment extends Fragment {
 
     // 0: 资产, 1: 负债, 2: 借出
     private int currentType = 0;
+    private int currentMainTab = 0; // 0: 我的资产, 1: 我的大件
+    private com.example.budgetapp.miuix.MiuixBigItemsHost.Controller bigItemsTabController;
 
     // FAB 滚动隐藏相关
     private LinearLayout fabContainer;
@@ -89,6 +91,7 @@ public class AssetsFragment extends Fragment {
         tvTotalAssets = view.findViewById(R.id.tv_total_assets);
         tvTotalLiability = view.findViewById(R.id.tv_total_liability);
         tvTotalLent = view.findViewById(R.id.tv_total_lent);
+        tvTotalPendingReimburse = view.findViewById(R.id.tv_total_pending_reimburse);
         tvListTitle = view.findViewById(R.id.tv_list_title);
 
         layoutAssets = view.findViewById(R.id.layout_assets);
@@ -125,6 +128,10 @@ public class AssetsFragment extends Fragment {
         view.findViewById(R.id.fab_add_asset).setOnClickListener(v -> {
             // 添加触摸振动反馈
             com.example.budgetapp.util.HapticUtils.tap(v);
+            if (currentMainTab == 1) {
+                com.example.budgetapp.miuix.MiuixBigItemEditorActivity.startForNew(requireContext());
+                return;
+            }
             showAddOrEditDialog(null, currentType);
         });
 
@@ -154,6 +161,26 @@ public class AssetsFragment extends Fragment {
         layoutAssets.setOnClickListener(v -> switchType(0));
         layoutLiability.setOnClickListener(v -> switchType(1));
         layoutLent.setOnClickListener(v -> switchType(2));
+        View layoutPendingReimburse = view.findViewById(R.id.layout_pending_reimburse);
+        if (layoutPendingReimburse != null) {
+            layoutPendingReimburse.setOnClickListener(v -> {
+                com.example.budgetapp.util.HapticUtils.tap(v);
+                com.example.budgetapp.miuix.MiuixReimburseActivity.start(requireContext());
+            });
+        }
+        viewModel.getPendingReimburseTransactionsLive().observe(getViewLifecycleOwner(), pendingList -> {
+            if (tvTotalPendingReimburse == null || getContext() == null) return;
+            double pendingSum = 0.0;
+            if (pendingList != null) {
+                for (com.example.budgetapp.database.Transaction tx : pendingList) {
+                    pendingSum += tx.getPendingReimburseAmount();
+                }
+            }
+            SharedPreferences p = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            boolean enableCurrency = p.getBoolean("enable_currency", false);
+            String sym = enableCurrency ? p.getString("default_currency_symbol", "¥") : "";
+            tvTotalPendingReimburse.setText(String.format(java.util.Locale.CHINA, "%s%.2f", sym, pendingSum));
+        });
 
         // 长按「负债」/「借出」进入专属卡片总览与关联账单页（Miuix 与传统主题通用）
         layoutLiability.setOnLongClickListener(v -> {
@@ -172,6 +199,20 @@ public class AssetsFragment extends Fragment {
             );
             return true;
         });
+
+        // 初始化顶部双 Tab（我的资产 | 我的大件）与我的大件视图
+        androidx.compose.ui.platform.ComposeView tabCompose = view.findViewById(R.id.compose_assets_tab_row);
+        androidx.compose.ui.platform.ComposeView bigItemsCompose = view.findViewById(R.id.compose_big_items_pane);
+        View assetsPane = view.findViewById(R.id.ll_assets_pane);
+        if (tabCompose != null && bigItemsCompose != null && assetsPane != null) {
+            bigItemsTabController = com.example.budgetapp.miuix.MiuixBigItemsHost.attach(
+                    tabCompose,
+                    bigItemsCompose,
+                    assetsPane,
+                    viewModel,
+                    tabIdx -> currentMainTab = tabIdx
+            );
+        }
 
         // 初始化 FAB 容器和滚动监听器
         fabContainer = view.findViewById(R.id.fab_container);
@@ -526,14 +567,26 @@ public class AssetsFragment extends Fragment {
         chip.setOnClickListener(v -> {
             selectedAssetCategoryFilter = label;
             refreshList();
+        if (bigItemsTabController != null) {
+            bigItemsTabController.notifyVisible();
+        }
         });
         cgAssetCategoryFilter.addView(chip);
     }
 
     private void switchType(int type) {
+        if (bigItemsTabController != null) {
+            bigItemsTabController.setFirstTabTitle(type == 1 ? "我的负债" : (type == 2 ? "我的借出" : "我的资产"));
+            if (currentMainTab != 0) {
+                bigItemsTabController.selectTab(0);
+            }
+        }
         if (currentType != type) {
             currentType = type;
             refreshList();
+        if (bigItemsTabController != null) {
+            bigItemsTabController.notifyVisible();
+        }
         }
     }
 
@@ -729,6 +782,9 @@ public class AssetsFragment extends Fragment {
         }
 
         refreshList();
+        if (bigItemsTabController != null) {
+            bigItemsTabController.notifyVisible();
+        }
     }
 
 private String formatMultiCurrency(Map<String, Double> map) {
@@ -1706,12 +1762,23 @@ dialog.dismiss();
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && bigItemsTabController != null) {
+            bigItemsTabController.notifyVisible();
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
         refreshList();
+        if (bigItemsTabController != null) {
+            bigItemsTabController.notifyVisible();
+        }
         
         // 重置 FAB 按钮状态
         if (fabContainer != null) {

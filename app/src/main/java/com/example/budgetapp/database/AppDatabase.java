@@ -12,7 +12,7 @@ import java.util.concurrent.Executors;
 
 @Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
         CategoryVector.class, CategoryAnchor.class, LedgerEntity.class,
-        LedgerMemberEntity.class, SplitExpenseEntity.class, PendingOpEntity.class}, version = 33, exportSchema = true)
+        LedgerMemberEntity.class, SplitExpenseEntity.class, PendingOpEntity.class, BigItem.class}, version = 38, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -33,6 +33,9 @@ public abstract class AppDatabase extends RoomDatabase {
 
     /** AA 记账：成员、分摊账单、离线待上传队列 */
     public abstract AaLedgerDao aaLedgerDao();
+
+    /** 我的大件：耐用消费品日均成本与摊销跟踪 */
+    public abstract BigItemDao bigItemDao();
 
     private static volatile AppDatabase INSTANCE;
     private static final int NUMBER_OF_THREADS = 4;
@@ -396,6 +399,70 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    // 【信用卡账单/还款日】33 -> 34：为 asset_accounts 增加信用额度、账单日、还款日及高亮颜色字段
+    static final Migration MIGRATION_33_34 = new Migration(33, 34) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `creditLimit` REAL NOT NULL DEFAULT 0.0");
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `billingDay` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `repaymentDayType` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `repaymentDayValue` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE `asset_accounts` ADD COLUMN `repaymentHighlightColor` TEXT DEFAULT ''");
+        }
+    };
+
+    // 【报销与退款抵扣】34 -> 35：为 transactions 增加报销状态、累计抵扣金额、到账时间与入账资产 ID
+    static final Migration MIGRATION_34_35 = new Migration(34, 35) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `reimburseStatus` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `reimbursedAmount` REAL NOT NULL DEFAULT 0.0");
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `reimburseTime` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `reimburseAssetId` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_transactions_reimburseStatus` ON `transactions` (`reimburseStatus`)");
+        }
+    };
+
+    // 【大额摊销与我的大件】35 -> 36：新增 big_items 表，并为 transactions 增加 amortizeMonths 字段
+    static final Migration MIGRATION_35_36 = new Migration(35, 36) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `amortizeMonths` INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("CREATE TABLE IF NOT EXISTS `big_items` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT, " +
+                    "`category` TEXT, " +
+                    "`purchasePrice` REAL NOT NULL, " +
+                    "`purchaseDate` INTEGER NOT NULL, " +
+                    "`expectedMonths` INTEGER NOT NULL DEFAULT 0, " +
+                    "`status` INTEGER NOT NULL DEFAULT 0, " +
+                    "`retireDate` INTEGER NOT NULL DEFAULT 0, " +
+                    "`resalePrice` REAL NOT NULL DEFAULT 0.0, " +
+                    "`linkedTransactionId` INTEGER NOT NULL DEFAULT 0, " +
+                    "`note` TEXT, " +
+                    "`photoPath` TEXT)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_big_items_status` ON `big_items` (`status`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_big_items_purchaseDate` ON `big_items` (`purchaseDate`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_big_items_linkedTransactionId` ON `big_items` (`linkedTransactionId`)");
+        }
+    };
+
+    // 【我的大件二级分类】36 -> 37：为 big_items 增加 subCategory 字段
+    static final Migration MIGRATION_36_37 = new Migration(36, 37) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `big_items` ADD COLUMN `subCategory` TEXT DEFAULT ''");
+        }
+    };
+
+    // 【轻量场景标签】37 -> 38：为 transactions 增加 tags 字段
+    static final Migration MIGRATION_37_38 = new Migration(37, 38) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE `transactions` ADD COLUMN `tags` TEXT DEFAULT ''");
+        }
+    };
+
     private static void ensureDefaultLedgerRow(@NonNull SupportSQLiteDatabase db) {
         try (android.database.Cursor c = db.query("SELECT COUNT(*) FROM `ledgers`")) {
             if (c.moveToFirst() && c.getInt(0) == 0) {
@@ -448,7 +515,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
                                     MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
-                                    MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33
+                                    MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38
                             )
                             .fallbackToDestructiveMigration()
                             .build();

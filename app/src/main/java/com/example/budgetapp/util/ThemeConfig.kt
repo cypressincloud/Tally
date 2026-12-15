@@ -58,22 +58,62 @@ object ThemeConfig {
     }
 
     @JvmStatic
+    fun ensureMiuixMode(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        ensureMiuixMode(prefs)
+    }
+
+    internal fun ensureMiuixMode(prefs: SharedPreferences) {
+        val stored = getSafeInt(prefs, KEY_THEME_MODE, THEME_MODE_MIUIX)
+        if (stored != THEME_MODE_MIUIX) {
+            val editor = prefs.edit().putInt(KEY_THEME_MODE, THEME_MODE_MIUIX)
+            if (!prefs.contains(KEY_MIUIX_COLOR_MODE)) {
+                val mappedColorMode = when (stored) {
+                    AppCompatDelegate.MODE_NIGHT_NO -> MIUIX_COLOR_LIGHT
+                    AppCompatDelegate.MODE_NIGHT_YES -> MIUIX_COLOR_DARK
+                    else -> MIUIX_COLOR_SYSTEM
+                }
+                editor.putInt(KEY_MIUIX_COLOR_MODE, mappedColorMode)
+            }
+            if (stored == THEME_MODE_CUSTOM_BG) {
+                val legacyDay = prefs.getString("custom_bg_day_uri", null)
+                val legacyNight = prefs.getString("custom_bg_night_uri", null)
+                if (legacyDay != null && prefs.getString(KEY_MIUIX_CUSTOM_BG_DAY, null) == null) {
+                    editor.putString(KEY_MIUIX_CUSTOM_BG_DAY, legacyDay)
+                }
+                if (legacyNight != null && prefs.getString(KEY_MIUIX_CUSTOM_BG_NIGHT, null) == null) {
+                    editor.putString(KEY_MIUIX_CUSTOM_BG_NIGHT, legacyNight)
+                }
+                if (legacyDay != null || legacyNight != null) {
+                    editor.putBoolean(KEY_MIUIX_CUSTOM_BG_ENABLED, true)
+                }
+            }
+            editor.apply()
+        }
+    }
+
+    @JvmStatic
     fun getThemeMode(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return resolveThemeMode(prefs)
     }
 
-    internal fun resolveThemeMode(prefs: SharedPreferences): Int =
-        getSafeInt(prefs, KEY_THEME_MODE, THEME_MODE_MIUIX)
+    internal fun resolveThemeMode(prefs: SharedPreferences): Int {
+        ensureMiuixMode(prefs)
+        return THEME_MODE_MIUIX
+    }
 
     @JvmStatic
     fun setThemeMode(context: Context, mode: Int) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(KEY_THEME_MODE, mode).apply()
+        prefs.edit().putInt(KEY_THEME_MODE, THEME_MODE_MIUIX).apply()
     }
 
     @JvmStatic
-    fun isMiuixMode(context: Context): Boolean = getThemeMode(context) == THEME_MODE_MIUIX
+    fun isMiuixMode(context: Context): Boolean {
+        ensureMiuixMode(context)
+        return true
+    }
 
     @JvmStatic
     fun getMiuixColorMode(context: Context): Int {
@@ -320,23 +360,11 @@ object ThemeConfig {
     @JvmStatic
     fun applyNightMode(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val themeMode = resolveThemeMode(prefs)
-        val delegateMode = when (themeMode) {
-            THEME_MODE_MIUIX -> when (getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)) {
-                MIUIX_COLOR_LIGHT, MIUIX_COLOR_MONET_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-                MIUIX_COLOR_DARK, MIUIX_COLOR_MONET_DARK -> AppCompatDelegate.MODE_NIGHT_YES
-                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-            }
-            THEME_MODE_CUSTOM_BG -> {
-                val dayUri = prefs.getString("custom_bg_day_uri", null)
-                val nightUri = prefs.getString("custom_bg_night_uri", null)
-                when {
-                    dayUri != null && nightUri == null -> AppCompatDelegate.MODE_NIGHT_NO
-                    nightUri != null && dayUri == null -> AppCompatDelegate.MODE_NIGHT_YES
-                    else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                }
-            }
-            else -> themeMode
+        ensureMiuixMode(prefs)
+        val delegateMode = when (getSafeInt(prefs, KEY_MIUIX_COLOR_MODE, MIUIX_COLOR_SYSTEM)) {
+            MIUIX_COLOR_LIGHT, MIUIX_COLOR_MONET_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+            MIUIX_COLOR_DARK, MIUIX_COLOR_MONET_DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         }
         AppCompatDelegate.setDefaultNightMode(delegateMode)
     }

@@ -127,9 +127,12 @@ public final class XiaoAiCategoryMatcher {
             String systemPrompt = "从分类树选最匹配的分类并去掉备注冗余前缀，只返回紧凑JSON不要解释："
                     + "{\"c\":\"一级分类\",\"s\":\"" + (subEnabled ? "二级分类或空" : "") + "\",\"r\":\"干净备注\"}";
 
+            String safeNote = TextUtils.isEmpty(rawNote)
+                    ? ""
+                    : com.example.budgetapp.ai.AiPrivacySanitizer.sanitizeForCloudAi(rawNote);
             String userContent = (txType == 1 ? "收入" : "支出")
                     + "|参考:" + (TextUtils.isEmpty(xiaoAiCat) ? "" : xiaoAiCat)
-                    + "|备注:" + (TextUtils.isEmpty(rawNote) ? "" : rawNote)
+                    + "|备注:" + safeNote
                     + "|树:" + catTreeJson;
 
             AiAccountingClient client = new AiAccountingClient();

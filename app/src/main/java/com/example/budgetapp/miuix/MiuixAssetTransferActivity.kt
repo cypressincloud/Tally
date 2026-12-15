@@ -57,19 +57,45 @@ class MiuixAssetTransferActivity : ComponentActivity() {
         MiuixViewStyler.applySystemBars(this)
 
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val prefillToAssetId = intent.getIntExtra(EXTRA_TO_ASSET_ID, -1)
+        val prefillAmount = intent.getDoubleExtra(EXTRA_PREFILL_AMOUNT, 0.0)
+        val prefillNote = intent.getStringExtra(EXTRA_PREFILL_NOTE) ?: ""
 
         setContent {
             MiuixAssetTransferScreen(
                 viewModel = viewModel,
+                prefillToAssetId = prefillToAssetId,
+                prefillAmount = prefillAmount,
+                prefillNote = prefillNote,
                 onFinish = { finish() }
             )
         }
     }
 
     companion object {
+        private const val EXTRA_TO_ASSET_ID = "extra_to_asset_id"
+        private const val EXTRA_PREFILL_AMOUNT = "extra_prefill_amount"
+        private const val EXTRA_PREFILL_NOTE = "extra_prefill_note"
+
         @JvmStatic
         fun start(context: Context) {
             context.startActivity(Intent(context, MiuixAssetTransferActivity::class.java))
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startForRepayment(
+            context: Context,
+            targetAssetId: Int,
+            prefillAmount: Double,
+            note: String = ""
+        ) {
+            val intent = Intent(context, MiuixAssetTransferActivity::class.java).apply {
+                putExtra(EXTRA_TO_ASSET_ID, targetAssetId)
+                putExtra(EXTRA_PREFILL_AMOUNT, prefillAmount)
+                putExtra(EXTRA_PREFILL_NOTE, note)
+            }
+            context.startActivity(intent)
         }
     }
 }
@@ -92,6 +118,9 @@ private fun sanitizeTransferDecimal(input: String): String {
 @Composable
 private fun MiuixAssetTransferScreen(
     viewModel: FinanceViewModel,
+    prefillToAssetId: Int = -1,
+    prefillAmount: Double = 0.0,
+    prefillNote: String = "",
     onFinish: () -> Unit
 ) {
     val context = LocalContext.current
@@ -123,10 +152,31 @@ private fun MiuixAssetTransferScreen(
 
     var fromIndex by remember { mutableIntStateOf(0) }
     var toIndex by remember { mutableIntStateOf(0) }
-    var amountText by remember { mutableStateOf("") }
+    var amountText by remember {
+        mutableStateOf(if (prefillAmount > 0.005) String.format(Locale.US, "%.2f", prefillAmount) else "")
+    }
     var discountText by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf(prefillNote) }
     var conversionHint by remember { mutableStateOf<String?>(null) }
+    var prefillApplied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(allAssets, prefillToAssetId) {
+        if (!prefillApplied && prefillToAssetId > 0 && allAssets.isNotEmpty()) {
+            prefillApplied = true
+            val targetIdx = allAssets.indexOfFirst { it.id == prefillToAssetId }
+            if (targetIdx >= 0) {
+                toIndex = targetIdx + 1
+            }
+            val defaultAssetId = com.example.budgetapp.util.AssistantConfig(context).defaultAssetId
+            val defIdx = allAssets.indexOfFirst { it.id == defaultAssetId && it.id != prefillToAssetId }
+            if (defIdx >= 0) {
+                fromIndex = defIdx + 1
+            } else {
+                val firstNormal = allAssets.indexOfFirst { it.type == 0 && it.id != prefillToAssetId }
+                if (firstNormal >= 0) fromIndex = firstNormal + 1
+            }
+        }
+    }
 
     // 实时货币转换提示
     LaunchedEffect(fromIndex, toIndex, amountText, allAssets) {

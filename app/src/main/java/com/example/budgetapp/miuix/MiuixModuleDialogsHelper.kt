@@ -64,7 +64,9 @@ object MiuixModuleDialogsHelper {
             category: String,
             assetName: String,
             startTime: Long?,
-            endTime: Long?
+            endTime: Long?,
+            reimburseFilter: Int?,
+            tagFilter: String?
         )
 
         fun onReset()
@@ -115,28 +117,38 @@ object MiuixModuleDialogsHelper {
         initialAssetName: String?,
         initialStartTime: Long?,
         initialEndTime: Long?,
+        initialReimburseFilter: Int?,
+        initialTagFilter: String?,
         callback: DetailsFilterCallback
     ) {
         val activity = findActivity(context) ?: return
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         var show by mutableStateOf(false)
-        var cleanedUp = false
+        var dismissing = false
+        var removed = false
+        var pendingAfterDismiss: (() -> Unit)? = null
 
         lateinit var composeView: ComposeView
+        fun finishCleanup() {
+            if (removed) return
+            removed = true
+            composeView.disposeComposition()
+            (composeView.parent as? ViewGroup)?.removeView(composeView)
+            val action = pendingAfterDismiss
+            pendingAfterDismiss = null
+            action?.invoke()
+        }
+
         fun dismissAndRemove(afterDismiss: (() -> Unit)? = null) {
-            if (!show && cleanedUp) return
+            if (dismissing) return
+            dismissing = true
+            pendingAfterDismiss = afterDismiss
             show = false
-            if (!cleanedUp) {
-                cleanedUp = true
-                composeView.postDelayed({
-                    (composeView.parent as? ViewGroup)?.removeView(composeView)
-                    afterDismiss?.invoke()
-                }, 360L)
-            }
+            composeView.postDelayed({ finishCleanup() }, 420L)
         }
 
         composeView = ComposeView(activity).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 BudgetMiuixTheme {
                     LaunchedEffect(Unit) { show = true }
@@ -150,13 +162,16 @@ object MiuixModuleDialogsHelper {
                         initialAssetName = initialAssetName.orEmpty(),
                         initialStartTime = initialStartTime,
                         initialEndTime = initialEndTime,
+                        initialReimburseFilter = initialReimburseFilter,
+                        initialTagFilter = initialTagFilter.orEmpty(),
                         onDismiss = { dismissAndRemove() },
+                        onDismissFinished = { finishCleanup() },
                         onReset = {
                             dismissAndRemove { callback.onReset() }
                         },
-                        onApply = { type, minAmt, maxAmt, cat, asset, startMs, endMs ->
+                        onApply = { type, minAmt, maxAmt, cat, asset, startMs, endMs, reimburseF, tagF ->
                             dismissAndRemove {
-                                callback.onApply(type, minAmt, maxAmt, cat, asset, startMs, endMs)
+                                callback.onApply(type, minAmt, maxAmt, cat, asset, startMs, endMs, reimburseF, tagF)
                             }
                         }
                     )
@@ -173,6 +188,7 @@ object MiuixModuleDialogsHelper {
         )
     }
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     @Composable
     private fun DetailsFilterSheetContent(
         show: Boolean,
@@ -184,11 +200,15 @@ object MiuixModuleDialogsHelper {
         initialAssetName: String,
         initialStartTime: Long?,
         initialEndTime: Long?,
+        initialReimburseFilter: Int?,
+        initialTagFilter: String,
         onDismiss: () -> Unit,
+        onDismissFinished: () -> Unit,
         onReset: () -> Unit,
-        onApply: (Int?, Float?, Float?, String, String, Long?, Long?) -> Unit
+        onApply: (Int?, Float?, Float?, String, String, Long?, Long?, Int?, String?) -> Unit
     ) {
         val hostView = LocalView.current
+        val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
         val hideOvertime = remember(context) { ThemeConfig.isHideOvertimeEnabled(context) }
         val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
@@ -219,6 +239,12 @@ object MiuixModuleDialogsHelper {
         var assetText by remember { mutableStateOf(initialAssetName) }
         var startTime by remember { mutableStateOf(initialStartTime) }
         var endTime by remember { mutableStateOf(initialEndTime) }
+        var selectedReimburseFilter by remember { mutableStateOf(initialReimburseFilter) }
+        var tagFilterText by remember { mutableStateOf(initialTagFilter) }
+        val recentTags = remember(context) { com.example.budgetapp.util.TagManager.getRecentTags(context) }
+        val reimburseOptions = remember {
+            listOf(null to "全部", 1 to "仅待报销", 2 to "已抵扣")
+        }
 
         fun pickDate(currentMillis: Long?, onPicked: (Long) -> Unit) {
             val cal = Calendar.getInstance()
@@ -241,6 +267,7 @@ object MiuixModuleDialogsHelper {
             show = show,
             title = "高级筛选",
             onDismissRequest = onDismiss,
+            onDismissFinished = onDismissFinished,
             endAction = {
                 Text(
                     text = "重置",
@@ -302,12 +329,142 @@ object MiuixModuleDialogsHelper {
                                     text = label,
                                     fontSize = 13.5.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                    color = when {
+                                        selected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                        selected -> MiuixTheme.colorScheme.primary
+                                        else -> MiuixTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 1
                                 )
                             }
                         }
                     }
+                }
+
+                // 1b. 报销与退款状态
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "报销与退款状态",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        Text(
+                            text = "集中管理 ›",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    HapticUtils.tap(hostView)
+                                    onDismiss()
+                                    MiuixReimburseActivity.start(context)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        reimburseOptions.forEach { (rVal, label) ->
+                            val selected = selectedReimburseFilter == rVal
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .miuixDialogItemGlass(
+                                        cornerRadius = 12.dp,
+                                        fallbackBg = if (selected) {
+                                            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                        },
+                                        highlighted = selected
+                                    )
+                                    .clickable {
+                                        HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                        selectedReimburseFilter = rVal
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = when {
+                                        selected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                        selected -> MiuixTheme.colorScheme.primary
+                                        else -> MiuixTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 1c. 场景标签筛选
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "场景标签（#）",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    if (recentTags.isNotEmpty()) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            recentTags.take(10).forEach { tag ->
+                                val selected = tagFilterText.equals(tag, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .miuixDialogItemGlass(
+                                            cornerRadius = 10.dp,
+                                            fallbackBg = if (selected) {
+                                                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            } else {
+                                                MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                            },
+                                            highlighted = selected
+                                        )
+                                        .clickable {
+                                            HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                            tagFilterText = if (selected) "" else tag
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "#$tag",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = when {
+                                            selected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                            selected -> MiuixTheme.colorScheme.primary
+                                            else -> MiuixTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TextField(
+                        value = tagFilterText,
+                        onValueChange = { tagFilterText = it.replace("\n", "").trimStart('#') },
+                        label = "输入或点选标签名",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 // 2. 金额区间
@@ -519,7 +676,9 @@ object MiuixModuleDialogsHelper {
                                 categoryText.trim(),
                                 assetText.trim(),
                                 startTime,
-                                endTime
+                                endTime,
+                                selectedReimburseFilter,
+                                com.example.budgetapp.util.TagManager.normalizeTag(tagFilterText).takeIf { it.isNotEmpty() }
                             )
                         },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
@@ -648,23 +807,31 @@ object MiuixModuleDialogsHelper {
         val activity = findActivity(context) ?: return
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         var show by mutableStateOf(false)
-        var cleanedUp = false
+        var dismissing = false
+        var removed = false
+        var pendingAfterDismiss: (() -> Unit)? = null
 
         lateinit var composeView: ComposeView
+        fun finishCleanup() {
+            if (removed) return
+            removed = true
+            composeView.disposeComposition()
+            (composeView.parent as? ViewGroup)?.removeView(composeView)
+            val action = pendingAfterDismiss
+            pendingAfterDismiss = null
+            action?.invoke()
+        }
+
         fun dismissAndRemove(afterDismiss: (() -> Unit)? = null) {
-            if (!show && cleanedUp) return
+            if (dismissing) return
+            dismissing = true
+            pendingAfterDismiss = afterDismiss
             show = false
-            if (!cleanedUp) {
-                cleanedUp = true
-                composeView.postDelayed({
-                    (composeView.parent as? ViewGroup)?.removeView(composeView)
-                    afterDismiss?.invoke()
-                }, 360L)
-            }
+            composeView.postDelayed({ finishCleanup() }, 420L)
         }
 
         composeView = ComposeView(activity).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 BudgetMiuixTheme {
                     LaunchedEffect(Unit) { show = true }
@@ -681,7 +848,8 @@ object MiuixModuleDialogsHelper {
                     WindowBottomSheet(
                         show = show,
                         title = "编辑预算目标",
-                        onDismissRequest = { dismissAndRemove() }
+                        onDismissRequest = { dismissAndRemove() },
+                        onDismissFinished = { finishCleanup() }
                     ) {
                         Column(
                             modifier = Modifier

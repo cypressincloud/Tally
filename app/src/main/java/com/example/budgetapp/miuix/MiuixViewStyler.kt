@@ -1405,6 +1405,16 @@ object MiuixViewStyler {
         }
         if (filterView != null) {
             val isStatsSections = filterView.id == R.id.btn_stats_sections
+            if (isStatsSections) {
+                row.addView(
+                    buildPillBtn(
+                        icon = MiuixStatsSectionDialogHelper.FinancialReportIcon,
+                        desc = "财务体检报告",
+                        marginEnd = gapPx,
+                        onClick = { MiuixFinancialReportActivity.start(context) }
+                    )
+                )
+            }
             row.addView(
                 buildPillBtn(
                     icon = if (isStatsSections) MiuixStatsSectionDialogHelper.StatsSectionsIcon else MiuixIcons.Regular.Filter,
@@ -1529,6 +1539,8 @@ object MiuixViewStyler {
                 BudgetMiuixTheme {
                     MiuixSlidingTabRow(
                         tabs = listOf("详细预算", "存储目标"),
+                        modifier = Modifier.fillMaxWidth(),
+                        useHostGlassBackground = palette.isCustomBgActive,
                         selectedTabIndex = selectedState.intValue,
                         onTabSelected = { newIndex ->
                             com.example.budgetapp.util.HapticUtils.tap(
@@ -2582,6 +2594,7 @@ object MiuixViewStyler {
             }
         }
         spinner.setPadding(padL, padT, padR, padB)
+        MiuixDropdownPopupHelper.attach(spinner)
         spinner.setPopupBackgroundDrawable(
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE

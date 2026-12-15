@@ -108,10 +108,16 @@ public final class LedgerSpinnerHelper {
             }
             List<String> labels = new ArrayList<>();
             int selectedIdx = 0;
+            boolean compactHorizontal = spinner.getParent() instanceof LinearLayout
+                    && ((LinearLayout) spinner.getParent()).getOrientation() == LinearLayout.HORIZONTAL;
             for (int i = 0; i < ledgers.size(); i++) {
                 LedgerEntity l = ledgers.get(i);
                 String name = (l.name == null || l.name.trim().isEmpty()) ? "日常账本" : l.name.trim();
-                labels.add(l.isAaMode() ? ("账本: " + name + " (AA)") : ("账本: " + name));
+                if (compactHorizontal) {
+                    labels.add(l.isAaMode() ? (name + " (AA)") : name);
+                } else {
+                    labels.add(l.isAaMode() ? ("账本: " + name + " (AA)") : ("账本: " + name));
+                }
                 if (l.id == fallbackLedgerId) {
                     selectedIdx = i;
                 }
@@ -216,7 +222,16 @@ public final class LedgerSpinnerHelper {
         ViewGroup.LayoutParams lp;
         ViewGroup.LayoutParams anchorLp = anchorView.getLayoutParams();
         int defaultBottomMargin = (int) (16 * density);
-        if (anchorLp instanceof LinearLayout.LayoutParams) {
+        boolean horizontalRow = parent instanceof LinearLayout
+                && ((LinearLayout) parent).getOrientation() == LinearLayout.HORIZONTAL;
+        if (horizontalRow) {
+            int h = (anchorLp != null && anchorLp.height > 0) ? anchorLp.height : (int) (40 * density);
+            LinearLayout.LayoutParams dst = new LinearLayout.LayoutParams(0, h, 0.62f);
+            dst.setMargins(0, 0, (int) (6 * density), 0);
+            int compactPadH = (int) (8 * density);
+            spLedger.setPadding(compactPadH, anchorView.getPaddingTop(), compactPadH, anchorView.getPaddingBottom());
+            lp = dst;
+        } else if (anchorLp instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams src = (LinearLayout.LayoutParams) anchorLp;
             LinearLayout.LayoutParams dst = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,

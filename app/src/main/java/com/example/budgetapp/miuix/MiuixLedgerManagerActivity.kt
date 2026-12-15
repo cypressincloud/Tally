@@ -300,15 +300,11 @@ private fun MiuixLedgerManagerScreen(
                 // 3. 已归档账本折叠区
                 if (archivedLedgers.isNotEmpty()) {
                     item(key = "archived_toggle") {
+                        val isCustomBg = ThemeConfig.isMiuixCustomBgActive(context)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    HapticUtils.tap(hostView)
-                                    showArchived = !showArchived
-                                }
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -325,9 +321,16 @@ private fun MiuixLedgerManagerScreen(
                                 text = if (showArchived) "收起" else "展开",
                                 style = androidx.compose.ui.text.TextStyle(
                                     fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.primary,
+                                    color = if (isCustomBg) bareHintColor else MiuixTheme.colorScheme.primary,
                                     shadow = bareHintShadow
-                                )
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        HapticUtils.tap(hostView)
+                                        showArchived = !showArchived
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }

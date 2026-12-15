@@ -55,6 +55,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.ui.InstallmentDetailActivity
+import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
@@ -484,6 +485,53 @@ private fun DebtLentOverviewScreen(
                                 }
                             }
 
+                            // 信用账单与还款日状态区（仅启用账单日/还款日的负债账户显示）
+                            val billingSummary = remember(acc, item.relatedTransactions) {
+                                if (isLiability && acc.hasCreditBillingConfig()) {
+                                    CreditCardBillingHelper.computeAccountSummary(acc, item.relatedTransactions)
+                                } else {
+                                    null
+                                }
+                            }
+                            if (billingSummary != null) {
+                                val highlightColor = Color(CreditCardBillingHelper.resolveHighlightColorInt(acc))
+                                val countdownLabel = when {
+                                    billingSummary.isSettledCurrentBill ->
+                                        "本期已结清 · 下次出账 ${billingSummary.nextBillingDate.monthValue}月${billingSummary.nextBillingDate.dayOfMonth}日"
+                                    billingSummary.daysUntilRepayment == 0 ->
+                                        "今日还款日（${billingSummary.nextRepaymentDate.monthValue}月${billingSummary.nextRepaymentDate.dayOfMonth}日）"
+                                    else ->
+                                        "距还款 ${billingSummary.daysUntilRepayment} 天（${billingSummary.nextRepaymentDate.monthValue}月${billingSummary.nextRepaymentDate.dayOfMonth}日）"
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(highlightColor.copy(alpha = 0.11f))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = countdownLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = highlightColor
+                                    )
+                                    val detailLine = buildString {
+                                        append("本期应还 $sym${String.format(Locale.US, "%.2f", billingSummary.statementDue)}")
+                                        append(" · 下期未出 $sym${String.format(Locale.US, "%.2f", billingSummary.unbilledAmount)}")
+                                        if (billingSummary.creditLimit > 0.0) {
+                                            append(" · 可用 $sym${String.format(Locale.US, "%.2f", billingSummary.availableCredit)}")
+                                        }
+                                    }
+                                    Text(
+                                        text = detailLine,
+                                        fontSize = 11.5.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    )
+                                }
+                            }
+
                             // 进度条
                             Box(
                                 modifier = Modifier
@@ -492,7 +540,11 @@ private fun DebtLentOverviewScreen(
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
                             ) {
-                                val fraction = item.progress.coerceIn(0f, 1f)
+                                val fraction = (if (billingSummary != null && billingSummary.creditLimit > 0.0) {
+                                    billingSummary.usageRatio
+                                } else {
+                                    item.progress
+                                }).coerceIn(0f, 1f)
                                 if (fraction > 0f) {
                                     Box(
                                         modifier = Modifier
@@ -516,12 +568,43 @@ private fun DebtLentOverviewScreen(
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
-                                Text(
-                                    text = "查看账单 ›",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.primary
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (billingSummary != null && item.remaining > 0.005) {
+                                        val repayAmount = if (billingSummary.statementDue > 0.005) {
+                                            billingSummary.statementDue
+                                        } else {
+                                            item.remaining
+                                        }
+                                        Text(
+                                            text = "一键还款",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                                .clickable {
+                                                    HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                                    MiuixAssetTransferActivity.startForRepayment(
+                                                        context,
+                                                        acc.id,
+                                                        repayAmount,
+                                                        "${acc.name ?: "信用账户"} 还款"
+                                                    )
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "查看账单 ›",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
