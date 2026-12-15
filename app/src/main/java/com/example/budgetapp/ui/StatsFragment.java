@@ -114,6 +114,7 @@ public class StatsFragment extends Fragment {
     private int currentMode = 2; // 0=Year, 1=Month, 2=Week
     private LocalDate selectedDate = LocalDate.now();
     private List<Transaction> allTransactions = new ArrayList<>();
+    private boolean isAmortizeViewEnabled = false;
     private List<AssetAccount> assetList = new ArrayList<>();
     private CustomMarkerView markerView;
     private LinearLayout cardSummary;
@@ -178,6 +179,41 @@ public class StatsFragment extends Fragment {
         observedRangePos = pos;
         currentRangeLive = viewModel.getSettledTransactionsByRangeLive(startMillis, endMillis);
         final int targetPos = pos;
+        final LocalDate targetDate = statsPagerAdapter.getDateForPosition(pos);
+        final int targetMode = currentMode;
+        final boolean useAmortize = isAmortizeViewEnabled && targetMode != 2;
+        if (useAmortize) {
+            currentRangeLive.observe(getViewLifecycleOwner(), list -> {
+                List<Transaction> safe = list != null ? list : new ArrayList<>();
+                Context appCtx = getContext() != null ? getContext().getApplicationContext() : null;
+                if (appCtx == null) return;
+                com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+                    long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appCtx);
+                    List<Transaction> amortizedAll = com.example.budgetapp.database.AppDatabase.getDatabase(appCtx)
+                            .transactionDao()
+                            .getAmortizedExpenseTransactionsByLedgerSync(effectiveLedgerId);
+                    List<Transaction> expanded = com.example.budgetapp.util.AmortizationHelper.applyAmortizationView(
+                            safe,
+                            amortizedAll != null ? amortizedAll : Collections.emptyList(),
+                            targetMode,
+                            targetDate
+                    );
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() -> {
+                            if (!isAdded()) return;
+                            this.allTransactions = expanded;
+                            if (statsPagerAdapter != null && vpStatsPages != null && vpStatsPages.getCurrentItem() == targetPos) {
+                                statsPagerAdapter.onCurrentPageLiveUpdated(targetPos, expanded);
+                            }
+                            if (currentCategoryDetailDialog != null && currentCategoryDetailDialog.isShowing()) {
+                                updateCategoryDetailDialogData();
+                            }
+                        });
+                    }
+                });
+            });
+            return true;
+        }
         currentRangeLive.observe(getViewLifecycleOwner(), list -> {
             List<Transaction> safe = list != null ? list : new ArrayList<>();
             this.allTransactions = safe;
@@ -198,7 +234,42 @@ public class StatsFragment extends Fragment {
         rgTimeScope = view.findViewById(R.id.rg_time_scope);
         tvDateRange = view.findViewById(R.id.tv_current_date_range);
         scrollView = view.findViewById(R.id.scroll_view_stats);
+        setupMonthlyReportBanner(view);
         touchSlop = ViewConfiguration.get(requireContext()).getScaledTouchSlop();
+    }
+
+    private void setupMonthlyReportBanner(View root) {
+        LinearLayout banner = root.findViewById(R.id.ll_monthly_report_banner);
+        TextView tvText = root.findViewById(R.id.tv_monthly_report_banner);
+        TextView btnClose = root.findViewById(R.id.btn_dismiss_report_banner);
+        if (banner == null || tvText == null || btnClose == null || getContext() == null) return;
+        int[] target = com.example.budgetapp.util.FinancialReportGenerator.getMonthlyPromptTarget(requireContext());
+        if (target == null) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        int targetYear = target[0];
+        int targetMonth = target[1];
+        tvText.setText(targetMonth + " 月财务体检报告已生成，点击查看 ›");
+        Context ctx = requireContext();
+        int accent = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+        tvText.setTextColor(accent);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(14f * getResources().getDisplayMetrics().density);
+        bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 28));
+        banner.setBackground(bg);
+        banner.setVisibility(View.VISIBLE);
+        banner.setOnClickListener(v -> {
+            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.FinancialReportGenerator.markMonthlyPromptDismissed(ctx);
+            banner.setVisibility(View.GONE);
+            com.example.budgetapp.miuix.MiuixFinancialReportActivity.start(ctx, false, targetYear, targetMonth);
+        });
+        btnClose.setOnClickListener(v -> {
+            com.example.budgetapp.util.HapticUtils.tap(v);
+            com.example.budgetapp.util.FinancialReportGenerator.markMonthlyPromptDismissed(ctx);
+            banner.setVisibility(View.GONE);
+        });
     }
 
     private void setupStatsPager() {
@@ -429,8 +500,8 @@ public class StatsFragment extends Fragment {
         for (Transaction t : allTransactions) {
             if (t.date >= startMillis && t.date < endMillis && t.type == currentDetailType) {
                 if (currentDetailType == 1 && "加班".equals(t.category)) continue;
-                categorySums.put(t.category, categorySums.getOrDefault(t.category, 0.0) + t.amount);
-                totalScopeAmount += t.amount;
+                categorySums.put(t.category, categorySums.getOrDefault(t.category, 0.0) + t.getEffectiveAmount());
+                totalScopeAmount += t.getEffectiveAmount();
             }
         }
         double threshold = totalScopeAmount * 0.05;
@@ -567,7 +638,7 @@ public class StatsFragment extends Fragment {
                     // ===== 单一币种模式 =====
                     double totalAmount = 0;
                     for (Transaction t : filteredList) {
-                        totalAmount += t.amount;
+                        totalAmount += t.getEffectiveAmount();
                     }
                     
                     int count = filteredList.size();
@@ -607,7 +678,7 @@ public class StatsFragment extends Fragment {
                                 }
                             }
                         }
-                        currencyTotals.put(symbol, currencyTotals.getOrDefault(symbol, 0.0) + t.amount);
+                        currencyTotals.put(symbol, currencyTotals.getOrDefault(symbol, 0.0) + t.getEffectiveAmount());
                     }
                     
                     int count = filteredList.size();
@@ -1234,6 +1305,7 @@ public class StatsFragment extends Fragment {
     private static final String KEY_SEC_INCOME_PIE = "show_income_pie";
     private static final String KEY_SEC_TOP_EXPENSES = "show_top_expenses";
     private static final String KEY_SEC_FREQUENT_PLACES = "show_frequent_places";
+    private static final String KEY_SEC_TAGS = "show_tags";
     private static final String KEY_SEC_HABITS = "show_habits";
     private static final String KEY_SEC_SUMMARY = "show_summary";
 
@@ -1261,6 +1333,7 @@ public class StatsFragment extends Fragment {
                 KEY_SEC_INCOME_PIE,
                 KEY_SEC_TOP_EXPENSES,
                 KEY_SEC_FREQUENT_PLACES,
+                KEY_SEC_TAGS,
                 KEY_SEC_HABITS,
                 KEY_SEC_SUMMARY
         };
@@ -1599,8 +1672,8 @@ public class StatsFragment extends Fragment {
                         incomePieCats.put(t.category, incomePieCats.getOrDefault(t.category, 0.0) + t.amount);
                     }
                 } else if (t.type == 0) { // 🌟 严格限制只有 type == 0 才是支出，完美隔离 type == 2
-                    expenseMap.put(index, expenseMap.getOrDefault(index, 0.0) + t.amount);
-                    expensePieCats.put(t.category, expensePieCats.getOrDefault(t.category, 0.0) + t.amount);
+                    expenseMap.put(index, expenseMap.getOrDefault(index, 0.0) + t.getEffectiveAmount());
+                    expensePieCats.put(t.category, expensePieCats.getOrDefault(t.category, 0.0) + t.getEffectiveAmount());
                 }
             }
         }
@@ -2375,6 +2448,7 @@ public class StatsFragment extends Fragment {
         bindOverviewSection(vh, position, periodDate, safeTx);
         bindTopExpensesSection(vh, safeTx);
         bindFrequentPlacesSection(vh, safeTx);
+        bindTagsSection(vh, safeTx);
         bindHabitsSection(vh, periodDate, safeTx);
 
         boolean allEmpty = (vh.layoutOverview.getVisibility() != View.VISIBLE)
@@ -2383,9 +2457,10 @@ public class StatsFragment extends Fragment {
                 && (vh.incomePieChart.getVisibility() != View.VISIBLE)
                 && (vh.layoutTopExpenses.getVisibility() != View.VISIBLE)
                 && (vh.layoutFrequentPlaces.getVisibility() != View.VISIBLE)
+                && (vh.layoutTags == null || vh.layoutTags.getVisibility() != View.VISIBLE)
                 && (vh.layoutHabits.getVisibility() != View.VISIBLE)
                 && (vh.layoutSummary.getVisibility() != View.VISIBLE);
-        vh.tvEmpty.setVisibility(allEmpty ? View.VISIBLE : View.GONE);
+        vh.cardStatsEmpty.setVisibility(allEmpty ? View.VISIBLE : View.GONE);
 
         this.selectedDate = savedDate;
         this.allTransactions = savedTx;
@@ -2400,7 +2475,7 @@ public class StatsFragment extends Fragment {
         double income = 0;
         for (Transaction t : pageTx) {
             if (t.type == 0) {
-                expense += t.amount;
+                expense += t.getEffectiveAmount();
             } else if (t.type == 1 && !"加班".equals(t.category)) {
                 income += t.amount;
             }
@@ -2410,6 +2485,49 @@ public class StatsFragment extends Fragment {
             return;
         }
         vh.layoutOverview.setVisibility(View.VISIBLE);
+
+        if (vh.tvStatsAmortizeToggle != null) {
+            if (currentMode == 2) {
+                vh.tvStatsAmortizeToggle.setVisibility(View.GONE);
+            } else {
+                vh.tvStatsAmortizeToggle.setVisibility(View.VISIBLE);
+                Context ctx = requireContext();
+                int accent = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+                int muted = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setCornerRadius(10f * getResources().getDisplayMetrics().density);
+                if (isAmortizeViewEnabled) {
+                    bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 38));
+                    vh.tvStatsAmortizeToggle.setTextColor(accent);
+                    vh.tvStatsAmortizeToggle.setText("摊销视角 ⇄");
+                } else {
+                    bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(muted, 24));
+                    vh.tvStatsAmortizeToggle.setTextColor(muted);
+                    vh.tvStatsAmortizeToggle.setText("现金流视角 ⇄");
+                }
+                vh.tvStatsAmortizeToggle.setBackground(bg);
+                vh.tvStatsAmortizeToggle.setOnClickListener(v -> {
+                    com.example.budgetapp.util.HapticUtils.tap(v);
+                    isAmortizeViewEnabled = !isAmortizeViewEnabled;
+                    Toast.makeText(
+                            ctx,
+                            isAmortizeViewEnabled ? "已切换至摊销视角（大额按月均摊）" : "已切换至现金流视角",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    observedRangeStart = -1L;
+                    observedRangeEnd = -1L;
+                    observedRangePos = -1;
+                    if (statsPagerAdapter != null && vpStatsPages != null) {
+                        int curPos = vpStatsPages.getCurrentItem();
+                        LocalDate curDate = statsPagerAdapter.getDateForPosition(curPos);
+                        statsPagerAdapter.resetConfig(currentMode, curDate);
+                        vpStatsPages.setCurrentItem(StatsPeriodPagerAdapter.CENTER_POSITION, false);
+                        observeCurrentRangeTransactions();
+                        statsPagerAdapter.prefetchAround(StatsPeriodPagerAdapter.CENTER_POSITION);
+                    }
+                });
+            }
+        }
 
         double balance = income - expense;
         LocalDate start;
@@ -2453,7 +2571,7 @@ public class StatsFragment extends Fragment {
             double prevExp = 0;
             double prevInc = 0;
             for (Transaction t : prevTx) {
-                if (t.type == 0) prevExp += t.amount;
+                if (t.type == 0) prevExp += t.getEffectiveAmount();
                 else if (t.type == 1 && !"加班".equals(t.category)) prevInc += t.amount;
             }
             if (prevExp > 0.01) {
@@ -2501,7 +2619,7 @@ public class StatsFragment extends Fragment {
         }
         List<Transaction> expenses = new ArrayList<>();
         for (Transaction t : pageTx) {
-            if (t.type == 0 && t.amount > 0) {
+            if (t.type == 0 && t.getEffectiveAmount() > 0.004) {
                 expenses.add(t);
             }
         }
@@ -2509,7 +2627,7 @@ public class StatsFragment extends Fragment {
             vh.layoutTopExpenses.setVisibility(View.GONE);
             return;
         }
-        Collections.sort(expenses, (a, b) -> Double.compare(b.amount, a.amount));
+        Collections.sort(expenses, (a, b) -> Double.compare(b.getEffectiveAmount(), a.getEffectiveAmount()));
         int count = Math.min(5, expenses.size());
         vh.layoutTopExpenses.setVisibility(View.VISIBLE);
         vh.llTopExpensesContainer.removeAllViews();
@@ -2587,7 +2705,7 @@ public class StatsFragment extends Fragment {
 
             // 右侧金额
             TextView tvAmt = new TextView(ctx);
-            tvAmt.setText(String.format(Locale.CHINA, "-%.2f", t.amount));
+            tvAmt.setText(String.format(Locale.CHINA, "-%.2f", t.getEffectiveAmount()));
             tvAmt.setTextSize(15f);
             tvAmt.setTypeface(null, android.graphics.Typeface.BOLD);
             tvAmt.setTextColor(expenseGreen);
@@ -2617,6 +2735,105 @@ public class StatsFragment extends Fragment {
         return cleaned;
     }
 
+    private void bindTagsSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+        if (vh.layoutTags == null || vh.llTagsContainer == null) return;
+        if (!isSectionEnabled(KEY_SEC_TAGS)) {
+            vh.layoutTags.setVisibility(View.GONE);
+            return;
+        }
+        Map<String, int[]> countMap = new HashMap<>();
+        Map<String, Double> sumMap = new HashMap<>();
+        for (Transaction t : pageTx) {
+            if (!t.hasTags()) continue;
+            List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(t.tags);
+            if (tagList.isEmpty()) continue;
+            double contribution = (t.type == 0) ? t.getEffectiveAmount() : 0.0;
+            for (String tag : tagList) {
+                int[] cnt = countMap.get(tag);
+                if (cnt == null) {
+                    countMap.put(tag, new int[]{1});
+                    sumMap.put(tag, contribution);
+                } else {
+                    cnt[0]++;
+                    sumMap.put(tag, sumMap.getOrDefault(tag, 0.0) + contribution);
+                }
+            }
+        }
+        if (countMap.isEmpty()) {
+            vh.layoutTags.setVisibility(View.GONE);
+            return;
+        }
+        List<String> tags = new ArrayList<>(countMap.keySet());
+        Collections.sort(tags, (a, b) -> {
+            double sa = sumMap.getOrDefault(a, 0.0);
+            double sb = sumMap.getOrDefault(b, 0.0);
+            int cmp = Double.compare(sb, sa);
+            if (cmp != 0) return cmp;
+            return Integer.compare(countMap.get(b)[0], countMap.get(a)[0]);
+        });
+        int count = Math.min(5, tags.size());
+        vh.layoutTags.setVisibility(View.VISIBLE);
+        vh.llTagsContainer.removeAllViews();
+
+        Context ctx = requireContext();
+        float density = getResources().getDisplayMetrics().density;
+        int primaryColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
+        int textPrimary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_primary);
+        int textSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
+        int expColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.expense_green);
+        int dividerColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textSecondary, 35);
+
+        for (int i = 0; i < count; i++) {
+            final String tagName = tags.get(i);
+            int times = countMap.get(tagName)[0];
+            double totalExp = sumMap.getOrDefault(tagName, 0.0);
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Math.round(11 * density), 0, Math.round(11 * density));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                com.example.budgetapp.util.HapticUtils.tap(v);
+                com.example.budgetapp.miuix.MiuixTagDetailActivity.start(requireContext(), tagName);
+            });
+
+            TextView tvTag = new TextView(ctx);
+            tvTag.setText("#" + tagName);
+            tvTag.setTextSize(14f);
+            tvTag.setTextColor(primaryColor);
+            tvTag.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvTag.setSingleLine(true);
+            tvTag.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lpTag = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(tvTag, lpTag);
+
+            TextView tvCount = new TextView(ctx);
+            tvCount.setText(times + " 笔");
+            tvCount.setTextSize(12f);
+            tvCount.setTextColor(textSecondary);
+            tvCount.setPadding(Math.round(8 * density), 0, Math.round(10 * density), 0);
+            row.addView(tvCount);
+
+            TextView tvAmt = new TextView(ctx);
+            tvAmt.setText(totalExp > 0.004 ? String.format(Locale.CHINA, "-%.2f", totalExp) : "0.00");
+            tvAmt.setTextSize(14f);
+            tvAmt.setTextColor(totalExp > 0.004 ? expColor : textPrimary);
+            tvAmt.setTypeface(null, android.graphics.Typeface.BOLD);
+            row.addView(tvAmt);
+
+            vh.llTagsContainer.addView(row);
+
+            if (i < count - 1) {
+                View div = new View(ctx);
+                div.setBackgroundColor(dividerColor);
+                vh.llTagsContainer.addView(div, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(0.5f * density))));
+            }
+        }
+    }
+
     private void bindFrequentPlacesSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
         if (!isSectionEnabled(KEY_SEC_FREQUENT_PLACES)) {
             vh.layoutFrequentPlaces.setVisibility(View.GONE);
@@ -2625,16 +2842,16 @@ public class StatsFragment extends Fragment {
         Map<String, int[]> countMap = new HashMap<>();
         Map<String, Double> sumMap = new HashMap<>();
         for (Transaction t : pageTx) {
-            if (t.type != 0 || t.amount <= 0) continue;
+            if (t.type != 0 || t.getEffectiveAmount() <= 0.004) continue;
             String place = extractMerchantName(t);
             if (place.isEmpty()) continue;
             int[] cnt = countMap.get(place);
             if (cnt == null) {
                 countMap.put(place, new int[]{1});
-                sumMap.put(place, t.amount);
+                sumMap.put(place, t.getEffectiveAmount());
             } else {
                 cnt[0]++;
-                sumMap.put(place, sumMap.getOrDefault(place, 0.0) + t.amount);
+                sumMap.put(place, sumMap.getOrDefault(place, 0.0) + t.getEffectiveAmount());
             }
         }
         if (countMap.isEmpty()) {
@@ -2739,7 +2956,7 @@ public class StatsFragment extends Fragment {
         }
         double totalExpense = 0;
         for (Transaction t : pageTx) {
-            if (t.type == 0 && t.amount > 0) totalExpense += t.amount;
+            if (t.type == 0 && t.getEffectiveAmount() > 0.004) totalExpense += t.getEffectiveAmount();
         }
         if (totalExpense <= 0.001) {
             vh.layoutHabits.setVisibility(View.GONE);
@@ -2761,9 +2978,9 @@ public class StatsFragment extends Fragment {
             Map<LocalDate, Double> dailyMap = new HashMap<>();
             double maxDay = 0;
             for (Transaction t : pageTx) {
-                if (t.type == 0 && t.amount > 0) {
+                if (t.type == 0 && t.getEffectiveAmount() > 0.004) {
                     LocalDate d = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
-                    double next = dailyMap.getOrDefault(d, 0.0) + t.amount;
+                    double next = dailyMap.getOrDefault(d, 0.0) + t.getEffectiveAmount();
                     dailyMap.put(d, next);
                     if (next > maxDay) maxDay = next;
                 }
@@ -2783,14 +3000,14 @@ public class StatsFragment extends Fragment {
             int[] slotCounts = new int[4];
             final String[] slotNames = {"早晨 (05-11)", "午间 (11-15)", "晚间 (15-22)", "深夜 (22-05)"};
             for (Transaction t : pageTx) {
-                if (t.type != 0 || t.amount <= 0) continue;
+                if (t.type != 0 || t.getEffectiveAmount() <= 0.004) continue;
                 int hour = Instant.ofEpochMilli(t.date).atZone(zone).getHour();
                 int idx;
                 if (hour >= 5 && hour < 11) idx = 0;
                 else if (hour >= 11 && hour < 15) idx = 1;
                 else if (hour >= 15 && hour < 22) idx = 2;
                 else idx = 3;
-                slotSums[idx] += t.amount;
+                slotSums[idx] += t.getEffectiveAmount();
                 slotCounts[idx]++;
             }
 
@@ -2871,9 +3088,11 @@ public class StatsFragment extends Fragment {
 
     final class StatsPageViewHolder extends RecyclerView.ViewHolder {
         final androidx.core.widget.NestedScrollView nsvPage;
+        final View cardStatsEmpty;
         final TextView tvEmpty;
         final LinearLayout layoutOverview;
         final LinearLayout cardOverview;
+        final TextView tvStatsAmortizeToggle;
         final TextView tvOverviewExpense;
         final TextView tvOverviewExpenseMom;
         final TextView tvOverviewIncome;
@@ -2890,6 +3109,10 @@ public class StatsFragment extends Fragment {
         final LinearLayout cardFrequentPlaces;
         final LinearLayout llFrequentPlacesContainer;
         final TextView tvFrequentPlacesTitle;
+        final LinearLayout layoutTags;
+        final LinearLayout cardTags;
+        final LinearLayout llTagsContainer;
+        final TextView tvTagsTitle;
         final LinearLayout layoutHabits;
         final LinearLayout cardHabits;
         final TextView tvHabitsTitle;
@@ -2915,9 +3138,11 @@ public class StatsFragment extends Fragment {
         StatsPageViewHolder(@NonNull View root) {
             super(root);
             nsvPage = root.findViewById(R.id.nsv_stats_page);
+            cardStatsEmpty = root.findViewById(R.id.card_stats_empty);
             tvEmpty = root.findViewById(R.id.tv_stats_empty);
             layoutOverview = root.findViewById(R.id.layout_overview_section);
             cardOverview = root.findViewById(R.id.card_overview);
+            tvStatsAmortizeToggle = root.findViewById(R.id.tv_stats_amortize_toggle);
             tvOverviewExpense = root.findViewById(R.id.tv_overview_expense);
             tvOverviewExpenseMom = root.findViewById(R.id.tv_overview_expense_mom);
             tvOverviewIncome = root.findViewById(R.id.tv_overview_income);
@@ -2934,6 +3159,10 @@ public class StatsFragment extends Fragment {
             cardFrequentPlaces = root.findViewById(R.id.card_frequent_places);
             llFrequentPlacesContainer = root.findViewById(R.id.ll_frequent_places_container);
             tvFrequentPlacesTitle = root.findViewById(R.id.tv_frequent_places_title);
+            layoutTags = root.findViewById(R.id.layout_tags_section);
+            cardTags = root.findViewById(R.id.card_tags);
+            llTagsContainer = root.findViewById(R.id.ll_tags_container);
+            tvTagsTitle = root.findViewById(R.id.tv_tags_title);
             layoutHabits = root.findViewById(R.id.layout_habits_section);
             cardHabits = root.findViewById(R.id.card_habits);
             tvHabitsTitle = root.findViewById(R.id.tv_habits_title);
@@ -3055,7 +3284,7 @@ public class StatsFragment extends Fragment {
             for (int i = 0; i < a.size(); i++) {
                 Transaction t1 = a.get(i);
                 Transaction t2 = b.get(i);
-                if (t1.id != t2.id || t1.date != t2.date || Double.compare(t1.amount, t2.amount) != 0
+                if (t1.id != t2.id || t1.date != t2.date || Double.compare(t1.amount, t2.amount) != 0 || t1.reimburseStatus != t2.reimburseStatus || Double.compare(t1.reimbursedAmount, t2.reimbursedAmount) != 0 || !android.text.TextUtils.equals(t1.tags, t2.tags)
                         || t1.type != t2.type || !android.text.TextUtils.equals(t1.category, t2.category)) {
                     return false;
                 }
@@ -3080,6 +3309,17 @@ public class StatsFragment extends Fragment {
                                 .transactionDao()
                                 .getFilteredTransactionsByLedgerSync(range[0], range[1], null, null, null, null, null, effectiveLedgerId);
                         List<Transaction> safe = result != null ? result : Collections.emptyList();
+                        if (isAmortizeViewEnabled && mode != 2) {
+                            List<Transaction> amortizedAll = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
+                                    .transactionDao()
+                                    .getAmortizedExpenseTransactionsByLedgerSync(effectiveLedgerId);
+                            safe = com.example.budgetapp.util.AmortizationHelper.applyAmortizationView(
+                                    safe,
+                                    amortizedAll != null ? amortizedAll : Collections.emptyList(),
+                                    mode,
+                                    getDateForPosition(pos)
+                            );
+                        }
                         if (gen != cacheGeneration) return;
                         pageCache.put(pos, safe);
                         mainHandler.post(() -> {
@@ -3143,12 +3383,14 @@ public class StatsFragment extends Fragment {
             Context ctx = vh.itemView.getContext();
             SharedPreferences prefs = ctx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
             boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
+            applyGlassOrSolidBackground(vh.cardStatsEmpty, isCustomBg, false);
             applyGlassOrSolidBackground(vh.cardOverview, isCustomBg, false);
             applyGlassOrSolidBackground(vh.lineChart, isCustomBg, true);
             applyGlassOrSolidBackground(vh.expensePieChart, isCustomBg, true);
             applyGlassOrSolidBackground(vh.incomePieChart, isCustomBg, true);
             applyGlassOrSolidBackground(vh.cardTopExpenses, isCustomBg, false);
             applyGlassOrSolidBackground(vh.cardFrequentPlaces, isCustomBg, false);
+            applyGlassOrSolidBackground(vh.cardTags, isCustomBg, false);
             applyGlassOrSolidBackground(vh.cardHabits, isCustomBg, false);
             applyGlassOrSolidBackground(vh.cardSummary, isCustomBg, false);
 
@@ -3164,9 +3406,10 @@ public class StatsFragment extends Fragment {
                 if (vh.tvIncomeTitle != null) vh.tvIncomeTitle.setTextColor(bareColor);
                 if (vh.tvTopExpensesTitle != null) vh.tvTopExpensesTitle.setTextColor(bareColor);
                 if (vh.tvFrequentPlacesTitle != null) vh.tvFrequentPlacesTitle.setTextColor(bareColor);
+                if (vh.tvTagsTitle != null) vh.tvTagsTitle.setTextColor(bareColor);
                 if (vh.tvHabitsTitle != null) vh.tvHabitsTitle.setTextColor(bareColor);
                 if (tvSumSec != null) tvSumSec.setTextColor(bareColor);
-                vh.tvEmpty.setTextColor(bareMuted);
+                vh.tvEmpty.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary));
             }
         }
 
@@ -3187,9 +3430,10 @@ public class StatsFragment extends Fragment {
                 holder.incomePieChart.setVisibility(View.GONE);
                 holder.layoutTopExpenses.setVisibility(View.GONE);
                 holder.layoutFrequentPlaces.setVisibility(View.GONE);
+                if (holder.layoutTags != null) holder.layoutTags.setVisibility(View.GONE);
                 holder.layoutHabits.setVisibility(View.GONE);
                 holder.layoutSummary.setVisibility(View.GONE);
-                holder.tvEmpty.setVisibility(View.GONE);
+                holder.cardStatsEmpty.setVisibility(View.GONE);
                 prefetchAround(position);
             } else {
                 bindStatsPageViewHolder(holder, position, periodDate, cached);

@@ -55,11 +55,37 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
         public String assetName;
         public Long startTime;
         public Long endTime;
+        public Integer reimburseFilter; // null=全部, 1=仅待报销, 2=已抵扣/已报销
+        public String tagFilter; // null/empty=不限, 非空=仅匹配含该场景标签的账单
+
+        public static List<Transaction> applyExtraFilters(@NonNull List<Transaction> raw, Integer reimburseFilter, String tagFilter) {
+            boolean hasReimburse = reimburseFilter != null;
+            boolean hasTag = !TextUtils.isEmpty(tagFilter);
+            if ((!hasReimburse && !hasTag) || raw.isEmpty()) return raw;
+            List<Transaction> filtered = new ArrayList<>();
+            for (Transaction tx : raw) {
+                if (hasReimburse) {
+                    if (reimburseFilter == 1) {
+                        if (!(tx.type == 0 && tx.reimburseStatus == Transaction.REIMBURSE_PENDING)) continue;
+                    } else if (reimburseFilter == 2) {
+                        if (!(tx.type == 0 && (tx.reimburseStatus == Transaction.REIMBURSE_DONE || tx.hasReimbursement()))) continue;
+                    }
+                }
+                if (hasTag && !com.example.budgetapp.util.TagManager.matchesTagFilter(tx, tagFilter)) {
+                    continue;
+                }
+                filtered.add(tx);
+            }
+            return filtered;
+        }
+
+        public static List<Transaction> applyReimburseFilter(@NonNull List<Transaction> raw, Integer reimburseFilter) {
+            return applyExtraFilters(raw, reimburseFilter, null);
+        }
 
         public boolean isGlobalFilter() {
-            return startTime != null || endTime != null
-                    || type != null || minAmount != null || maxAmount != null
-                    || !TextUtils.isEmpty(keyword) || !TextUtils.isEmpty(assetName);
+            // 仅当用户手动指定了自定义时间区间时锁定为单页；其余筛选仍保持按年/月/周自由左右滑动
+            return startTime != null || endTime != null;
         }
     }
 
@@ -204,6 +230,9 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
             if (t1.id != t2.id
                     || t1.date != t2.date
                     || Double.compare(t1.amount, t2.amount) != 0
+                    || t1.reimburseStatus != t2.reimburseStatus
+                    || Double.compare(t1.reimbursedAmount, t2.reimbursedAmount) != 0
+                    || !TextUtils.equals(t1.tags, t2.tags)
                     || t1.type != t2.type
                     || t1.assetId != t2.assetId
                     || !TextUtils.equals(t1.category, t2.category)
@@ -229,7 +258,7 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
                 return new long[]{946656000000L, f.endTime + 86400000L - 1L};
             }
             if (f.isGlobalFilter()) {
-                return new long[]{946656000000L, System.currentTimeMillis()};
+                return new long[]{946656000000L, 4102444800000L};
             }
         }
         LocalDate d = getDateForPosition(position);
@@ -277,7 +306,12 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
                                     f != null ? f.assetName : null,
                                     effectiveLedgerId
                             );
-                    List<Transaction> safe = result != null ? result : Collections.emptyList();
+                    List<Transaction> raw = result != null ? result : Collections.emptyList();
+                    final List<Transaction> safe = FilterSpec.applyExtraFilters(
+                            raw,
+                            f != null ? f.reimburseFilter : null,
+                            f != null ? f.tagFilter : null
+                    );
                     if (gen != cacheGeneration) return;
                     pageCache.put(pos, safe);
                     mainHandler.post(() -> {
@@ -327,27 +361,61 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
         detailsAdapter.setAssets(assetList);
         rv.setAdapter(detailsAdapter);
 
-        TextView tvEmpty = new TextView(context);
+        float density = context.getResources().getDisplayMetrics().density;
+        int dp16 = Math.round(16f * density);
+        int dp12 = Math.round(12f * density);
+        int dp56 = Math.round(56f * density);
+
+        FrameLayout emptyCard = new FrameLayout(context);
         FrameLayout.LayoutParams emptyLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER_HORIZONTAL | Gravity.TOP
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp56,
+                Gravity.TOP
         );
-        emptyLp.topMargin = Math.round(72f * context.getResources().getDisplayMetrics().density);
-        tvEmpty.setLayoutParams(emptyLp);
-        tvEmpty.setText("该周期暂无账单");
-        tvEmpty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        tvEmpty.setVisibility(View.GONE);
+        emptyLp.setMargins(dp16, dp12, dp16, 0);
+        emptyCard.setLayoutParams(emptyLp);
+        emptyCard.setVisibility(View.GONE);
+
         if (ThemeConfig.isMiuixCustomBgActive(context)) {
-            boolean useLightBare = MiuixWallpaperGlass.shouldUseLightBareText(context);
-            tvEmpty.setTextColor(useLightBare ? 0xCCFFFFFF : 0xB3000000);
+            MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(context);
+            emptyCard.setBackground(MiuixWallpaperGlass.createUniformGlassDrawable(
+                    emptyCard, palette, 16f, true, null
+            ));
+        } else if (ThemeConfig.isMiuixMode(context)) {
+            MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(context);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(16f * density);
+            bg.setColor(palette.getCardSurface());
+            emptyCard.setBackground(bg);
         } else {
-            tvEmpty.setTextColor(MiuixViewStyler.resolveColor(context, R.color.text_secondary));
+            boolean isCustomBg = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                    .getInt("theme_mode", -1) == 3;
+            int surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            bg.setCornerRadius(16f * density);
+            bg.setColor(isCustomBg
+                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230)
+                    : surfaceColor);
+            emptyCard.setBackground(bg);
         }
 
+        TextView tvEmpty = new TextView(context);
+        FrameLayout.LayoutParams tvEmptyLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+        tvEmpty.setLayoutParams(tvEmptyLp);
+        tvEmpty.setText("该周期暂无账单");
+        tvEmpty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tvEmpty.setTextColor(MiuixViewStyler.resolveColor(context, R.color.text_secondary));
+        emptyCard.addView(tvEmpty);
+
         container.addView(rv);
-        container.addView(tvEmpty);
-        return new PeriodPageViewHolder(container, rv, detailsAdapter, tvEmpty);
+        container.addView(emptyCard);
+        return new PeriodPageViewHolder(container, rv, detailsAdapter, emptyCard);
     }
 
     @Override
@@ -371,13 +439,13 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
     static final class PeriodPageViewHolder extends RecyclerView.ViewHolder {
         final RecyclerView recyclerView;
         final DetailsAdapter detailsAdapter;
-        final TextView tvEmpty;
+        final View tvEmpty;
 
         PeriodPageViewHolder(
                 @NonNull View itemView,
                 @NonNull RecyclerView recyclerView,
                 @NonNull DetailsAdapter detailsAdapter,
-                @NonNull TextView tvEmpty
+                @NonNull View tvEmpty
         ) {
             super(itemView);
             this.recyclerView = recyclerView;

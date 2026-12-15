@@ -1058,6 +1058,14 @@ internal fun MiuixRecurringTransactionScreen(
             }
 
             val editing = editingRule
+            val selectableAssets = remember(assets) {
+                assets.filter { it.type == 0 || it.type == 1 }
+            }
+            val assetLabels = remember(selectableAssets) {
+                listOf("不关联资产") + selectableAssets.map { acc ->
+                    if (acc.type == 1) "${acc.name}（负债）" else acc.name
+                }
+            }
             var typeIdx by remember { mutableIntStateOf(0) }
             val cats = remember(typeIdx) {
                 if (typeIdx == 0) CategoryManager.getExpenseCategories(context)
@@ -1066,13 +1074,14 @@ internal fun MiuixRecurringTransactionScreen(
             var catIdx by remember(typeIdx) {
                 mutableIntStateOf(cats.indexOf(editingRule?.category).coerceAtLeast(0))
             }
+            var assetIdx by remember { mutableIntStateOf(0) }
             var amountStr by remember { mutableStateOf("") }
             val unitKeys = listOf("DAY", "WEEK", "MONTH", "YEAR")
             val unitLabels = listOf("天", "周", "月", "年")
             var unitIdx by remember { mutableIntStateOf(2) }
             var intervalStr by remember { mutableStateOf("1") }
             var noteStr by remember { mutableStateOf("") }
-            LaunchedEffect(showDialog, editingRule) {
+            LaunchedEffect(showDialog, editingRule, selectableAssets) {
                 if (showDialog) {
                     val r = editingRule
                     val nextType = if (r?.type == 1) 1 else 0
@@ -1080,6 +1089,9 @@ internal fun MiuixRecurringTransactionScreen(
                     val nextCats = if (nextType == 0) CategoryManager.getExpenseCategories(context)
                     else CategoryManager.getIncomeCategories(context)
                     catIdx = nextCats.indexOf(r?.category).coerceAtLeast(0)
+                    val targetAssetId = if (r != null) r.assetId else AssistantConfig(context).defaultAssetId
+                    val foundAssetIdx = selectableAssets.indexOfFirst { it.id == targetAssetId }
+                    assetIdx = if (foundAssetIdx >= 0) foundAssetIdx + 1 else 0
                     amountStr = r?.let { String.format(Locale.US, "%.2f", it.amount) } ?: ""
                     unitIdx = unitKeys.indexOf(r?.periodUnit).let { if (it >= 0) it else 2 }
                     intervalStr = (r?.periodInterval ?: 1).toString()
@@ -1121,6 +1133,12 @@ internal fun MiuixRecurringTransactionScreen(
                                 )
                             }
                             SuperDropdown(
+                                title = "关联资产",
+                                items = assetLabels,
+                                selectedIndex = assetIdx.coerceIn(0, assetLabels.lastIndex),
+                                onSelectedIndexChange = { assetIdx = it }
+                            )
+                            SuperDropdown(
                                 title = "周期单位",
                                 items = unitLabels,
                                 selectedIndex = unitIdx,
@@ -1159,6 +1177,7 @@ internal fun MiuixRecurringTransactionScreen(
                                     rule.type = typeIdx
                                     rule.amount = amt
                                     rule.category = cats.getOrElse(catIdx) { "其他" }
+                                    rule.assetId = if (assetIdx <= 0) 0 else selectableAssets.getOrNull(assetIdx - 1)?.id ?: 0
                                     rule.periodUnit = unitKeys[unitIdx]
                                     rule.periodInterval = (intervalStr.toIntOrNull() ?: 1).coerceAtLeast(1)
                                     rule.note = noteStr.trim()
@@ -1168,6 +1187,15 @@ internal fun MiuixRecurringTransactionScreen(
                                             rule.id = newId.toInt()
                                         } else {
                                             db.recurringRuleDao().update(rule)
+                                            // 同步更新该规则尚未生效的预生成账单的关联资产与金额
+                                            val unsettled = db.transactionDao().getUnsettledTransactionsByRuleSync(rule.id)
+                                            unsettled?.forEach { tx ->
+                                                tx.assetId = rule.assetId
+                                                tx.amount = rule.amount
+                                                tx.category = rule.category
+                                                tx.type = rule.type
+                                                db.transactionDao().update(tx)
+                                            }
                                         }
                                         if (rule.isEnabled) {
                                             val cal = Calendar.getInstance()

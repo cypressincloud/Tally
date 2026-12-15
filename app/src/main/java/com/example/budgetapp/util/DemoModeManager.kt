@@ -404,15 +404,34 @@ object DemoModeManager {
                 isCompoundInterest = true
                 updateTime = nowMs - 7000L
             },
-            // 负债 (type = 1)
+            // 负债 (type = 1) —— 覆盖「每月固定还款日」与「账单日后 N 天」两种信用账单模式及自定义日历配色
             AssetAccount("招商银行信用卡", 2480.00, 1).apply {
+                creditLimit = 30000.0
+                billingDay = 18
+                repaymentDayType = CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
+                repaymentDayValue = 5
+                repaymentHighlightColor = CreditCardBillingHelper.encodeHighlightColors("#FF5A5F", "#3478F6")
                 noteText = "每月 18 日出账单，次月 5 日为最后还款日，已设置到期前提醒全额还款。"
                 setPhotoPathsList(listOfNotNull(creditVoucher))
                 updateTime = nowMs - 8000L
             },
             AssetAccount("支付宝花呗", 690.50, 1).apply {
-                noteText = "每月 9 日自动从余额宝扣款还款。"
+                creditLimit = 10000.0
+                billingDay = 1
+                repaymentDayType = CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
+                repaymentDayValue = 9
+                repaymentHighlightColor = CreditCardBillingHelper.encodeHighlightColors("#FF9500", "#00A896")
+                noteText = "每月 1 日出账单，每月 9 日自动从余额宝扣款还款。"
                 updateTime = nowMs - 9000L
+            },
+            AssetAccount("京东白条", 420.00, 1).apply {
+                creditLimit = 8000.0
+                billingDay = 25
+                repaymentDayType = CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL
+                repaymentDayValue = 15
+                repaymentHighlightColor = CreditCardBillingHelper.encodeHighlightColors("#7B61FF", "#E5A100")
+                noteText = "每月 25 日出账单，出账后 15 天为最后还款日。"
+                updateTime = nowMs - 9500L
             },
             // 分期 (type = 4)
             AssetAccount("MacBook Pro 14寸分期", 14388.00, 4).apply {
@@ -440,6 +459,8 @@ object DemoModeManager {
         val idWechat = assetIdOf("微信零钱")
         val idBocom = assetIdOf("交通银行工资卡")
         val idCredit = assetIdOf("招商银行信用卡")
+        val idHuabei = assetIdOf("支付宝花呗")
+        val idBaitiao = assetIdOf("京东白条")
 
         // 2. 储蓄目标（包含优先目标、进行中目标与已完成目标）
         val goalDao = db.goalDao()
@@ -579,7 +600,93 @@ object DemoModeManager {
         txs += makeTx(ts(nextMonth, 23, 18, 20), 0, "餐饮", "零食水果", 112.0, "周末超市采购计划", "", idWechat)
         txs += makeTx(ts(nextMonth, 26, 20, 0), 0, "娱乐", "电影演出", 98.0, "新片预售电影票", "待生效周期示例", idAlipay, settled = false)
 
+        // ---------------- 信用卡 / 花呗 / 京东白条 专属账单流水（覆盖已出账单、未出账单与部分还款） ----------------
+        fun dateTs(d: LocalDate, hour: Int, minute: Int): Long =
+            LocalDateTime.of(d.year, d.monthValue, d.dayOfMonth, hour, minute)
+                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        // 1) 招商银行信用卡（每月 18 日出账 / 次月 5 日还款）：已出消费 + 未出消费 + 部分还款互转
+        val cmbLastBill = if (today.dayOfMonth >= 18) today.withDayOfMonth(18) else lastMonth.atDay(18)
+        txs += makeTx(dateTs(cmbLastBill.minusDays(14), 19, 20), 0, "购物", "日用百货", 960.0, "招行卡·山姆会员店采购", "山姆会员店", idCredit)
+        txs += makeTx(dateTs(cmbLastBill.minusDays(8), 15, 10), 0, "购物", "服饰鞋包", 680.0, "招行卡·秋冬外套", "优衣库门店", idCredit)
+        txs += makeTx(dateTs(cmbLastBill.minusDays(3), 10, 30), 0, "医疗", "体检", 520.0, "招行卡·年度常规体检", "美年大健康", idCredit)
+        val cmbUnbilledDay1 = cmbLastBill.plusDays(1).let { if (it.isAfter(today)) today else it }
+        txs += makeTx(dateTs(cmbUnbilledDay1, 14, 15), 0, "餐饮", "咖啡饮品", 88.0, "招行卡·精品咖啡豆", "星巴克臻选", idCredit)
+        txs += makeTx(dateTs(today.minusDays(1).let { if (it.isBefore(cmbLastBill.plusDays(1))) cmbUnbilledDay1 else it }, 20, 40), 0, "购物", "数码配件", 232.0, "招行卡·磁吸充电宝", "Apple 官网", idCredit)
+        txs += makeTx(dateTs(cmbUnbilledDay1, 9, 30), 2, "资产互转", "", 500.0, "招商银行储蓄卡 → 招商银行信用卡", "信用卡部分还款", idCmb, excludeBudget = true)
+
+        // 2) 支付宝花呗（每月 1 日出账 / 每月 9 日还款）：上期已出 + 本期未出
+        val hbLastBill = today.withDayOfMonth(1)
+        txs += makeTx(dateTs(hbLastBill.minusDays(12), 18, 25), 0, "餐饮", "零食水果", 245.5, "花呗·盒马鲜生采购", "盒马鲜生", idHuabei)
+        txs += makeTx(dateTs(hbLastBill.minusDays(6), 9, 5), 0, "餐饮", "咖啡饮品", 99.0, "花呗·咖啡周卡", "瑞幸咖啡", idHuabei)
+        txs += makeTx(dateTs(hbLastBill.minusDays(2), 21, 15), 0, "购物", "日用百货", 186.0, "花呗·家居收纳", "淘宝旗舰店", idHuabei)
+        val hbUnbilledDay = hbLastBill.plusDays(2).let { if (it.isAfter(today)) today else it }
+        txs += makeTx(dateTs(hbUnbilledDay, 12, 10), 0, "餐饮", "午餐", 62.0, "花呗·工作日简餐", "美团外卖", idHuabei)
+        txs += makeTx(dateTs(today, 8, 40), 0, "交通", "打车", 98.0, "花呗·早高峰打车", "滴滴出行", idHuabei)
+
+        // 3) 京东白条（每月 25 日出账 / 出账后 15 天还款）：上期已出 + 本期未出
+        val btLastBill = if (today.dayOfMonth >= 25) today.withDayOfMonth(25) else lastMonth.atDay(25)
+        txs += makeTx(dateTs(btLastBill.minusDays(10), 20, 5), 0, "购物", "日用百货", 219.0, "白条·家庭日化囤货", "京东自营", idBaitiao)
+        txs += makeTx(dateTs(btLastBill.minusDays(4), 16, 40), 0, "教育", "书籍资料", 126.0, "白条·技术书籍购入", "京东图书", idBaitiao)
+        val btUnbilledDay = btLastBill.plusDays(1).let { if (it.isAfter(today)) today else it }
+        txs += makeTx(dateTs(btUnbilledDay, 11, 20), 0, "购物", "日用百货", 75.0, "白条·抽纸洗衣液", "京东超市", idBaitiao)
+
+        // 4) 【报销与退款抵扣】演示账单（2 笔待报销 + 1 笔全额退款 + 1 笔部分报销抵扣）
+        txs += makeTx(dateTs(today.minusDays(2), 9, 15), 0, "交通", "高铁", 386.0, "出差往返高铁票", "铁路12306（待报销）", idCmb).apply {
+            reimburseStatus = Transaction.REIMBURSE_PENDING
+            tags = "出差"
+        }
+        txs += makeTx(dateTs(today.minusDays(1), 19, 30), 0, "餐饮", "聚餐", 540.0, "项目组庆功聚餐垫付", "海底捞火锅（待报销）", idWechat).apply {
+            reimburseStatus = Transaction.REIMBURSE_PENDING
+            tags = "出差,团队聚餐"
+        }
+        txs += makeTx(dateTs(today.minusDays(5), 21, 10), 0, "购物", "服饰鞋包", 299.0, "尺码不合已全额退货", "淘宝旗舰店", idAlipay).apply {
+            reimburseStatus = Transaction.REIMBURSE_DONE
+            reimbursedAmount = 299.0
+            reimburseTime = dateTs(today.minusDays(3), 14, 20)
+            reimburseAssetId = idAlipay
+            tags = "双十二"
+        }
+        txs += makeTx(dateTs(today.minusDays(4), 15, 0), 0, "交通", "住宿", 480.0, "出差酒店住宿（公司报销 350）", "亚朵酒店", idCmb).apply {
+            reimburseStatus = Transaction.REIMBURSE_DONE
+            reimbursedAmount = 350.0
+            reimburseTime = dateTs(today.minusDays(1), 11, 0)
+            reimburseAssetId = idCmb
+            tags = "出差"
+        }
+
+        // 5) 【大额按月摊销】演示账单（月/年统计切换「摊销视角」即可直观对比）
+        txs += makeTx(dateTs(today.minusDays(3), 16, 20), 0, "运动", "健身", 1800.0, "年度健身卡（12期摊销）", "乐刻健身年卡", idCmb).apply {
+            amortizeMonths = 12
+            tags = "健身计划"
+        }
+        txs += makeTx(dateTs(lastMonth.atDay(15), 11, 0), 0, "数码", "设备", 2400.0, "降噪耳机（12期摊销）", "索尼 WH-1000XM5", idCredit).apply {
+            amortizeMonths = 12
+            tags = "数码升级"
+        }
+        TagManager.recordUsedTags(context, listOf("出差", "团队聚餐", "数码升级", "健身计划", "双十二"))
+
         db.transactionDao().insertAll(txs)
+
+        // 6) 【我的大件】演示数据（3 件服役中 + 1 件已转卖回血）
+        val bigItems = listOf(
+            com.example.budgetapp.database.BigItem("MacBook Pro 14寸", "数码", 14388.0, dateTs(today.minusDays(265), 10, 0), 48).apply {
+                note = "Apple 官网 12 期免息 · 日常主力生产力"
+            },
+            com.example.budgetapp.database.BigItem("索尼 WH-1000XM5 降噪耳机", "数码", 2400.0, dateTs(lastMonth.atDay(15), 11, 0), 24).apply {
+                note = "通勤与办公降噪神器"
+            },
+            com.example.budgetapp.database.BigItem("乐刻健身年卡", "运动", 1800.0, dateTs(today.minusDays(3), 16, 20), 12).apply {
+                note = "每周 3 次力量训练"
+            },
+            com.example.budgetapp.database.BigItem("iPhone 14 Pro 256G", "数码", 8899.0, dateTs(today.minusDays(730), 14, 0), 24).apply {
+                status = com.example.budgetapp.database.BigItem.STATUS_RESOLD
+                retireDate = dateTs(today.minusDays(30), 18, 0)
+                resalePrice = 4200.0
+                note = "闲鱼面交出掉，回血 4200"
+            }
+        )
+        db.bigItemDao().insertAll(bigItems)
         return idCmb
     }
 

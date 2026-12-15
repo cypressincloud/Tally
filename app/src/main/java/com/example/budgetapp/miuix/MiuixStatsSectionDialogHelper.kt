@@ -65,6 +65,7 @@ object MiuixStatsSectionDialogHelper {
         SectionMeta("show_income_pie", "收入构成", "各收入来源占比环形图"),
         SectionMeta("show_top_expenses", "单笔大额 Top 5", "本周期金额最高的 5 笔支出"),
         SectionMeta("show_frequent_places", "高频去处 Top 5", "按备注商户聚合最常光顾的 5 个地方"),
+        SectionMeta("show_tags", "场景标签专题", "按 #场景标签 跨分类汇总专题支出"),
         SectionMeta("show_habits", "消费习惯", "年视图 365 天热力图 / 月周时段分布"),
         SectionMeta("show_summary", "周期总结", "文字版收支、结余与加班汇总")
     )
@@ -146,6 +147,45 @@ object MiuixStatsSectionDialogHelper {
         }.build()
     }
 
+    /** 财务体检报告图标（24dp 极简报告卡片 + 折线，与 4 宫格图标同款 1.8dp 描边） */
+    val FinancialReportIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiuixFinancialReport",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            val stroke = SolidColor(ComposeColor.Black)
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 3.5f); lineTo(18f, 3.5f)
+                arcTo(2f, 2f, 0f, false, true, 20f, 5.5f)
+                lineTo(20f, 18.5f)
+                arcTo(2f, 2f, 0f, false, true, 18f, 20.5f)
+                lineTo(6f, 20.5f)
+                arcTo(2f, 2f, 0f, false, true, 4f, 18.5f)
+                lineTo(4f, 5.5f)
+                arcTo(2f, 2f, 0f, false, true, 6f, 3.5f)
+                close()
+            }
+            path(
+                stroke = stroke,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(8f, 9f); lineTo(16f, 9f)
+                moveTo(8f, 13f); lineTo(13f, 13f)
+                moveTo(8f, 16.5f); lineTo(11f, 16.5f)
+            }
+        }.build()
+    }
+
     private fun findActivity(context: Context): Activity? {
         var ctx: Context? = context
         while (ctx is ContextWrapper) {
@@ -160,22 +200,27 @@ object MiuixStatsSectionDialogHelper {
         val activity = findActivity(context) ?: return
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         var show by mutableStateOf(false)
-        var cleanedUp = false
+        var dismissing by mutableStateOf(false)
+        var removed = false
 
         lateinit var composeView: ComposeView
+        fun removeComposeHost() {
+            if (removed) return
+            removed = true
+            composeView.disposeComposition()
+            (composeView.parent as? ViewGroup)?.removeView(composeView)
+        }
+
         fun dismissAndRemove() {
-            if (!show && cleanedUp) return
+            if (dismissing) return
+            dismissing = true
             show = false
-            if (!cleanedUp) {
-                cleanedUp = true
-                composeView.postDelayed({
-                    (composeView.parent as? ViewGroup)?.removeView(composeView)
-                }, 360L)
-            }
+            // 兜底定时器：正常由 WindowBottomSheet.onDismissFinished 在动画完整结束后移除，此处仅作异常兜底
+            composeView.postDelayed({ removeComposeHost() }, 800L)
         }
 
         composeView = ComposeView(activity).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 BudgetMiuixTheme {
                     LaunchedEffect(Unit) { show = true }
@@ -183,7 +228,8 @@ object MiuixStatsSectionDialogHelper {
                         show = show,
                         context = activity,
                         onChanged = { onChanged.run() },
-                        onDismiss = { dismissAndRemove() }
+                        onDismiss = { dismissAndRemove() },
+                        onDismissFinished = { removeComposeHost() }
                     )
                 }
             }
@@ -203,7 +249,8 @@ object MiuixStatsSectionDialogHelper {
         show: Boolean,
         context: Context,
         onChanged: () -> Unit,
-        onDismiss: () -> Unit
+        onDismiss: () -> Unit,
+        onDismissFinished: () -> Unit
     ) {
         val sp = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
         val stateMap = remember {
@@ -216,7 +263,8 @@ object MiuixStatsSectionDialogHelper {
         WindowBottomSheet(
             show = show,
             title = "统计板块管理",
-            onDismissRequest = onDismiss
+            onDismissRequest = onDismiss,
+            onDismissFinished = onDismissFinished
         ) {
             Column(
                 modifier = Modifier

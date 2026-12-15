@@ -14,16 +14,24 @@
         android:paddingTop="8dp"
         android:paddingBottom="24dp">
 
-        <TextView
-            android:id="@+id/tv_stats_empty"
+        <LinearLayout
+            android:id="@+id/card_stats_empty"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="56dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
-            android:paddingTop="80dp"
-            android:text="该周期暂无统计数据"
-            android:textSize="14sp"
-            android:textColor="@color/text_secondary"
-            android:visibility="gone"/>
+            android:background="@drawable/assets_field"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_stats_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="该周期暂无统计数据"
+                android:textSize="14sp"
+                android:textColor="@color/text_secondary"/>
+        </LinearLayout>
 
         <!-- 1. 周期环比概览（Hero 卡片，紧接日期栏，无需大标题） -->
         <LinearLayout
@@ -42,6 +50,35 @@
                 android:layout_marginHorizontal="16dp"
                 android:paddingHorizontal="18dp"
                 android:paddingVertical="16dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_stats_view_mode_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="10dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="周期概览"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary" />
+
+                    <TextView
+                        android:id="@+id/tv_stats_amortize_toggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="现金流视角 ⇄"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:clickable="true"
+                        android:focusable="true" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -335,6 +372,44 @@
 
                 <LinearLayout
                     android:id="@+id/ll_frequent_places_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 5b. 场景标签专题汇总 -->
+        <LinearLayout
+            android:id="@+id/layout_tags_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="18dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_tags_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="场景标签专题"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                android:paddingStart="22dp"
+                android:paddingBottom="8dp"/>
+
+            <LinearLayout
+                android:id="@+id/card_tags"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/assets_field"
+                android:layout_marginHorizontal="16dp"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="6dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_tags_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"/>

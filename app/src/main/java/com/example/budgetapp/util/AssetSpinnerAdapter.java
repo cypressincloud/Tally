@@ -49,15 +49,8 @@ public class AssetSpinnerAdapter extends ArrayAdapter<AssetAccount> {
      * 在 setAdapter 之后调用此方法。
      */
     public static void limitDropDownHeight(Spinner spinner) {
-        int maxHeightPx = (int) (MAX_DROPDOWN_HEIGHT_DP * spinner.getContext().getResources().getDisplayMetrics().density);
-
-        spinner.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
-                showCustomDropdown(spinner, maxHeightPx);
-                return true;
-            }
-            return true;
-        });
+        if (spinner == null) return;
+        com.example.budgetapp.miuix.MiuixDropdownPopupHelper.attach(spinner);
     }
 
     private static void showCustomDropdown(Spinner spinner, int maxHeightPx) {

@@ -24,10 +24,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.budgetapp.R;
 import com.example.budgetapp.database.AppDatabase;
+import com.example.budgetapp.database.AssetAccount;
 import com.example.budgetapp.database.RenewalItem;
 import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.miuix.MiuixViewStyler;
 import com.example.budgetapp.miuix.MiuixWallpaperGlass;
+import com.example.budgetapp.util.CreditCardBillingHelper;
 import com.example.budgetapp.util.MonthlyBudget;
 import com.example.budgetapp.util.HapticUtils;
 import com.example.budgetapp.util.ThemeConfig;
@@ -115,6 +117,7 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
     private volatile int cacheGeneration = 0;
 
     private List<RenewalItem> renewalItems = new ArrayList<>();
+    private List<AssetAccount> creditAccounts = new ArrayList<>();
     private LocalDate selectedDate;
     private int filterMode = 0;
 
@@ -148,6 +151,19 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
     public void setRenewalItems(List<RenewalItem> items) {
         this.renewalItems = items != null ? new ArrayList<>(items) : new ArrayList<>();
         notifyVisiblePages(null);
+    }
+
+    public void setCreditAccounts(List<AssetAccount> accounts, YearMonth center) {
+        List<AssetAccount> filtered = new ArrayList<>();
+        if (accounts != null) {
+            for (AssetAccount a : accounts) {
+                if (a != null && a.hasCreditBillingConfig()) {
+                    filtered.add(a);
+                }
+            }
+        }
+        this.creditAccounts = filtered;
+        notifyDataSetChanged();
     }
 
     public void setFilterMode(int mode) {
@@ -517,6 +533,11 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         float radius11 = 11.5f * density;
         int stroke15 = Math.max(1, Math.round(1.5f * density));
 
+        Map<Integer, List<AssetAccount>> repaymentMap = CreditCardBillingHelper.getRepaymentMapForMonth(
+                month.getYear(), month.getMonthValue(), creditAccounts);
+        Map<Integer, List<AssetAccount>> billingMap = CreditCardBillingHelper.getBillingMapForMonth(
+                month.getYear(), month.getMonthValue(), creditAccounts);
+
         int visibleCells = rowCount * 7;
         for (int i = 0; i < visibleCells; i++) {
             LocalDate date = gridStart.plusDays(i);
@@ -524,9 +545,11 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
             CellRefs cell = holder.cells[i];
             cell.boundDate = date;
             cell.boundIsCurrentMonth = isCurrentMonth;
+            List<AssetAccount> dayRepayAccounts = isCurrentMonth ? repaymentMap.get(date.getDayOfMonth()) : null;
+            List<AssetAccount> dayBillAccounts = isCurrentMonth ? billingMap.get(date.getDayOfMonth()) : null;
 
             bindCell(
-                    cell, date, isCurrentMonth, today, summaryMap.get(date),
+                    cell, date, isCurrentMonth, today, summaryMap.get(date), dayRepayAccounts, dayBillAccounts,
                     colorPrimaryText, colorSecondaryText, themeColor, incomeRed, expenseGreen,
                     lunarColor, whiteSurface, budgetExceedColor, budgetSafeColor,
                     isMiuixGlass, isCustomBg, palette,
@@ -541,6 +564,8 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
             boolean isCurrentMonth,
             LocalDate today,
             DailySummary summary,
+            List<AssetAccount> dayRepayAccounts,
+            List<AssetAccount> dayBillAccounts,
             int colorPrimaryText,
             int colorSecondaryText,
             int themeColor,
@@ -639,12 +664,25 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         int padR = cell.root.getPaddingRight();
         int padB = cell.root.getPaddingBottom();
 
+        boolean isRepaymentDay = dayRepayAccounts != null && !dayRepayAccounts.isEmpty();
+        boolean isBillingDay = dayBillAccounts != null && !dayBillAccounts.isEmpty();
+        int repayHighlightColor = isRepaymentDay
+                ? CreditCardBillingHelper.resolveHighlightColorInt(dayRepayAccounts.get(0))
+                : 0;
+        int billHighlightColor = isBillingDay
+                ? CreditCardBillingHelper.resolveBillingHighlightColorInt(dayBillAccounts.get(0))
+                : 0;
+
         // 计算背景状态签名：若与该复用格子上次一致则直接跳过 setBackground，避免每页创建 42 个 Drawable
         int bgKind;
         if (isSelected) {
             bgKind = isCurrentMonth ? 1 : 2;
         } else if (isToday) {
             bgKind = isCurrentMonth ? 3 : 4;
+        } else if (isRepaymentDay) {
+            bgKind = 10;
+        } else if (isBillingDay) {
+            bgKind = 11;
         } else if (isRenewalDay) {
             bgKind = 5;
         } else if (isBudgetEnabled && isCurrentMonth && !date.isAfter(today)) {
@@ -655,7 +693,9 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         }
         int themeSig = (isMiuixGlass ? 2 : (isCustomBg ? 1 : 0))
                 + (palette != null && palette.isDark() ? 10 : 0)
-                + (themeColor * 31);
+                + (themeColor * 31)
+                + (repayHighlightColor * 17)
+                + (billHighlightColor * 13);
         int bgKey = bgKind * 1000003 ^ themeSig;
         boolean needUpdateBg = (cell.lastBgKey != bgKey);
 
@@ -702,6 +742,44 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
             }
             cell.tvDay.setTextColor(Color.WHITE);
             cell.tvDay.setAlpha(isCurrentMonth ? 1.0f : 0.35f);
+            cell.root.setSelected(false);
+        } else if (isRepaymentDay) {
+            if (needUpdateBg) {
+                GradientDrawable fill = new GradientDrawable();
+                fill.setShape(GradientDrawable.RECTANGLE);
+                fill.setCornerRadius(radius11);
+                if (isMiuixGlass && palette != null) {
+                    Drawable glass = MiuixWallpaperGlass.createUniformGlassDrawable(
+                            cell.root, palette, 11f, false, palette.isDark() ? 115 : 136
+                    );
+                    fill.setColor(ColorUtils.setAlphaComponent(repayHighlightColor, palette.isDark() ? 68 : 48));
+                    cell.root.setBackground(new InsetDrawable(new LayerDrawable(new Drawable[]{glass, fill}), insetH, insetV, insetH, insetV));
+                } else {
+                    boolean dark = ThemeConfig.isMiuixEffectiveDark(context);
+                    fill.setColor(ColorUtils.setAlphaComponent(repayHighlightColor, dark ? 64 : 44));
+                    cell.root.setBackground(new InsetDrawable(fill, insetH, insetV, insetH, insetV));
+                }
+            }
+            cell.tvDay.setTextColor(defaultDayColor);
+            cell.root.setSelected(false);
+        } else if (isBillingDay) {
+            if (needUpdateBg) {
+                GradientDrawable fill = new GradientDrawable();
+                fill.setShape(GradientDrawable.RECTANGLE);
+                fill.setCornerRadius(radius11);
+                if (isMiuixGlass && palette != null) {
+                    Drawable glass = MiuixWallpaperGlass.createUniformGlassDrawable(
+                            cell.root, palette, 11f, false, palette.isDark() ? 115 : 136
+                    );
+                    fill.setColor(ColorUtils.setAlphaComponent(billHighlightColor, palette.isDark() ? 64 : 42));
+                    cell.root.setBackground(new InsetDrawable(new LayerDrawable(new Drawable[]{glass, fill}), insetH, insetV, insetH, insetV));
+                } else {
+                    boolean dark = ThemeConfig.isMiuixEffectiveDark(context);
+                    fill.setColor(ColorUtils.setAlphaComponent(billHighlightColor, dark ? 58 : 38));
+                    cell.root.setBackground(new InsetDrawable(fill, insetH, insetV, insetH, insetV));
+                }
+            }
+            cell.tvDay.setTextColor(defaultDayColor);
             cell.root.setSelected(false);
         } else if (isRenewalDay) {
             if (needUpdateBg) {
@@ -768,6 +846,19 @@ public class CalendarMonthPagerAdapter extends RecyclerView.Adapter<CalendarMont
         if (needUpdateBg) {
             cell.lastBgKey = bgKey;
             cell.root.setPadding(padL, padT, padR, padB);
+        }
+
+        if (Math.abs(dailySum) <= 0.001 && dailyHours <= 0 && isCurrentMonth) {
+            if (isRepaymentDay && isBillingDay) {
+                netText = "账/还";
+                defaultNetColor = repayHighlightColor;
+            } else if (isRepaymentDay) {
+                netText = "还款";
+                defaultNetColor = repayHighlightColor;
+            } else if (isBillingDay) {
+                netText = "账单";
+                defaultNetColor = billHighlightColor;
+            }
         }
 
         cell.tvNet.setText(netText);

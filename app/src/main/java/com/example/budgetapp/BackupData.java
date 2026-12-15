@@ -1,6 +1,7 @@
 package com.example.budgetapp;
 
 import com.example.budgetapp.database.AssetAccount;
+import com.example.budgetapp.database.BigItem;
 import com.example.budgetapp.database.Goal;
 import com.example.budgetapp.database.LedgerEntity;
 import com.example.budgetapp.database.LedgerMemberEntity;
@@ -25,6 +26,7 @@ public class BackupData {
     public List<String> incomeCategories;
     public Map<String, List<String>> subCategoryMap;
     public List<Goal> goals;
+    public List<BigItem> bigItems; // 【新增】我的大件列表
     public List<RecurringRule> recurringRules; // 【新增】周期记账规则
 
     public AssistantConfigData assistantConfig;

@@ -86,6 +86,13 @@ public class AiCategoryRuleManager {
     }
 
     /**
+     * 批量替换全部规则（供预设分类迁移/回滚事务使用）
+     */
+    public static void replaceAllRules(Context context, List<CategoryRule> rules) {
+        saveRules(context, rules == null ? new ArrayList<>() : rules);
+    }
+
+    /**
      * 保存规则列表到SharedPreferences
      * @param context 上下文
      * @param rules 规则列表

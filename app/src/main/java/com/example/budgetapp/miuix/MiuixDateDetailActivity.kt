@@ -153,7 +153,7 @@ private fun MiuixDateDetailScreen(
             val isTransfer = tx.type == 2 || "资产互转" == tx.category
             if (isTransfer) continue
             if (tx.type == 1) inc += tx.amount
-            else if (tx.type == 0) exp += tx.amount
+            else if (tx.type == 0) exp += tx.effectiveAmount
         }
         inc to exp
     }
@@ -241,16 +241,25 @@ private fun MiuixDateDetailScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(16.dp))
+                        val detailPrefs = remember(context) {
+                            context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                        }
+                        val isCurrencyEnabled = remember(detailPrefs) {
+                            detailPrefs.getBoolean("enable_currency", false)
+                        }
+                        val summarySymbol = remember(detailPrefs, isCurrencyEnabled) {
+                            if (isCurrencyEnabled) (detailPrefs.getString("default_currency_symbol", "¥") ?: "¥") else ""
+                        }
                         Row(modifier = Modifier.fillMaxWidth()) {
                             SummaryStatColumn(
                                 label = "支出",
-                                value = String.format(Locale.CHINA, "-%.2f", dayExpense),
+                                value = String.format(Locale.CHINA, "-%s%.2f", summarySymbol, dayExpense),
                                 valueColor = expenseColor,
                                 modifier = Modifier.weight(1f)
                             )
                             SummaryStatColumn(
                                 label = "收入",
-                                value = String.format(Locale.CHINA, "+%.2f", dayIncome),
+                                value = String.format(Locale.CHINA, "+%s%.2f", summarySymbol, dayIncome),
                                 valueColor = incomeColor,
                                 modifier = Modifier.weight(1f)
                             )
@@ -258,9 +267,10 @@ private fun MiuixDateDetailScreen(
                                 label = "结余",
                                 value = String.format(
                                     Locale.CHINA,
-                                    "%s%.2f",
-                                    if (dayBalance >= 0) "+" else "",
-                                    dayBalance
+                                    "%s%s%.2f",
+                                    if (dayBalance >= 0) "+" else "-",
+                                    summarySymbol,
+                                    kotlin.math.abs(dayBalance)
                                 ),
                                 valueColor = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
@@ -492,7 +502,20 @@ private fun MiuixTransactionListRow(
     val timeText = remember(tx.date) {
         SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(tx.date))
     }
-    val symbol = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
+    val context = LocalContext.current
+    val isCurrencyEnabled = remember(context) {
+        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("enable_currency", false)
+    }
+    val defaultSymbol = remember(context) {
+        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getString("default_currency_symbol", "¥") ?: "¥"
+    }
+    val symbol = if (isCurrencyEnabled) {
+        if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else defaultSymbol
+    } else {
+        ""
+    }
     val isTransfer = tx.type == 2 || "资产互转" == tx.category
     val amountColor = when {
         isTransfer -> MiuixTheme.colorScheme.primary
@@ -504,7 +527,6 @@ private fun MiuixTransactionListRow(
         tx.type == 1 || tx.type == 3 -> "+"
         else -> "-"
     }
-    val context = LocalContext.current
     val singleLineRemark = remember(context) {
         ThemeConfig.isSingleLineRemarkEnabled(context)
     }
@@ -544,6 +566,59 @@ private fun MiuixTransactionListRow(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
+                val parsedTags = remember(tx.tags) { com.example.budgetapp.util.TagManager.parseTags(tx.tags) }
+                if (parsedTags.isNotEmpty()) {
+                    parsedTags.take(2).forEach { tag ->
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "#$tag",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (parsedTags.size > 2) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "+${parsedTags.size - 2}",
+                            fontSize = 10.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
+                }
+                if (tx.type == 0 && tx.reimburseStatus == Transaction.REIMBURSE_PENDING) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val badgeColor = Color(0xFFFF9500)
+                    Text(
+                        text = if (tx.hasReimbursement()) "待报销" else "待报销",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = badgeColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(badgeColor.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                } else if (tx.hasReimbursement()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    val badgeColor = MiuixTheme.colorScheme.primary
+                    Text(
+                        text = if (tx.effectiveAmount <= 0.004) "已报销" else "已抵扣",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = badgeColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(badgeColor.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 if (!ledgerName.isNullOrBlank()) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -571,13 +646,25 @@ private fun MiuixTransactionListRow(
         }
 
         Spacer(modifier = Modifier.width(12.dp))
+        val shownAmount = if (tx.type == 0) tx.effectiveAmount else tx.amount
+        val effectivePrefix = if (tx.type == 0 && tx.hasReimbursement() && shownAmount <= 0.004) "" else amountPrefix
+        val effectiveAmountColor = if (tx.type == 0 && tx.hasReimbursement() && shownAmount <= 0.004) {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        } else amountColor
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, symbol, tx.amount),
+                text = String.format(Locale.CHINA, "%s%s%.2f", effectivePrefix, symbol, shownAmount),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = amountColor
+                color = effectiveAmountColor
             )
+            if (tx.hasReimbursement()) {
+                Text(
+                    text = String.format(Locale.CHINA, "原 %s%.2f · 已抵 %s%.2f", symbol, tx.amount, symbol, tx.reimbursedAmount),
+                    fontSize = 10.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
             if (asset != null) {
                 Spacer(modifier = Modifier.height(3.dp))
                 val defaultAssetColor = MiuixTheme.colorScheme.onSurfaceVariantSummary

@@ -212,12 +212,18 @@ public class RecurringTransactionManager {
         if (transaction.assetId > 0) {
             AssetAccount asset = db.assetAccountDao().getAssetByIdSync(transaction.assetId);
             if (asset != null) {
-                if (transaction.type == 0) {
-                    // 支出：扣除余额
-                    asset.amount -= transaction.amount;
-                } else if (transaction.type == 1) {
-                    // 收入：增加余额
-                    asset.amount += transaction.amount;
+                if (asset.type == 0) {
+                    if (transaction.type == 0) {
+                        asset.amount -= transaction.amount;
+                    } else if (transaction.type == 1) {
+                        asset.amount += transaction.amount;
+                    }
+                } else if (asset.type == 1 || asset.type == 2) {
+                    if (transaction.type == 0) {
+                        asset.amount += transaction.amount;
+                    } else if (transaction.type == 1) {
+                        asset.amount -= transaction.amount;
+                    }
                 }
                 asset.updateTime = System.currentTimeMillis();
                 db.assetAccountDao().update(asset);

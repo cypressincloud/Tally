@@ -480,6 +480,13 @@ internal fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
                             .background(cardBg)
                     ) {
                         SuperArrow(
+                            title = "新手引导",
+                            summary = "重新查看功能指南与快捷手势提示",
+                            onClick = {
+                                MiuixOnboardingActivity.start(context, true)
+                            }
+                        )
+                        SuperArrow(
                             title = "用户须知",
                             summary = "功能说明与默认配置",
                             onClick = {

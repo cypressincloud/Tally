@@ -326,6 +326,9 @@ private fun MiuixAaLedgerScreen(
 
                 // 2. 账单流水区标题
                 item(key = "aa_list_header") {
+                    val isCustomBg = ThemeConfig.isMiuixCustomBgActive(context)
+                    val bareHintColor = miuixBareWallpaperTextColor(isSecondary = true)
+                    val bareHintShadow = miuixBareWallpaperShadow()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -335,14 +338,20 @@ private fun MiuixAaLedgerScreen(
                     ) {
                         Text(
                             text = "行程账单 (${expenses.size})",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = bareHintColor,
+                                shadow = bareHintShadow
+                            )
                         )
                         Text(
                             text = "当前视角：$myNickname",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontSize = 12.sp,
+                                color = if (isCustomBg) bareHintColor else MiuixTheme.colorScheme.primary,
+                                shadow = bareHintShadow
+                            ),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {

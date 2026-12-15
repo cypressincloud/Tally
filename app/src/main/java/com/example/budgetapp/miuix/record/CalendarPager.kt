@@ -47,9 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.RenewalItem
 import com.example.budgetapp.miuix.FinanceColors
 import com.example.budgetapp.ui.CalendarMonthPagerAdapter
+import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.HapticUtils
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -122,6 +124,7 @@ internal data class CalendarGridData(
     val dailyBudgets: Map<LocalDate, RecordDayBudget>,
     val lunar: Map<LocalDate, String>,
     val renewalItems: List<RenewalItem>,
+    val creditAccounts: List<AssetAccount> = emptyList(),
 )
 
 @Composable
@@ -225,6 +228,13 @@ private fun CalendarGrid(
             renewalItems.any { CalendarMonthPagerAdapter.isRenewalDate(it, date) }
         }
     }
+    val creditAccounts = data.creditAccounts
+    val repaymentMap = remember(month, creditAccounts) {
+        CreditCardBillingHelper.getRepaymentMapForMonth(month.year, month.monthValue, creditAccounts)
+    }
+    val billingMap = remember(month, creditAccounts) {
+        CreditCardBillingHelper.getBillingMapForMonth(month.year, month.monthValue, creditAccounts)
+    }
     val selectedRow = (dates.indexOf(selectedDate).coerceAtLeast(0)) / 7
     Layout(
         modifier = Modifier.fillMaxSize(),
@@ -235,10 +245,20 @@ private fun CalendarGrid(
                         val date = dates[row * 7 + column]
                         val selected = date == selectedDate
                         val isToday = date == today
+                        val inMonth = YearMonth.from(date) == month
+                        val repayAccs = if (inMonth) repaymentMap[date.dayOfMonth] else null
+                        val billAccs = if (inMonth) billingMap[date.dayOfMonth] else null
+                        val repayColor = repayAccs?.firstOrNull()?.let {
+                            Color(CreditCardBillingHelper.resolveHighlightColorInt(it))
+                        }
+                        val billColor = billAccs?.firstOrNull()?.let {
+                            Color(CreditCardBillingHelper.resolveBillingHighlightColorInt(it))
+                        }
                         CalendarDay(
                             Modifier.weight(1f), date, month, selected, isToday, date.isBefore(today),
                             data.summaries[date], data.dailyBudgets[date],
-                            filter, data.lunar[date].orEmpty(), date in renewals, visible,
+                            filter, data.lunar[date].orEmpty(), date in renewals,
+                            repayColor, billColor, visible,
                             selected && !isToday && animateOutline, onSelectDate
                         )
                     }
@@ -293,6 +313,8 @@ private fun CalendarDay(
     filter: Int,
     lunar: String,
     renewal: Boolean,
+    repayHighlightColor: Color?,
+    billHighlightColor: Color?,
     visible: Boolean,
     animateSelection: Boolean,
     onSelectDate: (LocalDate) -> Unit,
@@ -302,6 +324,7 @@ private fun CalendarDay(
     val accent = colors.primary
     val onAccent = colors.onPrimary
     val current = YearMonth.from(date) == month
+    val creditHighlight = if (current) (repayHighlightColor ?: billHighlightColor) else null
     val budget = dailyBudget?.takeIf { current && isBeforeToday }
     val budgetColor = when (budget?.exceeded) {
         true -> FinanceColors.incomeRed.copy(alpha = 0.22f)
@@ -316,7 +339,15 @@ private fun CalendarDay(
         else -> summary?.balance
     } ?: 0.0
     val showAmount = abs(amount) > 0.001
+    val creditTagText = when {
+        !current -> ""
+        repayHighlightColor != null && billHighlightColor != null -> "账/还"
+        repayHighlightColor != null -> "还款"
+        billHighlightColor != null -> "账单"
+        else -> ""
+    }
     val secondary = when {
+        !showAmount && creditTagText.isNotEmpty() -> creditTagText
         !showAmount -> lunar
         filter == 4 -> String.format(Locale.US, "%.1fh", amount)
         else -> String.format(Locale.US, "%.2f", amount).let { if (it.length <= 6) it else it.substringBefore('.') }
@@ -330,6 +361,7 @@ private fun CalendarDay(
     val secondaryColor = when {
         isToday -> onAccent
         !current -> colors.onSurface.copy(alpha = 0.32f)
+        !showAmount && creditHighlight != null -> creditHighlight
         !showAmount -> colors.onSurfaceVariantSummary
         filter == 3 -> FinanceColors.warning
         filter == 4 -> accent
@@ -344,6 +376,7 @@ private fun CalendarDay(
             .then(
                 when {
                     isToday -> Modifier.background(accent.copy(alpha = if (current) 1f else 0.56f))
+                    creditHighlight != null && !selected -> Modifier.background(creditHighlight.copy(alpha = 0.16f))
                     budget == null && renewal && !selected -> Modifier.background(accent.copy(alpha = 0.12f))
                     else -> Modifier
                 }
@@ -353,7 +386,7 @@ private fun CalendarDay(
                 val selectionScale = 0.88f + 0.12f * progress
                 val cellScale = if (budget != null && !selected) 1f else selectionScale
                 val cornerRadiusPx = dayCellCorner.toPx()
-                if (budget != null) {
+                if (budget != null && creditHighlight == null) {
                     scale(cellScale) {
                         drawRoundRect(color = budgetColor, cornerRadius = CornerRadius(cornerRadiusPx))
                     }
@@ -392,7 +425,9 @@ private fun CalendarDay(
             ),
         contentAlignment = Alignment.TopCenter
     ) {
-        if (renewal && budget != null) {
+        if (creditHighlight != null) {
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(5.dp).background(creditHighlight, CircleShape))
+        } else if (renewal && budget != null) {
             Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(4.dp).background(accent, CircleShape))
         }
         Column(

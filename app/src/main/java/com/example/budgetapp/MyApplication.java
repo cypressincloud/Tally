@@ -44,6 +44,8 @@ public class MyApplication extends Application {
 
         // 0. 启动全局应用日志采集与崩溃捕获（零侵入收集本进程 Logcat 与未捕获异常）
         com.example.budgetapp.util.AutoTrackLogManager.init(this);
+        // 统一强制切换至 Miuix 主题（兼容旧版本升级迁移）
+        com.example.budgetapp.util.ThemeConfig.ensureMiuixMode(this);
 
         // 1. 注册 Shizuku 事件监听
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);

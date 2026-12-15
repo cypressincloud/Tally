@@ -76,6 +76,30 @@
         <activity android:name=".ui.ThemeSettingsActivity" />
 
         <activity
+            android:name=".miuix.MiuixReimburseActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixBigItemEditorActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixTagDetailActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixFinancialReportActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
             android:name=".ui.AiSettingActivity"
             android:exported="false"
             android:screenOrientation="portrait"
@@ -312,6 +336,13 @@
         <activity
             android:name=".miuix.MiuixDebtLentActivity"
             android:label="负债与借出"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp" />
+
+        <activity
+            android:name=".miuix.MiuixOnboardingActivity"
+            android:label="欢迎使用柏芸记账"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BudgetApp" />

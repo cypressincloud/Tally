@@ -18,9 +18,13 @@ import androidx.room.PrimaryKey;
                 @Index(value = {"isSettled", "type", "date"}, name = "index_transactions_isSettled_type_date"),
                 @Index(value = {"assetId", "date"}, name = "index_transactions_assetId_date"),
                 @Index("ledgerId"),
-                @Index(value = {"ledgerId", "date"}, name = "index_transactions_ledgerId_date")
+                @Index(value = {"ledgerId", "date"}, name = "index_transactions_ledgerId_date"),
+                @Index(value = {"reimburseStatus"}, name = "index_transactions_reimburseStatus")
         })
 public class Transaction {
+    public static final int REIMBURSE_NONE = 0;
+    public static final int REIMBURSE_PENDING = 1;
+    public static final int REIMBURSE_DONE = 2;
     @PrimaryKey(autoGenerate = true)
     public int id;
     public long date;
@@ -57,6 +61,70 @@ public class Transaction {
     // 【多账本】所属账本 ID（默认归属内置默认账本 id = 1）
     @androidx.room.ColumnInfo(defaultValue = "1")
     public long ledgerId = 1L;
+
+    // 【报销与退款抵扣】状态：0=普通账单, 1=待报销, 2=已报销/已抵扣
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    public int reimburseStatus = REIMBURSE_NONE;
+
+    // 【报销与退款抵扣】累计已报销或已退款抵扣金额
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double reimbursedAmount = 0.0;
+
+    // 【报销与退款抵扣】最近一次报销/抵扣到账时间戳（毫秒）
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    public long reimburseTime = 0L;
+
+    // 【报销与退款抵扣】最近一次报销/退款入账的资产账户 ID（0 表示不关联资产）
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    public int reimburseAssetId = 0;
+
+    // 【大额按月摊销】摊销期数（0 或 1 表示不摊销；>= 2 表示从消费当月起连续均摊 N 个月）
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    public int amortizeMonths = 0;
+
+    // 【轻量场景标签】逗号分隔的标准化标签名（不含 '#'），如 "川西游,摄影"
+    @androidx.room.ColumnInfo(defaultValue = "")
+    public String tags = "";
+
+    public boolean hasTags() {
+        return tags != null && !tags.trim().isEmpty();
+    }
+
+    public boolean isAmortized() {
+        return type == 0 && amortizeMonths >= 2;
+    }
+
+    /**
+     * 获取净金额：支出账单扣除已报销/退款抵扣金额（不小于 0），其他类型返回原金额。
+     */
+    public double getEffectiveAmount() {
+        if (type == 0) {
+            return Math.max(0.0, amount - Math.max(0.0, reimbursedAmount));
+        }
+        return amount;
+    }
+
+    /**
+     * 获取待报销剩余金额（仅在待报销状态下大于 0）。
+     */
+    public double getPendingReimburseAmount() {
+        if (type == 0 && reimburseStatus == REIMBURSE_PENDING) {
+            return Math.max(0.0, amount - Math.max(0.0, reimbursedAmount));
+        }
+        return 0.0;
+    }
+
+    /**
+     * 获取当前仍可发起报销或退款抵扣的剩余金额。
+     */
+    public double getRemainingReimbursableAmount() {
+        if (type != 0) return 0.0;
+        return Math.max(0.0, amount - Math.max(0.0, reimbursedAmount));
+    }
+
+    public boolean hasReimbursement() {
+        return type == 0 && reimbursedAmount > 0.004;
+    }
 
     public Transaction() {
     }

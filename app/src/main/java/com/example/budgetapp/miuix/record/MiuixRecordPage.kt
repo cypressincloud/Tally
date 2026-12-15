@@ -546,7 +546,7 @@ class MiuixRecordPage(
                             onSelectDate = { date ->
                                 if (date != selectedDate) {
                                     dateSelection = CalendarDateSelection(date, animateOutline = date != today)
-                                } else if (date != today) {
+                                } else {
                                     dayDetails.accept(date)
                                 }
                             },

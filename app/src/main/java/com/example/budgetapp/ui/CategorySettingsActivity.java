@@ -31,10 +31,14 @@ public class CategorySettingsActivity extends AppCompatActivity {
 
     private ChipGroup chipGroupExpense;
     private ChipGroup chipGroupIncome;
+    private SwitchCompat switchPresetCategory;
+    private TextView tvPresetCategorySummary;
+    private boolean suppressPresetSwitchCallback = false;
     private SwitchCompat switchSubCategory;
     private List<String> expenseList;
     private List<String> incomeList;
     private SwitchCompat switchDetailedCategory; // 【新增】
+    private SwitchCompat switchHideCustomCategory;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,7 +67,20 @@ public class CategorySettingsActivity extends AppCompatActivity {
     private void initViews() {
         chipGroupExpense = findViewById(R.id.chip_group_expense);
         chipGroupIncome = findViewById(R.id.chip_group_income);
+        switchPresetCategory = findViewById(R.id.switch_preset_category);
+        tvPresetCategorySummary = findViewById(R.id.tv_preset_category_summary);
         switchSubCategory = findViewById(R.id.switch_sub_category);
+
+        if (switchPresetCategory != null) {
+            boolean presetOn = CategoryManager.isPresetCategoryEnabled(this);
+            setPresetSwitchSilently(presetOn);
+            switchPresetCategory.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (suppressPresetSwitchCallback) return;
+                // 先回弹状态，待实际完成或用户确认后再更新开关
+                setPresetSwitchSilently(!isChecked);
+                handlePresetCategoryToggle(isChecked);
+            });
+        }
 
         // 【新增】初始化详细分类开关
         switchDetailedCategory = findViewById(R.id.switch_detailed_category);
@@ -106,6 +123,15 @@ public class CategorySettingsActivity extends AppCompatActivity {
         } else {
             // 如果走到这里，说明 XML 布局文件没有生效（多半是因为深色模式加载了旧布局）
             android.util.Log.e("CategorySettings", "未找到 switch_detailed_category 控件，请检查布局文件！");
+        }
+
+        switchHideCustomCategory = findViewById(R.id.switch_hide_custom_category);
+        if (switchHideCustomCategory != null) {
+            switchHideCustomCategory.setChecked(CategoryManager.isCustomCategoryHidden(this));
+            switchHideCustomCategory.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                CategoryManager.setCustomCategoryHidden(this, isChecked);
+                loadData();
+            });
         }
     }
 
@@ -440,8 +466,10 @@ public class CategorySettingsActivity extends AppCompatActivity {
     private void saveAndRefresh(boolean isExpense) {
         List<String> list = isExpense ? expenseList : incomeList;
 
-        // 核心逻辑：确保 "自定义" 始终排在列表的最末尾
-        if (list.contains("自定义")) {
+        // 核心逻辑：未隐藏时确保 "自定义" 始终排在列表的最末尾
+        if (CategoryManager.isCustomCategoryHidden(this)) {
+            list.remove("自定义");
+        } else if (list.contains("自定义")) {
             list.remove("自定义");
             list.add("自定义"); // 先移除再添加，自动置于末尾
         } else {
@@ -579,6 +607,255 @@ public class CategorySettingsActivity extends AppCompatActivity {
         // 调用我们之前修改过的 saveAndRefresh 方法
         // 它会自动发现“自定义”不见了，然后在最末尾安全地将“自定义”补齐，并保存到数据库和刷新主界面标签
         saveAndRefresh(isExpense);
+    }
+
+    // ==================== 传统主题「预设分类」开关与 AI 迁移交互 ====================
+
+    private void setPresetSwitchSilently(boolean checked) {
+        suppressPresetSwitchCallback = true;
+        if (switchPresetCategory != null) {
+            switchPresetCategory.setChecked(checked);
+        }
+        if (tvPresetCategorySummary != null) {
+            tvPresetCategorySummary.setText(checked
+                    ? "已启用标准预设分类，关闭可还原原有分类与账单"
+                    : "开启后使用全领域标准分类体系（共 30 类），便于统计与 AI 记账");
+        }
+        suppressPresetSwitchCallback = false;
+    }
+
+    private AlertDialog showSimpleLoadingDialog(String message) {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        box.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        box.setPadding(60, 48, 60, 48);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        box.addView(pb);
+        TextView tv = new TextView(this);
+        tv.setText(message);
+        tv.setTextSize(14);
+        tv.setPadding(36, 0, 0, 0);
+        box.addView(tv);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(box)
+                .setCancelable(false)
+                .create();
+        dialog.show();
+        return dialog;
+    }
+
+    private void handlePresetCategoryToggle(boolean targetEnable) {
+        if (targetEnable) {
+            AlertDialog loading = showSimpleLoadingDialog("正在检查历史账单与分类结构…");
+            new Thread(() -> {
+                try {
+                    com.example.budgetapp.util.CategoryPresetMigrationEngine.PreCheckInfo info =
+                            com.example.budgetapp.util.CategoryPresetMigrationEngine.inspectBeforeEnable(getApplicationContext());
+                    if (info.txCount == 0) {
+                        com.example.budgetapp.util.CategoryPresetMigrationEngine.enableForEmptyLedger(getApplicationContext());
+                        runOnUiThread(() -> {
+                            loading.dismiss();
+                            setPresetSwitchSilently(true);
+                            loadData();
+                            Toast.makeText(this, "已启用标准预设分类（支出 20 类 / 收入 10 类）", Toast.LENGTH_SHORT).show();
+                        });
+                    } else {
+                        runOnUiThread(() -> {
+                            loading.dismiss();
+                            showTraditionalEnableGuideDialog(info);
+                        });
+                    }
+                } catch (Throwable t) {
+                    runOnUiThread(() -> {
+                        loading.dismiss();
+                        Toast.makeText(this, "检查失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                    });
+                }
+            }).start();
+        } else {
+            new Thread(() -> {
+                int snapCount = com.example.budgetapp.util.CategoryPresetMigrationEngine.getSnapshotTxMappingCount(getApplicationContext());
+                runOnUiThread(() -> {
+                    if (snapCount > 0) {
+                        showTraditionalDisableDialog(snapCount);
+                    } else {
+                        performTraditionalDisable(false);
+                    }
+                });
+            }).start();
+        }
+    }
+
+    private void showTraditionalEnableGuideDialog(com.example.budgetapp.util.CategoryPresetMigrationEngine.PreCheckInfo info) {
+        final boolean[] refineAmbiguous = {info.aiReady};
+        android.widget.LinearLayout container = new android.widget.LinearLayout(this);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        container.setPadding(60, 24, 60, 12);
+
+        TextView tvMsg = new TextView(this);
+        tvMsg.setTextSize(14);
+        tvMsg.setText("检测到本机共有 " + info.txCount + " 笔历史收支账单（去重后 " + info.distinctGroupCount + " 组分类组合）。\n\n"
+                + "开启后将用标准预设分类（支出 20 类 / 收入 10 类）覆盖现有分类，并先在本地完成数据清洗与隐私脱敏，再生成迁移方案供你预览微调。"
+                + (info.aiReady ? "" : "\n\n提示：当前未配置文本 AI 模型，将自动使用本地同义词字典生成迁移方案。")
+                + "\n\n迁移前会自动保存本地快照，随时关闭开关即可无损回滚。");
+        container.addView(tvMsg);
+
+        if (info.aiReady) {
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setText("同时细化模糊分类账单（按商户聚类细分）");
+            cb.setChecked(true);
+            cb.setPadding(0, 24, 0, 0);
+            cb.setOnCheckedChangeListener((b, isChecked) -> refineAmbiguous[0] = isChecked);
+            container.addView(cb);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("启用预设分类并迁移历史账单")
+                .setView(container)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("生成迁移方案", (d, w) -> {
+                    AlertDialog loading = showSimpleLoadingDialog("正在本地清洗脱敏并规划分类迁移方案…");
+                    new Thread(() -> {
+                        try {
+                            com.example.budgetapp.util.CategoryPresetMigrationEngine.MigrationPlan plan =
+                                    com.example.budgetapp.util.CategoryPresetMigrationEngine.analyzeMigrationPlan(getApplicationContext(), refineAmbiguous[0]);
+                            runOnUiThread(() -> {
+                                loading.dismiss();
+                                showTraditionalPreviewDialog(plan);
+                            });
+                        } catch (Throwable t) {
+                            runOnUiThread(() -> {
+                                loading.dismiss();
+                                Toast.makeText(this, "生成迁移方案失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    }).start();
+                })
+                .show();
+    }
+
+    private void showTraditionalPreviewDialog(com.example.budgetapp.util.CategoryPresetMigrationEngine.MigrationPlan plan) {
+        List<String> labels = new ArrayList<>();
+        for (com.example.budgetapp.util.CategoryPresetMigrationEngine.CategoryMappingItem item : plan.categoryMappings) {
+            String tLabel = item.type == 1 ? "收入" : "支出";
+            String oldStr = item.oldSubCategory.isEmpty() ? item.oldCategory : (item.oldCategory + "·" + item.oldSubCategory);
+            String newStr = item.newSubCategory.isEmpty() ? item.newCategory : (item.newCategory + "·" + item.newSubCategory);
+            labels.add("[" + tLabel + "] " + oldStr + " (" + item.txCount + "笔) → " + newStr
+                    + (item.needsAttention ? " [建议核对]" : ""));
+        }
+        String[] arr = labels.toArray(new String[0]);
+
+        new AlertDialog.Builder(this)
+                .setTitle("迁移方案预览（点击条目可修改）")
+                .setItems(arr, (dialog, which) -> {
+                    com.example.budgetapp.util.CategoryPresetMigrationEngine.CategoryMappingItem item = plan.categoryMappings.get(which);
+                    showTraditionalManualPickDialog(plan, item);
+                })
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认覆盖并迁移", (d, w) -> {
+                    AlertDialog loading = showSimpleLoadingDialog("正在写入快照并原子化更新账单…");
+                    new Thread(() -> {
+                        try {
+                            com.example.budgetapp.util.CategoryPresetMigrationEngine.ApplyResult res =
+                                    com.example.budgetapp.util.CategoryPresetMigrationEngine.applyMigrationPlan(getApplicationContext(), plan);
+                            runOnUiThread(() -> {
+                                loading.dismiss();
+                                setPresetSwitchSilently(true);
+                                loadData();
+                                new AlertDialog.Builder(this)
+                                        .setTitle("预设分类已启用")
+                                        .setMessage("已完成覆盖并重定向 " + res.updatedTxCount + " 笔历史账单。旧向量样本已清空，建议前往「向量模型学习」重新学习本机账单。")
+                                        .setNegativeButton("稍后再说", null)
+                                        .setPositiveButton("去重新学习", (d2, w2) ->
+                                                startActivity(new android.content.Intent(this, VectorLearningActivity.class)))
+                                        .show();
+                            });
+                        } catch (Throwable t) {
+                            runOnUiThread(() -> {
+                                loading.dismiss();
+                                Toast.makeText(this, "迁移失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    }).start();
+                })
+                .show();
+    }
+
+    private void showTraditionalManualPickDialog(
+            com.example.budgetapp.util.CategoryPresetMigrationEngine.MigrationPlan plan,
+            com.example.budgetapp.util.CategoryPresetMigrationEngine.CategoryMappingItem item
+    ) {
+        java.util.Map<String, List<String>> tree = item.type == 1
+                ? com.example.budgetapp.util.CategoryPresetDefinitions.getPresetIncomeTree()
+                : com.example.budgetapp.util.CategoryPresetDefinitions.getPresetExpenseTree();
+        List<String> cats = new ArrayList<>(tree.keySet());
+        String[] catArr = cats.toArray(new String[0]);
+
+        new AlertDialog.Builder(this)
+                .setTitle("选择目标一级分类")
+                .setItems(catArr, (d, idx) -> {
+                    String chosenCat = cats.get(idx);
+                    List<String> subs = tree.get(chosenCat);
+                    if (subs == null || subs.isEmpty()) {
+                        item.newCategory = chosenCat;
+                        item.newSubCategory = "";
+                        item.source = "manual";
+                        item.needsAttention = false;
+                        showTraditionalPreviewDialog(plan);
+                        return;
+                    }
+                    List<String> subChoices = new ArrayList<>();
+                    subChoices.add("不设二级分类");
+                    subChoices.addAll(subs);
+                    new AlertDialog.Builder(this)
+                            .setTitle("选择「" + chosenCat + "」二级分类")
+                            .setItems(subChoices.toArray(new String[0]), (d2, sIdx) -> {
+                                item.newCategory = chosenCat;
+                                item.newSubCategory = sIdx == 0 ? "" : subChoices.get(sIdx);
+                                item.source = "manual";
+                                item.needsAttention = false;
+                                showTraditionalPreviewDialog(plan);
+                            })
+                            .setOnCancelListener(d2 -> showTraditionalPreviewDialog(plan))
+                            .show();
+                })
+                .setOnCancelListener(d -> showTraditionalPreviewDialog(plan))
+                .show();
+    }
+
+    private void showTraditionalDisableDialog(int snapCount) {
+        new AlertDialog.Builder(this)
+                .setTitle("关闭预设分类")
+                .setMessage("检测到开启预设分类时迁移了 " + snapCount + " 笔历史账单，请选择关闭方式：")
+                .setPositiveButton("还原并回滚历史账单", (d, w) -> performTraditionalDisable(true))
+                .setNeutralButton("仅恢复分类列表", (d, w) -> performTraditionalDisable(false))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void performTraditionalDisable(boolean rollbackTransactions) {
+        AlertDialog loading = showSimpleLoadingDialog(rollbackTransactions ? "正在还原分类并回滚历史账单…" : "正在还原原有分类列表…");
+        new Thread(() -> {
+            try {
+                com.example.budgetapp.util.CategoryPresetMigrationEngine.RestoreResult res =
+                        com.example.budgetapp.util.CategoryPresetMigrationEngine.disablePresetAndRestore(getApplicationContext(), rollbackTransactions);
+                runOnUiThread(() -> {
+                    loading.dismiss();
+                    setPresetSwitchSilently(false);
+                    loadData();
+                    String msg = (rollbackTransactions && res.restoredTxCount > 0)
+                            ? "已关闭预设分类，恢复原有分类并回滚 " + res.restoredTxCount + " 笔历史账单"
+                            : "已关闭预设分类并恢复原有分类列表";
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> {
+                    loading.dismiss();
+                    Toast.makeText(this, "恢复失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
     }
 
 }

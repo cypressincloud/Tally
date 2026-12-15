@@ -255,10 +255,10 @@ object AaAiCategoryMatcher {
             itemsArr.put(
                 JSONObject().apply {
                     put("id", exp.expenseId)
-                    put("title", exp.title.orEmpty())
+                    put("title", com.example.budgetapp.ai.AiPrivacySanitizer.sanitizeForCloudAi(exp.title.orEmpty()))
                     put("origCategory", exp.category.orEmpty())
                     put("origSubCategory", exp.subCategory.orEmpty())
-                    put("note", exp.note.orEmpty())
+                    put("note", com.example.budgetapp.ai.AiPrivacySanitizer.sanitizeForCloudAi(exp.note.orEmpty()))
                     put("totalYuan", AaSplitCalculator.formatCents(exp.totalAmount))
                     put("myShareYuan", AaSplitCalculator.formatCents(myShareCents))
                 }

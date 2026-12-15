@@ -75,6 +75,8 @@ public class AboutActivity extends AppCompatActivity {
         // 按钮跳转逻辑
         findViewById(R.id.btn_user_notice).setOnClickListener(v -> 
             startActivity(new Intent(this, UserNoticeActivity.class)));
+        findViewById(R.id.btn_onboarding).setOnClickListener(v ->
+            com.example.budgetapp.miuix.MiuixOnboardingActivity.start(this, true));
         findViewById(R.id.btn_privacy_policy).setOnClickListener(v -> 
             startActivity(new Intent(this, PrivacyPolicyActivity.class)));
         findViewById(R.id.btn_ai_guide).setOnClickListener(v -> 

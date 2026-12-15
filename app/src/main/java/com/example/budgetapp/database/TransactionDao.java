@@ -29,6 +29,9 @@ public interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     Transaction getByIdSync(int id);
 
+    @Query("SELECT COUNT(*) FROM transactions")
+    int getTotalCountSync();
+
     @Query("SELECT * FROM transactions")
     List<Transaction> getAllTransactionsSync();
 
@@ -56,6 +59,16 @@ public interface TransactionDao {
     // 【新增】批量修改二级分类名称（历史账单同步）
     @Query("UPDATE transactions SET subCategory = :newSubCategory WHERE category = :parentCategory AND subCategory = :oldSubCategory")
     void updateSubCategoryName(String parentCategory, String oldSubCategory, String newSubCategory);
+
+    // 【新增】预设分类迁移：统计/读取收支账单并按 ID 批量重定向分类
+    @Query("SELECT COUNT(*) FROM transactions WHERE type IN (0, 1) AND category != '资产互转'")
+    int getIncomeExpenseCountSync();
+
+    @Query("SELECT * FROM transactions WHERE type IN (0, 1) AND category != '资产互转'")
+    List<Transaction> getIncomeExpenseTransactionsSync();
+
+    @Query("UPDATE transactions SET category = :newCategory, subCategory = :newSubCategory WHERE id = :id")
+    void updateCategoryById(int id, String newCategory, String newSubCategory);
 
 
 
@@ -99,21 +112,21 @@ public interface TransactionDao {
             "ORDER BY t.date DESC")
     List<Transaction> getFilteredTransactionsSync(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName);
 
-    // 【新增】供桌面小组件使用：同步聚合查询指定时间的收入或支出总和
-    @Query("SELECT SUM(amount) FROM transactions WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1")
+    // 【新增】供桌面小组件使用：同步聚合查询指定时间的收入或支出总和（支出按净支出计算）
+    @Query("SELECT SUM(CASE WHEN type = 0 THEN MAX(0.0, amount - reimbursedAmount) ELSE amount END) FROM transactions WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1")
     Double getTotalAmountByTypeSync(long start, long end, int type);
 
 
-    // 3. 聚合查询：直接让数据库计算指定时间段的收入或支出总和 (返回 Double 防止没数据时报错)
-    @Query("SELECT SUM(amount) FROM transactions WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1")
+    // 3. 聚合查询：直接让数据库计算指定时间段的收入或支出总和（支出按净支出计算）
+    @Query("SELECT SUM(CASE WHEN type = 0 THEN MAX(0.0, amount - reimbursedAmount) ELSE amount END) FROM transactions WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1")
     LiveData<Double> getTotalAmountByTypeLive(long start, long end, int type);
 
     // 4. 聚合查询：直接计算加班总收入
     @Query("SELECT SUM(amount) FROM transactions WHERE date >= :start AND date <= :end AND type = 1 AND category = '加班' AND isSettled = 1")
     LiveData<Double> getOvertimeTotalAmountLive(long start, long end);
 
-    // 【新增】年视图专用的轻量级查询：只取3个字段，直接排除互转和转账，速度提升 10 倍以上
-    @Query("SELECT date, type, amount FROM transactions WHERE date >= :start AND date <= :end AND type IN (0, 1) AND category != '资产互转' AND isSettled = 1")
+    // 【新增】年视图专用的轻量级查询：只取3个字段，直接排除互转和转账（支出按净支出计算）
+    @Query("SELECT date, type, CASE WHEN type = 0 THEN MAX(0.0, amount - reimbursedAmount) ELSE amount END AS amount FROM transactions WHERE date >= :start AND date <= :end AND type IN (0, 1) AND category != '资产互转' AND isSettled = 1")
     List<TransactionMinimal> getMinimalTransactionsSync(long start, long end);
 
     /**
@@ -210,7 +223,7 @@ public interface TransactionDao {
             "ORDER BY t.date DESC")
     List<Transaction> getFilteredTransactionsByLedgerSync(long startDate, long endDate, Integer type, Float minAmount, Float maxAmount, String keyword, String assetName, long ledgerId);
 
-    @Query("SELECT SUM(amount) FROM transactions " +
+    @Query("SELECT SUM(CASE WHEN type = 0 THEN MAX(0.0, amount - reimbursedAmount) ELSE amount END) FROM transactions " +
             "WHERE date >= :start AND date <= :end AND type = :type AND category != '资产互转' AND isSettled = 1 " +
             "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
             "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
@@ -222,7 +235,7 @@ public interface TransactionDao {
             "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
     LiveData<Double> getOvertimeTotalAmountAndLedgerLive(long start, long end, long ledgerId);
 
-    @Query("SELECT date, type, amount FROM transactions " +
+    @Query("SELECT date, type, CASE WHEN type = 0 THEN MAX(0.0, amount - reimbursedAmount) ELSE amount END AS amount FROM transactions " +
             "WHERE date >= :start AND date <= :end AND type IN (0, 1) AND category != '资产互转' AND isSettled = 1 " +
             "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
             "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
@@ -248,5 +261,29 @@ public interface TransactionDao {
             "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
             "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
     List<Transaction> getTransactionsByRangeAndLedgerSync(long start, long end, long ledgerId);
+
+    // ============ 报销与退款抵扣相关查询 ============
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE type = 0 AND isSettled = 1 AND reimburseStatus = 1 " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY date DESC")
+    LiveData<List<Transaction>> getPendingReimburseTransactionsByLedgerLive(long ledgerId);
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE type = 0 AND isSettled = 1 AND (reimburseStatus > 0 OR reimbursedAmount > 0.004) " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId)) " +
+            "ORDER BY reimburseStatus ASC, date DESC")
+    LiveData<List<Transaction>> getReimburseHistoryTransactionsByLedgerLive(long ledgerId);
+
+    // ============ 大额按月摊销查询 ============
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE type = 0 AND isSettled = 1 AND amortizeMonths >= 2 AND category != '资产互转' " +
+            "AND ((:ledgerId <= 0 AND ledgerId IN (SELECT id FROM ledgers WHERE includeInTotal = 1)) " +
+            "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
+    List<Transaction> getAmortizedExpenseTransactionsByLedgerSync(long ledgerId);
 
 }

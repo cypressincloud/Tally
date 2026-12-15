@@ -52,6 +52,17 @@ public class AssetAccount {
     public String noteText = "";             // 可选文字描述
     public String photoPaths = "[]";         // 可选多张图片路径 JSON 数组
 
+    // === 新增：信用卡 / 花呗 / 白条 账单日与还款日设置 (type == 1 时可选) ===
+    public double creditLimit = 0.0;              // 信用额度（选填）
+    public int billingDay = 0;                    // 每月账单日 1~28（0 表示未启用）
+    public int repaymentDayType = 0;              // 0=每月固定日期, 1=账单日后固定N天
+    public int repaymentDayValue = 0;             // 固定日期(1~28) 或 账单日后天数(1~45)
+    public String repaymentHighlightColor = "";   // 日历还款日高亮颜色 HEX（空则默认 #FF9500）
+
+    public boolean hasCreditBillingConfig() {
+        return type == 1 && billingDay >= 1 && billingDay <= 31 && repaymentDayValue > 0;
+    }
+
     public AssetAccount(String name, double amount, int type) {
         this.name = name;
         this.amount = amount;

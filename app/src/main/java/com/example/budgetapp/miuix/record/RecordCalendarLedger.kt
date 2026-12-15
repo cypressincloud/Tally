@@ -43,8 +43,9 @@ internal class RecordCalendarTotals {
         if (tx.type == 2 || tx.category == "资产互转") return
         when {
             tx.type == 0 -> {
-                expense += tx.amount
-                if (tx.isSettled && !tx.excludeFromBudget) budgetExpense += tx.amount
+                val net = tx.effectiveAmount
+                expense += net
+                if (tx.isSettled && !tx.excludeFromBudget) budgetExpense += net
             }
             tx.type == 1 && tx.category == "加班" -> {
                 overtimePay += tx.amount

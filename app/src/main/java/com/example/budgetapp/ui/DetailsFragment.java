@@ -207,6 +207,8 @@ public class DetailsFragment extends Fragment {
         Float minAmount, maxAmount;
         String category, assetName;
         Integer type;
+        Integer reimburseFilter; // null=全部, 1=仅待报销, 2=已抵扣/已报销
+        String tagFilter; // null/empty=不限, 非空=按 #场景标签 筛选
         Long startTime, endTime; // 添加时间筛选字段
         void clear() {
             minAmount = null;
@@ -214,6 +216,8 @@ public class DetailsFragment extends Fragment {
             category = null;
             assetName = null;
             type = null;
+            reimburseFilter = null;
+            tagFilter = null;
             startTime = null;
             endTime = null;
         }
@@ -850,6 +854,8 @@ public class DetailsFragment extends Fragment {
         spec.assetName = !TextUtils.isEmpty(currentFilter.assetName) ? currentFilter.assetName.trim() : null;
         spec.startTime = currentFilter.startTime;
         spec.endTime = currentFilter.endTime;
+        spec.reimburseFilter = currentFilter.reimburseFilter;
+        spec.tagFilter = currentFilter.tagFilter;
         return spec;
     }
 
@@ -869,10 +875,13 @@ public class DetailsFragment extends Fragment {
                 spec.assetName
         );
         final int targetPos = position;
+        final Integer reimburseFilter = spec.reimburseFilter;
+        final String tagFilter = spec.tagFilter;
         currentFilteredDataLive.observe(getViewLifecycleOwner(), list -> {
             if (list != null && pagerAdapter != null && vpDetailsPages != null && vpDetailsPages.getCurrentItem() == targetPos) {
-                pagerAdapter.onCurrentPageLiveUpdated(targetPos, list);
-                updateStatisticsSummary(list);
+                List<Transaction> effectiveList = DetailsPeriodPagerAdapter.FilterSpec.applyExtraFilters(list, reimburseFilter, tagFilter);
+                pagerAdapter.onCurrentPageLiveUpdated(targetPos, effectiveList);
+                updateStatisticsSummary(effectiveList);
             }
         });
     }
@@ -908,11 +917,11 @@ public class DetailsFragment extends Fragment {
                                   currentFilter.minAmount != null || 
                                   currentFilter.maxAmount != null || 
                                   !TextUtils.isEmpty(currentFilter.category) || 
-                                  !TextUtils.isEmpty(currentFilter.assetName);
+                                  !TextUtils.isEmpty(currentFilter.assetName) || currentFilter.reimburseFilter != null || !TextUtils.isEmpty(currentFilter.tagFilter);
         
         if (hasOtherFilters) {
             // 有其他筛选条件时，返回全部时间范围（2000年至今）
-            return new long[]{946656000000L, System.currentTimeMillis()}; // 2000-01-01 00:00:00 到现在
+            return new long[]{946656000000L, 4102444800000L}; // 2000-01-01 ~ 2100-01-01（兼容未来日期账单）
         }
         
         // 没有任何筛选条件，使用原有的年/月/周逻辑
@@ -943,7 +952,7 @@ public class DetailsFragment extends Fragment {
             count++; // 只计算非转账账单
             
             if (t.type == 0) { // 支出
-                totalExpense += t.amount;
+                totalExpense += t.getEffectiveAmount();
             } else if (t.type == 1) { // 收入
                 totalIncome += t.amount;
             }
@@ -1609,6 +1618,8 @@ public class DetailsFragment extends Fragment {
                     currentFilter.assetName,
                     currentFilter.startTime,
                     currentFilter.endTime,
+                    currentFilter.reimburseFilter,
+                    currentFilter.tagFilter,
                     new com.example.budgetapp.miuix.MiuixModuleDialogsHelper.DetailsFilterCallback() {
                         @Override
                         public void onApply(
@@ -1618,7 +1629,9 @@ public class DetailsFragment extends Fragment {
                                 String category,
                                 String assetName,
                                 Long startTime,
-                                Long endTime
+                                Long endTime,
+                                Integer reimburseFilter,
+                                String tagFilter
                         ) {
                             currentFilter.type = type;
                             currentFilter.minAmount = minAmount;
@@ -1627,6 +1640,8 @@ public class DetailsFragment extends Fragment {
                             currentFilter.assetName = assetName;
                             currentFilter.startTime = startTime;
                             currentFilter.endTime = endTime;
+                            currentFilter.reimburseFilter = reimburseFilter;
+                            currentFilter.tagFilter = tagFilter;
                             processAndDisplayData(0);
                         }
 
@@ -2275,7 +2290,7 @@ public class DetailsFragment extends Fragment {
                     if (t.type == 1) {
                         dayIncome += t.amount;
                     } else if (t.type == 0) {
-                        dayExpense += t.amount;
+                        dayExpense += t.getEffectiveAmount();
                     }
                 }
 

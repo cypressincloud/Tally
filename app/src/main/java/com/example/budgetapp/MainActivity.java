@@ -359,6 +359,45 @@ public class MainActivity extends AppCompatActivity {
 
         checkPermissions();
         updateRecordTabLedgerLabel();
+        maybeLaunchOnboarding();
+    }
+
+    private void maybeLaunchOnboarding() {
+        if (com.example.budgetapp.miuix.MiuixOnboardingActivity.isCompleted(this)) {
+            return;
+        }
+        new Thread(() -> {
+            try {
+                int count = com.example.budgetapp.database.AppDatabase
+                        .getDatabase(getApplicationContext())
+                        .transactionDao()
+                        .getTotalCountSync();
+                if (count > 0) {
+                    // 老用户升级已有历史数据，静默标记已完成引导，不打扰
+                    com.example.budgetapp.miuix.MiuixOnboardingActivity.markCompleted(getApplicationContext());
+                } else {
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            com.example.budgetapp.miuix.MiuixOnboardingActivity.start(MainActivity.this, false);
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }).start();
+    }
+
+    private void scheduleCoachMarkCheck() {
+        if (!com.example.budgetapp.miuix.MiuixOnboardingActivity.isCompleted(this)) return;
+        View root = findViewById(R.id.root_layout);
+        if (root == null) return;
+        final int targetTab = currentTabId;
+        root.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed() && currentTabId == targetTab) {
+                com.example.budgetapp.miuix.MiuixCoachMarkHelper.maybeShowForTab(MainActivity.this, currentTabId);
+            }
+        }, 420L);
     }
 
     private void updateRecordTabLedgerLabel() {
@@ -636,6 +675,7 @@ public class MainActivity extends AppCompatActivity {
                         config.isDetailsEnabled()
                 );
             }
+            scheduleCoachMarkCheck();
             return;
         }
 
@@ -653,6 +693,7 @@ public class MainActivity extends AppCompatActivity {
                 bottomNav.getMenu().findItem(R.id.nav_budget).setVisible(isBudgetEnabled);
             }
         }
+        scheduleCoachMarkCheck();
     }
 
     // ================== 新增：安全读取 SharedPreferences 的兼容方法 ==================
@@ -881,6 +922,7 @@ public class MainActivity extends AppCompatActivity {
                 iv.setScaleY(1f);
                 resetTabHeaderViews(iv, destId);
             }
+            scheduleCoachMarkCheck();
             return;
         }
 
@@ -979,6 +1021,7 @@ public class MainActivity extends AppCompatActivity {
                 if (liveGlassActive) {
                     com.example.budgetapp.miuix.MiuixWallpaperGlass.invalidateGlassChildren(incomingView);
                 }
+                scheduleCoachMarkCheck();
                 if (outgoingView != null && outgoingFrag != null) {
                     for (View h : outgoingHeaders) {
                         h.setTranslationX(0f);

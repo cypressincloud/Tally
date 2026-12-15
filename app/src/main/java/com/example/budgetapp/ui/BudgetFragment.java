@@ -289,7 +289,7 @@ public class BudgetFragment extends Fragment {
                 for (Transaction t : transactions) {
                     // 【修改点】：增加 !t.excludeFromBudget 判断
                     if (t.type == 0 && t.date >= startOfMonth && t.date <= endOfMonth && cat.equals(t.category) && !t.excludeFromBudget) {
-                        spent += t.amount;
+                        spent += t.getEffectiveAmount();
                     }
                 }
                 list.add(new CategoryBudgetModel(cat, limit, spent));
@@ -503,7 +503,7 @@ public class BudgetFragment extends Fragment {
                 // 【修改点】：增加不计入预算和资产互转的过滤
                 boolean isTransfer = "资产互转".equals(t.category);
                 if (t.date >= startOfMonth && t.date <= endOfMonth && t.type == 0 && !isTransfer && !t.excludeFromBudget) {
-                    actualExpenseSoFar += t.amount;
+                    actualExpenseSoFar += t.getEffectiveAmount();
                 }
             }
         }
@@ -831,7 +831,7 @@ public class BudgetFragment extends Fragment {
                     // 【修改点】：增加不计入预算和资产互转的过滤
                     boolean isTransfer = "资产互转".equals(t.category);
                     if (t.date >= startOfDay && t.date < endOfDay && t.type == 0 && !isTransfer && !t.excludeFromBudget) {
-                        expenseToday += t.amount;
+                        expenseToday += t.getEffectiveAmount();
                     }
                 }
 

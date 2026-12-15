@@ -2,16 +2,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:minHeight="36dp"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="10dp">
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="4dp">
 
     <ImageView
         android:id="@+id/iv_asset_icon"
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:layout_marginEnd="8dp"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="6dp"
         android:adjustViewBounds="true"
         android:scaleType="fitCenter"
         android:visibility="gone" />
@@ -22,7 +23,7 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:singleLine="true"
-        android:ellipsize="marquee"
-        android:textSize="14sp"
+        android:ellipsize="end"
+        android:textSize="13.5sp"
         android:textColor="@color/text_primary" />
 </LinearLayout>
