@@ -37,7 +37,6 @@ import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.miuix.MiuixFloatingNavController;
 import com.example.budgetapp.miuix.MiuixViewStyler;
 import com.example.budgetapp.util.ThemeConfig;
-import com.example.budgetapp.widget.TodaySummaryWidget;
 import com.google.android.accessibility.selecttospeak.SelectToSpeakService;
 import com.example.budgetapp.ui.SettingsActivity;
 import com.example.budgetapp.util.AssistantConfig;
@@ -360,6 +359,62 @@ public class MainActivity extends AppCompatActivity {
         checkPermissions();
         updateRecordTabLedgerLabel();
         maybeLaunchOnboarding();
+        handleWidgetTargetTabIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWidgetTargetTabIntent(intent);
+    }
+
+    private void handleWidgetTargetTabIntent(Intent intent) {
+        if (intent == null) return;
+        final String action = intent.getStringExtra(com.example.budgetapp.widget.MiuixWidgetEngine.EXTRA_WIDGET_ACTION);
+        final int targetTab = intent.getIntExtra(com.example.budgetapp.widget.MiuixWidgetEngine.EXTRA_WIDGET_TARGET_TAB, 0);
+        if (action == null && targetTab == 0) return;
+
+        intent.removeExtra(com.example.budgetapp.widget.MiuixWidgetEngine.EXTRA_WIDGET_ACTION);
+        intent.removeExtra(com.example.budgetapp.widget.MiuixWidgetEngine.EXTRA_WIDGET_TARGET_TAB);
+
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        Runnable dispatch = () -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_QUICK_RECORD.equals(action)) {
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForNew(
+                        MainActivity.this, java.time.LocalDate.now());
+                return;
+            }
+            if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_AI_CHAT.equals(action)) {
+                startActivity(new Intent(MainActivity.this, com.example.budgetapp.ui.AiChatActivity.class));
+                return;
+            }
+            if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_REIMBURSE.equals(action)) {
+                startActivity(new Intent(MainActivity.this, com.example.budgetapp.miuix.MiuixReimburseActivity.class));
+                return;
+            }
+            if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_AUTO_RENEWAL.equals(action)) {
+                startActivity(new Intent(MainActivity.this, com.example.budgetapp.ui.AutoRenewalActivity.class));
+                return;
+            }
+            if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_FINANCIAL_REPORT.equals(action)) {
+                startActivity(new Intent(MainActivity.this, com.example.budgetapp.miuix.MiuixFinancialReportActivity.class));
+                return;
+            }
+            if (targetTab == R.id.nav_record
+                    || targetTab == R.id.nav_budget
+                    || targetTab == R.id.nav_assets
+                    || targetTab == R.id.nav_details
+                    || targetTab == R.id.nav_stats) {
+                switchToTab(targetTab, false);
+            }
+        };
+        if (decor != null) {
+            decor.post(dispatch);
+        } else {
+            dispatch.run();
+        }
     }
 
     private void maybeLaunchOnboarding() {

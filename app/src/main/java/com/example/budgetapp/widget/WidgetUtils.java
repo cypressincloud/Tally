@@ -6,24 +6,28 @@ import android.content.Context;
 import android.content.Intent;
 
 public class WidgetUtils {
-    // 一键刷新全家桶（今日、本月、双拼组合组件）
+    // 一键刷新全部 6 款 Miuix 磨砂风桌面小组件
     public static void updateAllWidgets(Context context) {
+        if (context == null) return;
         try {
+            Context appCtx = context.getApplicationContext();
             Class<?>[] widgetClasses = {
-                    TodaySummaryWidget.class,
-                    MonthSummaryWidget.class,
-                    CombinedSummaryWidget.class,
-                    OvertimeSummaryWidget.class,
-                    TodayBudgetWidget.class
+                    MiuixQuickSpendWidget.class,
+                    MiuixBudgetRingWidget.class,
+                    MiuixRepaymentRenewalWidget.class,
+                    MiuixPanoramaWidget.class,
+                    MiuixAssetsReimburseWidget.class,
+                    MiuixQuickBarWidget.class
             };
-            
+
+            AppWidgetManager manager = AppWidgetManager.getInstance(appCtx);
             for (Class<?> cls : widgetClasses) {
-                Intent intent = new Intent(context, cls);
+                int[] ids = manager.getAppWidgetIds(new ComponentName(appCtx, cls));
+                if (ids == null || ids.length == 0) continue;
+                Intent intent = new Intent(appCtx, cls);
                 intent.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
-                int[] ids = AppWidgetManager.getInstance(context).getAppWidgetIds(
-                        new ComponentName(context, cls));
                 intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids);
-                context.sendBroadcast(intent);
+                appCtx.sendBroadcast(intent);
             }
         } catch (Exception e) {
             e.printStackTrace();

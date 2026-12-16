@@ -373,58 +373,75 @@
         </service>
 
         <receiver
-            android:name=".widget.TodaySummaryWidget"
+            android:name=".widget.MiuixQuickSpendWidget"
             android:exported="true"
-            android:label="@string/widget_name_today"> <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        </intent-filter>
+            android:label="@string/widget_name_quick_spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/today_summary_widget_info" />
+                android:resource="@xml/miuix_quick_spend_widget_info" />
         </receiver>
 
         <receiver
-            android:name=".widget.MonthSummaryWidget"
+            android:name=".widget.MiuixBudgetRingWidget"
             android:exported="true"
-            android:label="@string/widget_name_month"> <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        </intent-filter>
+            android:label="@string/widget_name_budget_ring">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/month_summary_widget_info" />
+                android:resource="@xml/miuix_budget_ring_widget_info" />
         </receiver>
 
         <receiver
-            android:name=".widget.CombinedSummaryWidget"
+            android:name=".widget.MiuixRepaymentRenewalWidget"
             android:exported="true"
-            android:label="@string/widget_name_combined"> <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        </intent-filter>
+            android:label="@string/widget_name_repayment_renewal">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/combined_summary_widget_info" />
+                android:resource="@xml/miuix_repayment_renewal_widget_info" />
         </receiver>
 
         <receiver
-            android:name=".widget.OvertimeSummaryWidget"
+            android:name=".widget.MiuixPanoramaWidget"
             android:exported="true"
-            android:label="@string/widget_name_overtime"> <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        </intent-filter>
+            android:label="@string/widget_name_panorama">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/overtime_summary_widget_info" />
+                android:resource="@xml/miuix_panorama_widget_info" />
         </receiver>
 
         <receiver
-            android:name=".widget.TodayBudgetWidget"
+            android:name=".widget.MiuixAssetsReimburseWidget"
             android:exported="true"
-            android:label="@string/widget_name_budget"> <intent-filter>
-            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-        </intent-filter>
+            android:label="@string/widget_name_assets_reimburse">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/today_budget_widget_info" />
+                android:resource="@xml/miuix_assets_reimburse_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixQuickBarWidget"
+            android:exported="true"
+            android:label="@string/widget_name_quick_bar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_quick_bar_widget_info" />
         </receiver>
 
 

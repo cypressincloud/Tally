@@ -30,8 +30,6 @@ import com.example.budgetapp.database.SplitExpenseEntity;
 import com.example.budgetapp.database.Transaction;
 import com.example.budgetapp.database.TransactionDao;
 import com.example.budgetapp.util.LedgerManager;
-import com.example.budgetapp.widget.MonthSummaryWidget;
-import com.example.budgetapp.widget.TodaySummaryWidget;
 
 import java.util.List;
 import java.util.function.Consumer;

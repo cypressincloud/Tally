@@ -149,6 +149,7 @@ object ThemeConfig {
     fun setMiuixCustomBgEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_MIUIX_CUSTOM_BG_ENABLED, enabled).apply()
+        com.example.budgetapp.widget.WidgetUtils.updateAllWidgets(context)
     }
 
     @JvmStatic
@@ -162,6 +163,7 @@ object ThemeConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (uri == null) prefs.edit().remove(KEY_MIUIX_CUSTOM_BG_DAY).apply()
         else prefs.edit().putString(KEY_MIUIX_CUSTOM_BG_DAY, uri).apply()
+        com.example.budgetapp.widget.WidgetUtils.updateAllWidgets(context)
     }
 
     @JvmStatic
@@ -175,6 +177,7 @@ object ThemeConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (uri == null) prefs.edit().remove(KEY_MIUIX_CUSTOM_BG_NIGHT).apply()
         else prefs.edit().putString(KEY_MIUIX_CUSTOM_BG_NIGHT, uri).apply()
+        com.example.budgetapp.widget.WidgetUtils.updateAllWidgets(context)
     }
 
     @JvmStatic
