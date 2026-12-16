@@ -286,4 +286,13 @@ public interface TransactionDao {
             "OR (:ledgerId > 0 AND ledgerId = :ledgerId))")
     List<Transaction> getAmortizedExpenseTransactionsByLedgerSync(long ledgerId);
 
+    // ============ 防重复记账与历史重复扫描查询 ============
+
+    @Query("SELECT * FROM transactions " +
+            "WHERE type = :type AND isSettled = 1 AND category != '资产互转' " +
+            "AND ABS(amount - :amount) < 0.01 " +
+            "AND date >= :startTime AND date <= :endTime " +
+            "ORDER BY date DESC")
+    List<Transaction> findPotentialDuplicatesSync(int type, double amount, long startTime, long endTime);
+
 }

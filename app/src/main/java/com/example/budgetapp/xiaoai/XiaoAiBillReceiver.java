@@ -51,6 +51,8 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
     // AA 半静默接管：基础段延迟兜底任务与已弹窗 billId 去重集合
     private static final Map<String, Runnable> PENDING_AA_BASIC_POPUPS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> SHOWN_AA_BILL_IDS = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    // 已被基础段防重拦截的 billId，防止 100ms 后到达的详情段把「防重复保护」Toast 覆盖回普通记账 Toast
+    private static final java.util.Set<String> DEDUP_MERGED_BILL_IDS = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
     // 匹配超级小爱卡片标题，例如 "支出38元-餐饮"、"收入120.5元-工资"
     private static final Pattern TITLE_PATTERN = Pattern.compile("(支出|收入)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*元?(?:\\s*[-—:：]\\s*(.+))?");
@@ -141,6 +143,9 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         // 若该 billId 已被完整详情入账过，不再用精简版覆盖
         if (!TextUtils.isEmpty(billId) && XiaoAiBillStore.getLocalTxId(context, billId) > 0) {
             logTrack(context, "billId=" + billId + " 已入账，跳过基础版重复写入");
+            if (amount > 0.004) {
+                com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(context, "小爱记账", amount, false);
+            }
             return;
         }
 
@@ -200,10 +205,12 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         if (recentFallbackTxId > 0 && db.transactionDao().getByIdSync(recentFallbackTxId) != null) {
             if (!TextUtils.isEmpty(billId)) {
                 XiaoAiBillStore.bindBillId(context, billId, recentFallbackTxId);
+                DEDUP_MERGED_BILL_IDS.add(billId);
             }
             logTrack(context, String.format(Locale.CHINA,
                     "[小爱基础入账] 命中近期 AI 兜底 txId=%d，已直接绑定 billId=%s 跳过重复写入",
                     recentFallbackTxId, billId));
+            com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(context, "小爱记账", amount, false);
             return;
         }
 
@@ -215,6 +222,19 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         tx.assetId = assetId;
         tx.isSettled = true;
         tx.ledgerId = com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(context);
+
+        int mergedBasicId = com.example.budgetapp.util.TransactionDedupEngine.tryMergeAutoDuplicateSync(
+                context, tx, "小爱基础入账");
+        if (mergedBasicId > 0) {
+            if (!TextUtils.isEmpty(billId)) {
+                XiaoAiBillStore.bindBillId(context, billId, mergedBasicId);
+                DEDUP_MERGED_BILL_IDS.add(billId);
+            }
+            logTrack(context, String.format(Locale.CHINA,
+                    "[防重合并·小爱基础] billId=%s 命中已有账单 txId=%d ¥%.2f，已跳过重复入账",
+                    billId, mergedBasicId, amount));
+            return;
+        }
 
         long insertedId = db.transactionDao().insertAndReturnId(tx);
         int localId = (int) insertedId;
@@ -370,8 +390,14 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                         billId, existingTxId, txType == 1 ? "收入" : "支出", amount,
                         existing.category, existing.subCategory, existing.note, fast.source));
 
-                BookkeepingToastHelper.show(context, fromAutoBookkeeping ? "小爱自动记账" : "小爱AI记账",
-                        txType, amount, existing.category, existing.subCategory, cleanRemark);
+                boolean wasDedupMerged = !TextUtils.isEmpty(billId) && DEDUP_MERGED_BILL_IDS.remove(billId);
+                if (wasDedupMerged) {
+                    com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(
+                            context, fromAutoBookkeeping ? "小爱自动记账" : "小爱AI记账", amount, true);
+                } else {
+                    BookkeepingToastHelper.show(context, fromAutoBookkeeping ? "小爱自动记账" : "小爱AI记账",
+                            txType, amount, existing.category, existing.subCategory, cleanRemark);
+                }
             } else {
                 targetTxId = insertDetailTransaction(context, db, billId, timestamp, txType, amount, sourcePkg, rawNote, fast, fromAutoBookkeeping, receivedAt);
             }
@@ -402,6 +428,18 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         tx.assetId = assetId;
         tx.isSettled = true;
         tx.ledgerId = com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(context);
+
+        int mergedDetailId = com.example.budgetapp.util.TransactionDedupEngine.tryMergeAutoDuplicateSync(
+                context, tx, "小米钱包自动记账");
+        if (mergedDetailId > 0) {
+            if (!TextUtils.isEmpty(billId)) {
+                XiaoAiBillStore.bindBillId(context, billId, mergedDetailId);
+            }
+            logTrack(context, String.format(Locale.CHINA,
+                    "[防重合并·钱包详情] billId=%s 命中已有账单 txId=%d ¥%.2f，已智能补全字段并跳过重复入账",
+                    billId, mergedDetailId, amount));
+            return mergedDetailId;
+        }
 
         long insertedId = db.transactionDao().insertAndReturnId(tx);
         int localId = (int) insertedId;
@@ -745,6 +783,13 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                             probe.type, probe.amount, probe.date, nowElapsed, occ, false);
                     if (nativeTxId > 0 && db.transactionDao().getByIdSync(nativeTxId) != null) {
                         logTrack(context, "[AI兜底] 检测到小爱原生已入账 txId=" + nativeTxId + "，跳过重复兜底");
+                        com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(context, "小爱AI兜底", probe.amount, false);
+                        continue;
+                    }
+                    int mergedPreId = com.example.budgetapp.util.TransactionDedupEngine.tryMergeAutoDuplicateSync(
+                            context, probe, "小爱AI兜底");
+                    if (mergedPreId > 0) {
+                        logTrack(context, "[防重合并·AI兜底前置] 命中已有账单 txId=" + mergedPreId + "，跳过重复弹窗/入账");
                         continue;
                     }
                 }
@@ -806,6 +851,7 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                     if (previousId > 0 && key.equals(RecentFallbackTransactions.keyFor(
                             db.transactionDao().getByIdSync(previousId)))) {
                         logTrack(context, "[AI兜底] 跳过重复账单 txId=" + previousId);
+                        com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(context, "小爱AI兜底", tx.amount, false);
                         continue;
                     }
                 }
@@ -816,6 +862,15 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                         tx.type, tx.amount, tx.date, saveCheckAt, fpOcc, null);
                 if (recentAnyTxId > 0 && db.transactionDao().getByIdSync(recentAnyTxId) != null) {
                     logTrack(context, "[AI兜底] 命中近期同金额账单 txId=" + recentAnyTxId + "，跳过重复静默入账");
+                    com.example.budgetapp.util.TransactionDedupEngine.notifyDedupBlocked(context, "小爱AI兜底", tx.amount, false);
+                    continue;
+                }
+                int mergedFallbackId = com.example.budgetapp.util.TransactionDedupEngine.tryMergeAutoDuplicateSync(
+                        context, tx, "小爱AI兜底入账");
+                if (mergedFallbackId > 0) {
+                    logTrack(context, String.format(Locale.CHINA,
+                            "[防重合并·AI兜底] 命中已有账单 txId=%d ¥%.2f，已跳过重复入账",
+                            mergedFallbackId, tx.amount));
                     continue;
                 }
                 long txId = db.runInTransaction(() -> {

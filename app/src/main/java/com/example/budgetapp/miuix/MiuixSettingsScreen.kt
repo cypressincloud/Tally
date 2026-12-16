@@ -373,6 +373,11 @@ fun MiuixSettingsScreen(
                             onClick = { navState.push(MiuixSettingsRoute.BackupRestore) }
                         )
                         SuperArrow(
+                            title = "防重复记账与清理",
+                            summary = "跨通道智能合并、手动防重提醒与历史重复清理",
+                            onClick = { MiuixDuplicateCleanupActivity.start(context) }
+                        )
+                        SuperArrow(
                             title = "WebDAV 云端备份",
                             onClick = { navState.push(MiuixSettingsRoute.WebdavSettings) }
                         )
