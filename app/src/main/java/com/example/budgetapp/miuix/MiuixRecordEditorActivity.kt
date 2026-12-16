@@ -335,7 +335,12 @@ private fun MiuixRecordEditorScreen(
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(timestampMillis))
     }
 
+    var isSaving by remember { mutableStateOf(false) }
+    var duplicateCandidateTx by remember { mutableStateOf<Transaction?>(null) }
+    var pendingSaveCommit by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     fun performSave() {
+        if (isSaving) return
         val amount = amountText.toDoubleOrNull()
         if (amount == null || amount <= 0.0) {
             Toast.makeText(context, "请输入有效金额", Toast.LENGTH_SHORT).show()
@@ -477,36 +482,59 @@ private fun MiuixRecordEditorScreen(
             }
         }
 
-        com.example.budgetapp.util.HapticUtils.tap(hostView)
-        if (existingTx != null) {
-            viewModel.updateTransactionWithAssetSync(existingTx, newTx)
-            Toast.makeText(context, "已更新账单", Toast.LENGTH_SHORT).show()
-        } else {
-            val optionalBigItem = if (txType == 0 && !isAaLedgerSelected && syncToBigItem) {
-                val itemName = bigItemNameText.trim()
-                    .ifEmpty { remarkText.trim() }
-                    .ifEmpty { selectedSubCategory.ifBlank { finalCategory } }
-                com.example.budgetapp.database.BigItem(
-                    itemName,
-                    finalCategory,
-                    amount,
-                    timestampMillis,
-                    if (amortizeEnabled) newTx.amortizeMonths else 0
-                ).apply {
-                    this.subCategory = selectedSubCategory
-                    this.note = remarkText.trim()
-                }
-            } else null
-            if (optionalBigItem != null) {
-                viewModel.addTransactionWithAssetSyncAndBigItem(newTx, optionalBigItem)
+        val commitSave: () -> Unit = {
+            com.example.budgetapp.util.HapticUtils.tap(hostView)
+            if (existingTx != null) {
+                viewModel.updateTransactionWithAssetSync(existingTx, newTx)
+                Toast.makeText(context, "已更新账单", Toast.LENGTH_SHORT).show()
             } else {
-                viewModel.addTransactionWithAssetSync(newTx)
+                val optionalBigItem = if (txType == 0 && !isAaLedgerSelected && syncToBigItem) {
+                    val itemName = bigItemNameText.trim()
+                        .ifEmpty { remarkText.trim() }
+                        .ifEmpty { selectedSubCategory.ifBlank { finalCategory } }
+                    com.example.budgetapp.database.BigItem(
+                        itemName,
+                        finalCategory,
+                        amount,
+                        timestampMillis,
+                        if (amortizeEnabled) newTx.amortizeMonths else 0
+                    ).apply {
+                        this.subCategory = selectedSubCategory
+                        this.note = remarkText.trim()
+                    }
+                } else null
+                if (optionalBigItem != null) {
+                    viewModel.addTransactionWithAssetSyncAndBigItem(newTx, optionalBigItem)
+                } else {
+                    viewModel.addTransactionWithAssetSync(newTx)
+                }
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                    context, "手动记账", newTx.type, newTx.amount, newTx.category, newTx.subCategory, newTx.remark
+                )
             }
-            com.example.budgetapp.util.BookkeepingToastHelper.show(
-                context, "手动记账", newTx.type, newTx.amount, newTx.category, newTx.subCategory, newTx.remark
-            )
+            onFinish()
         }
-        onFinish()
+
+        if (existingTx == null && (txType == 0 || txType == 1) && !isAaLedgerSelected) {
+            isSaving = true
+            com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute {
+                val dup = com.example.budgetapp.util.TransactionDedupEngine.findRecentManualDuplicateSync(
+                    context, txType, amount, timestampMillis
+                )
+                Handler(Looper.getMainLooper()).post {
+                    if (dup != null) {
+                        isSaving = false
+                        duplicateCandidateTx = dup
+                        pendingSaveCommit = commitSave
+                    } else {
+                        commitSave()
+                    }
+                }
+            }
+        } else {
+            isSaving = true
+            commitSave()
+        }
     }
 
     fun launchPhotoAction(actionType: Int) {
@@ -1645,6 +1673,53 @@ private fun MiuixRecordEditorScreen(
                     text = "取消",
                     onClick = { showPhotoActionDialog = false },
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 防重复记账确认弹窗（发现近期同类型同金额账单时提醒，不误杀连续消费）
+        val dupTx = duplicateCandidateTx
+        WindowDialog(
+            show = dupTx != null,
+            title = "发现疑似重复账单",
+            summary = if (dupTx != null) {
+                val timeStr = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(dupTx.date))
+                val catStr = if (!dupTx.subCategory.isNullOrBlank()) "${dupTx.category} · ${dupTx.subCategory}" else (dupTx.category ?: "默认")
+                val notePart = listOfNotNull(
+                    dupTx.remark?.takeIf { it.isNotBlank() },
+                    dupTx.note?.takeIf { it.isNotBlank() }
+                ).firstOrNull()?.let { " · $it" } ?: ""
+                "系统检测到 $timeStr 已有一笔同金额记录（$catStr$notePart，${String.format(Locale.CHINA, "%.2f", dupTx.amount)}），是否仍要记一笔？"
+            } else "",
+            onDismissRequest = {
+                duplicateCandidateTx = null
+                pendingSaveCommit = null
+            }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "放弃本次",
+                    onClick = {
+                        duplicateCandidateTx = null
+                        pendingSaveCommit = null
+                        Toast.makeText(context, "防重复保护：已取消本次重复记账", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "仍要记一笔",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        val action = pendingSaveCommit
+                        duplicateCandidateTx = null
+                        pendingSaveCommit = null
+                        isSaving = true
+                        action?.invoke()
+                    },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }

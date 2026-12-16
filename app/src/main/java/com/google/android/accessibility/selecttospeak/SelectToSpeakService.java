@@ -622,8 +622,6 @@ public class SelectToSpeakService extends AccessibilityService {
             pendingSuggestedCat = null;
             pendingSuggestedSub = null;
             saveToDatabase(amount, type, category, subCategory, note + " (后台)", "", finalAssetId, initialSymbol, "", transactionTime);
-            com.example.budgetapp.util.BookkeepingToastHelper.show(
-                    this, "无障碍自动记账", type, amount, category, subCategory, note);
             return;
         }
 
@@ -954,8 +952,6 @@ public class SelectToSpeakService extends AccessibilityService {
                     long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
                     saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], selectedTime[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
                     closeWindow(windowManager, floatView);
-                    com.example.budgetapp.util.BookkeepingToastHelper.show(
-                            this, "无障碍自动记账", finalTypeInt, finalAmountValue, finalCatName, selectedSubCategory, finalRemarkText);
                 } catch (Exception e) {
                     Toast.makeText(this, "金额错误", Toast.LENGTH_SHORT).show();
                 }
@@ -1264,7 +1260,23 @@ public class SelectToSpeakService extends AccessibilityService {
             t.ledgerId = ledgerId > 0L
                     ? ledgerId
                     : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
+
+            // 跨通道防重复记账：若近期已有同类型同金额账单，智能合并字段并跳过重复写入与重复扣款
+            int mergedId = com.example.budgetapp.util.TransactionDedupEngine.tryMergeAutoDuplicateSync(
+                    getApplicationContext(), t, "无障碍自动记账");
+            if (mergedId > 0) {
+                com.example.budgetapp.util.AutoTrackLogManager.addAppLog(
+                        com.example.budgetapp.util.AutoTrackLogManager.LEVEL_INFO,
+                        com.example.budgetapp.util.AutoTrackLogManager.MODULE_A11Y,
+                        "TransactionDedup",
+                        String.format(Locale.CHINA, "[防重合并·无障碍] 命中已有账单 txId=%d ¥%.2f，已智能补全字段并跳过重复入账", mergedId, amount)
+                );
+                return;
+            }
             dao.insert(t);
+            com.example.budgetapp.util.BookkeepingToastHelper.show(
+                    getApplicationContext(), "无障碍自动记账", type, amount, category, subCategory,
+                    (remark != null && !remark.isEmpty()) ? remark : note);
 
             // 【向量分类】保存即学习（FR-5.5）：异步入队，失败静默，不影响记账
             try {
