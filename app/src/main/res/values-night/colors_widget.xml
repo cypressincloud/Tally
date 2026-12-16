@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 暗色通透毛玻璃层（约 52% 深色磨砂，透出壁纸氛围并保留高光描边） -->
+    <color name="widget_glass_top">#96222938</color>
+    <color name="widget_glass_bottom">#78111622</color>
+    <color name="widget_glass_stroke">#45FFFFFF</color>
+    <color name="widget_pill_bg">#24FFFFFF</color>
+    <color name="widget_pill_stroke">#2EFFFFFF</color>
+    <color name="widget_text_primary">#FFF6F8FC</color>
+    <color name="widget_text_secondary">#FFC2CBE0</color>
+    <color name="widget_text_tertiary">#FF95A1B8</color>
+    <color name="widget_text_shadow">#55000000</color>
+    <color name="widget_accent">#FF5499FF</color>
+    <color name="widget_accent_soft">#3B5499FF</color>
+    <color name="widget_expense">#FF38D99F</color>
+    <color name="widget_income">#FFFF7875</color>
+    <color name="widget_warn">#FFFFAE42</color>
+    <color name="widget_warn_soft">#36FF9500</color>
+    <color name="widget_danger">#FFFF6B6B</color>
+    <color name="widget_divider">#22FFFFFF</color>
+</resources>

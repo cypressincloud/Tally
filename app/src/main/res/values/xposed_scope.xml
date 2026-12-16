@@ -3,6 +3,7 @@
     <string-array name="xposed_scope">
         <item>com.miui.voiceassist</item>
         <item>com.mipay.wallet</item>
+        <item>com.miui.home</item>
         <item>com.example.budgetapp</item>
     </string-array>
 </resources>

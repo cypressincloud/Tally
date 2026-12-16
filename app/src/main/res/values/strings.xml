@@ -1,11 +1,18 @@
 <resources>
     <string name="app_name">柏芸记账</string>
     <string name="accessibility_service_description">柏芸记账自动记账辅助服务，用于捕获指定应用的支付与账单信息。</string>
-    <string name="widget_name_today">今日财务概览</string>
-    <string name="widget_name_month">本月财务汇总</string>
-    <string name="widget_name_combined">财务全景仪表盘</string>
-    <string name="widget_name_overtime">加班薪资统计</string>
-    <string name="widget_name_budget">今日预算卡片</string>
+    <string name="widget_name_quick_spend">今日可花 · 快捷记账</string>
+    <string name="widget_desc_quick_spend">查看今日安全可花额度，一键记一笔或唤起 AI 记账</string>
+    <string name="widget_name_budget_ring">本月预算环形进度</string>
+    <string name="widget_desc_budget_ring">2×2 磨砂环形进度条，一眼掌握本月预算消耗与剩余</string>
+    <string name="widget_name_repayment_renewal">信用还款 · 续费倒计时</string>
+    <string name="widget_desc_repayment_renewal">实时汇总近期信用卡还款日与自动续费到期倒计时</string>
+    <string name="widget_name_panorama">收支全景 · 近7天趋势</string>
+    <string name="widget_desc_panorama">今日与本月收支概览，搭配近 7 天消费柱状图</string>
+    <string name="widget_name_assets_reimburse">净资产 · 待报销 · 大件</string>
+    <string name="widget_desc_assets_reimburse">净资产总览、待核销报销笔数与在役大件日均成本</string>
+    <string name="widget_name_quick_bar">极简记账工具条</string>
+    <string name="widget_desc_quick_bar">4×1 单行磨砂工具条，今日支出与记一笔/AI/报告直达</string>
     <string name="edit_rule">编辑规则</string>
 
     <!-- 资产类型数组 -->

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通透毛玻璃层（约 58% 透光，让桌面壁纸自然透出并叠加柔白冷光） -->
+    <color name="widget_glass_top">#A8FFFFFF</color>
+    <color name="widget_glass_bottom">#82EEF3FC</color>
+    <color name="widget_glass_stroke">#D9FFFFFF</color>
+    <color name="widget_pill_bg">#52FFFFFF</color>
+    <color name="widget_pill_stroke">#80FFFFFF</color>
+    <color name="widget_text_primary">#FF0E131D</color>
+    <color name="widget_text_secondary">#FF424D61</color>
+    <color name="widget_text_tertiary">#FF637086</color>
+    <color name="widget_text_shadow">#40FFFFFF</color>
+    <color name="widget_accent">#FF2B7BFF</color>
+    <color name="widget_accent_soft">#2E2B7BFF</color>
+    <color name="widget_expense">#FF14A870</color>
+    <color name="widget_income">#FFE5484D</color>
+    <color name="widget_warn">#FFE58200</color>
+    <color name="widget_warn_soft">#2EFF9500</color>
+    <color name="widget_danger">#FFEB3B42</color>
+    <color name="widget_divider">#1C0E131D</color>
+</resources>
