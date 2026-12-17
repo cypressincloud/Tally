@@ -51,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.extra.SuperDropdown
@@ -401,6 +400,8 @@ private fun MiuixDuplicateCleanupScreen(onBack: () -> Unit) {
         }
 
             if (selectedToDelete.isNotEmpty()) {
+                val isCustomBg = ThemeConfig.isMiuixCustomBgActive(context)
+                val btnShape = RoundedCornerShape(18.dp)
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -408,13 +409,36 @@ private fun MiuixDuplicateCleanupScreen(onBack: () -> Unit) {
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    TextButton(
-                        text = if (isCleaning) "正在清理..." else "一键清理 ${selectedToDelete.size} 笔重复账单",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        enabled = !isCleaning,
-                        onClick = { showConfirmDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (isCustomBg) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .miuixLiveGlass(
+                                    cornerRadius = 18.dp,
+                                    blurRadiusDp = 26f
+                                )
+                                .clip(btnShape)
+                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.34f))
+                                .clickable(enabled = !isCleaning) { showConfirmDialog = true }
+                                .padding(vertical = 15.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isCleaning) "正在清理..." else "一键清理 ${selectedToDelete.size} 笔重复账单",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            text = if (isCleaning) "正在清理..." else "一键清理 ${selectedToDelete.size} 笔重复账单",
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            enabled = !isCleaning,
+                            onClick = { showConfirmDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
