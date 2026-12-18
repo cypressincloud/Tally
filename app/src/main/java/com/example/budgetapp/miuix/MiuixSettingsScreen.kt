@@ -359,6 +359,11 @@ fun MiuixSettingsScreen(
                             onClick = { context.startActivity(Intent(context, AssistantManagerActivity::class.java)) }
                         )
                         SuperArrow(
+                            title = "无障碍规则管理",
+                            summary = "自定义应用页面触发条件、节点提取与规则集导入导出",
+                            onClick = { MiuixA11yRuleManagerActivity.start(context) }
+                        )
+                        SuperArrow(
                             title = "日志",
                             onClick = { navState.push(MiuixSettingsRoute.AutoTrackLog) }
                         )

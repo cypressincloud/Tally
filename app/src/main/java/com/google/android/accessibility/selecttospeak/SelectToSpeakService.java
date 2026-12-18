@@ -112,42 +112,152 @@ public class SelectToSpeakService extends AccessibilityService {
             "com.ss.android.ugc.lifeservices"    // 抖省省
     ));
 
+    private volatile String currentActivityName = "";
+    private volatile long pendingScanFirstEventMs = 0L;
+    private final java.util.Map<String, Long> customRuleCooldowns = new java.util.HashMap<>();
+
     // 内部类，用于同时记录数值和识别到的符号
     private final Runnable scanRunnable = new Runnable() {
         @Override
         public void run() {
+            pendingScanFirstEventMs = 0L;
             try {
-                if (config != null && !config.isEnabled()) return;
+                boolean assistantEnabled = (config == null || config.isEnabled());
+                boolean logCaptureEnabled = com.example.budgetapp.util.AutoTrackLogManager.isLogEnabled(SelectToSpeakService.this);
+                if (!assistantEnabled && !logCaptureEnabled) return;
 
                 AccessibilityNodeInfo rootNode = getRootInActiveWindow();
                 if (rootNode == null) return;
 
                 String packageName = rootNode.getPackageName() != null ? rootNode.getPackageName().toString() : "";
 
+                // ======= 全局无差别节点树日志捕获 & 结构化节点快照 =======
+                boolean isLogCaptureOn = logCaptureEnabled
+                        && packageName != null && !packageName.isEmpty()
+                        && !packageName.equals("com.example.budgetapp");
+                boolean hasRuleForPkg = assistantEnabled
+                        && packageName != null && !packageName.isEmpty()
+                        && !packageName.equals("com.example.budgetapp")
+                        && com.example.budgetapp.a11y.A11yRuleRepository.isRuleEngineEnabled(SelectToSpeakService.this)
+                        && com.example.budgetapp.a11y.A11yRuleRepository.hasEnabledRuleForPackage(SelectToSpeakService.this, packageName);
 
-                // ======= 全局无差别节点树日志捕获 =======
-                // 只有在日志页面的“开启抓取”被打开时才会进行记录，并且排除了本应用避免套娃
-                if (packageName != null && !packageName.isEmpty() && !packageName.equals("com.example.budgetapp")) {
-                    // 传入 this 作为上下文去读取本地状态
-                    if (com.example.budgetapp.util.AutoTrackLogManager.isLogEnabled(SelectToSpeakService.this)) {
-                        String appName = getAppNameReadable(packageName);
-                        com.example.budgetapp.util.AutoTrackLogManager.addLog(packageName, "►►► 捕获到 [" + appName + "] 页面刷新 ◄◄◄");
-                        printNodeToManager(rootNode, 0, packageName);
+                com.example.budgetapp.a11y.A11yNodeSnapshot snapshot = null;
+                if (isLogCaptureOn || hasRuleForPkg) {
+                    String readableApp = getAppNameReadable(packageName);
+                    snapshot = com.example.budgetapp.a11y.A11yRuleEngine.captureSnapshot(
+                            rootNode, packageName, readableApp, currentActivityName);
+                }
 
-                        if (packageName != null && !packageName.isEmpty() && !packageName.equals("com.example.budgetapp")) {
-                            if (com.example.budgetapp.util.AutoTrackLogManager.isLogEnabled(SelectToSpeakService.this)) {
-// 【核心修复】：在抓取并写入新日志前，必须先从本地加载历史记录，防止新数据覆盖清空历史！
-                                com.example.budgetapp.util.AutoTrackLogManager.loadLogsIfNeeded(SelectToSpeakService.this);
+                if (isLogCaptureOn && snapshot != null) {
+                    com.example.budgetapp.util.AutoTrackLogManager.loadLogsIfNeeded(SelectToSpeakService.this);
+                    com.example.budgetapp.a11y.A11ySnapshotStore.saveSnapshot(SelectToSpeakService.this, snapshot);
+                    String actTag = (currentActivityName != null && !currentActivityName.isEmpty())
+                            ? " (" + currentActivityName + ")" : "";
+                    com.example.budgetapp.util.AutoTrackLogManager.addLog(
+                            packageName,
+                            "►►► 捕获到 [" + snapshot.getAppName() + "]" + actTag + " 节点快照 · " + snapshot.getNodes().size() + " 个节点 ◄◄◄"
+                    );
+                    printNodeToManager(rootNode, 0, packageName);
+                    com.example.budgetapp.util.AutoTrackLogManager.saveLogsToDisk(SelectToSpeakService.this);
+                }
 
-                                String logAppName = getAppNameReadable(packageName);
-                                com.example.budgetapp.util.AutoTrackLogManager.addLog(packageName, "►►► 捕获到 [" + logAppName + "] 页面刷新 ◄◄◄");
-                                printNodeToManager(rootNode, 0, packageName);
+                // 若用户仅开启了“无障碍文本抓取”排查节点而未开启记账助手总开关，抓完节点后直接返回
+                if (!assistantEnabled) return;
 
-                                // 【新增】：整棵节点树扫描并记录完毕后，统一打包保存到本地存储
-                                com.example.budgetapp.util.AutoTrackLogManager.saveLogsToDisk(SelectToSpeakService.this);
+                // ======= 1. 用户自定义无障碍规则优先匹配 =======
+                if (hasRuleForPkg && snapshot != null) {
+                    try {
+                        java.util.List<com.example.budgetapp.a11y.A11yRule> allRules =
+                                com.example.budgetapp.a11y.A11yRuleRepository.loadRules(SelectToSpeakService.this);
+                        java.util.List<com.example.budgetapp.a11y.A11yRule> prioritizedRules = new java.util.ArrayList<>();
+                        boolean legacyOn = com.example.budgetapp.a11y.A11yRuleRepository.isLegacyFallbackEnabled(SelectToSpeakService.this);
+                        for (com.example.budgetapp.a11y.A11yRule r : allRules) {
+                            // 当内置兜底引擎开启时，原有 9 个已硬编码应用的默认模板不抢占原有精细解析器；
+                            // 用户自定义（或编辑过）的规则以及关闭内置兜底时，全部按规则集优先级执行。
+                            boolean isLegacyHandledPkg = TARGET_PACKAGES.contains(r.getPackageName())
+                                    || r.getPackageName().contains("meituan");
+                            if (legacyOn && r.isBuiltIn() && isLegacyHandledPkg) {
+                                continue;
                             }
+                            prioritizedRules.add(r);
                         }
+                        final long nowMs = System.currentTimeMillis();
+                        com.example.budgetapp.a11y.A11yRuleEngine.MatchResult ruleMatch =
+                                com.example.budgetapp.a11y.A11yRuleEngine.matchAndExtract(
+                                        snapshot,
+                                        prioritizedRules,
+                                        (r, amt) -> {
+                                            String key = r.getId() + "|" + Math.round(amt * 100.0);
+                                            Long last = customRuleCooldowns.get(key);
+                                            return last != null && (nowMs - last) < (r.getCooldownSeconds() * 1000L);
+                                        });
+                        if (ruleMatch != null) {
+                            // 对齐旧版内置规则：1) 关窗后 2.5 秒内防重复弹出
+                            if (nowMs - lastWindowDismissTime < 2500L) {
+                                return;
+                            }
+                            // 2) 5 分钟同页面全屏文本指纹防重复弹窗（不同页面同金额新消费不误杀）
+                            StringBuilder pageTextSb = new StringBuilder();
+                            for (com.example.budgetapp.a11y.CapturedNode n : snapshot.getNodes()) {
+                                String dt = n.getDisplayText();
+                                if (!dt.isEmpty()) {
+                                    pageTextSb.append(dt).append('|');
+                                }
+                            }
+                            String signature = ruleMatch.getAmount() + "-" + ruleMatch.getTxType() + "-" + pageTextSb.toString().hashCode();
+                            if (nowMs - lastRecordTime < 300_000L && signature.equals(lastContentSignature)) {
+                                return;
+                            }
+                            lastRecordTime = nowMs;
+                            lastContentSignature = signature;
+
+                            String cdKey = ruleMatch.getRule().getId() + "|" + Math.round(ruleMatch.getAmount() * 100.0);
+                            customRuleCooldowns.put(cdKey, nowMs);
+
+                            String noteText = !ruleMatch.getRemark().isEmpty()
+                                    ? ruleMatch.getRemark()
+                                    : (snapshot.getAppName() + "自动记账");
+                            int matchedAssetId = -1;
+                            if (!ruleMatch.getAssetText().isEmpty()) {
+                                matchedAssetId = AutoAssetManager.matchAsset(
+                                        SelectToSpeakService.this, packageName, ruleMatch.getAssetText());
+                            }
+                            String cat = !ruleMatch.getFixedCategory().isEmpty()
+                                    ? ruleMatch.getFixedCategory()
+                                    : "其他";
+                            SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+                            String defaultSym = prefs.getString("default_currency_symbol", "¥");
+
+                            com.example.budgetapp.util.AutoTrackLogManager.addAppLog(
+                                    com.example.budgetapp.util.AutoTrackLogManager.LEVEL_INFO,
+                                    com.example.budgetapp.util.AutoTrackLogManager.MODULE_A11Y,
+                                    "A11yRuleEngine",
+                                    String.format(Locale.CHINA, "[规则命中] %s | %s %.2f | 备注=%s | 资产=%s",
+                                            ruleMatch.getRule().getName(),
+                                            ruleMatch.getTxType() == 1 ? "收入" : "支出",
+                                            ruleMatch.getAmount(),
+                                            noteText,
+                                            ruleMatch.getAssetText())
+                            );
+
+                            if (ruleMatch.getRule().getTriggerMode() == com.example.budgetapp.a11y.A11yRule.TRIGGER_FORCE_SILENT) {
+                                int finalAsset = matchedAssetId > 0 ? matchedAssetId : 0;
+                                saveToDatabase(ruleMatch.getAmount(), ruleMatch.getTxType(), cat, "",
+                                        noteText, ruleMatch.getRemark(), finalAsset, defaultSym, "", ruleMatch.getTimeMillis());
+                            } else {
+                                showConfirmWindow(ruleMatch.getAmount(), ruleMatch.getTxType(), cat,
+                                        noteText, matchedAssetId, defaultSym, ruleMatch.getTimeMillis());
+                            }
+                            return;
+                        }
+                    } catch (Throwable t) {
+                        Log.e(TAG, "Custom rule engine error", t);
                     }
+                }
+
+                // 若用户关闭了旧版内置微信/支付宝硬编码兜底，直接结束
+                if (!com.example.budgetapp.a11y.A11yRuleRepository.isLegacyFallbackEnabled(SelectToSpeakService.this)) {
+                    return;
                 }
                 // =====================================
 
@@ -260,7 +370,7 @@ public class SelectToSpeakService extends AccessibilityService {
                 // ============================
 
                 scanAndAnalyze(rootNode, packageName);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Log.e(TAG, "Scan error", e);
             }
         }
@@ -343,22 +453,47 @@ public class SelectToSpeakService extends AccessibilityService {
             // 忽略读取异常
         }
 
-        // 🌟 3. 如果【没有开启】日志功能，则执行严格的包名白名单拦截（省电、防误杀）
+        // 仅记录真实页面 Activity 类名，过滤 FrameLayout/Dialog/Toast 等临时控件类名防止覆盖页面名
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.getClassName() != null) {
+            String cls = event.getClassName().toString();
+            if (!cls.isEmpty()
+                    && !cls.startsWith("android.widget.")
+                    && !cls.startsWith("android.view.")
+                    && !cls.startsWith("android.app.Dialog")
+                    && !cls.startsWith("android.app.AlertDialog")
+                    && !cls.startsWith("androidx.")
+                    && !cls.startsWith("com.android.internal.")) {
+                currentActivityName = cls;
+            }
+        }
+
+        // 🌟 3. 如果【没有开启】日志功能，则执行包名白名单 + 已启用自定义规则包名放行
         if (!isLogEnabled) {
-            boolean isTargetApp = TARGET_PACKAGES.contains(packageName) || packageName.contains("meituan");
+            boolean hasCustomRule = com.example.budgetapp.a11y.A11yRuleRepository.isRuleEngineEnabled(this)
+                    && com.example.budgetapp.a11y.A11yRuleRepository.hasEnabledRuleForPackage(this, packageName);
+            boolean isTargetApp = hasCustomRule || TARGET_PACKAGES.contains(packageName) || packageName.contains("meituan");
             if (!isTargetApp) {
-                return; // 既不在白名单，也没开日志，直接抛弃事件！
+                return; // 既不在白名单，也没配置规则，也没开日志，直接抛弃事件！
             }
         }
         // 如果 isLogEnabled 为 true，代码会顺畅往下走，放行所有应用的事件
 
         if (config == null) config = new AssistantConfig(this);
-        if (!config.isEnabled()) return;
+        // 若开启了“无障碍文本抓取”，即使记账助手总开关关闭也放行抓取节点
+        if (!config.isEnabled() && !isLogEnabled) return;
 
-        handler.removeCallbacks(scanRunnable);
         if (isWindowShowing) return;
 
-        handler.postDelayed(scanRunnable, 300);
+        // 防抖但防止持续动画页面饿死，且超 1500ms 自动自愈重调度
+        long now = System.currentTimeMillis();
+        if (pendingScanFirstEventMs == 0L || (now - pendingScanFirstEventMs) > 1500L) {
+            pendingScanFirstEventMs = now;
+            handler.removeCallbacks(scanRunnable);
+            handler.postDelayed(scanRunnable, 300);
+        } else if (now - pendingScanFirstEventMs < 900L) {
+            handler.removeCallbacks(scanRunnable);
+            handler.postDelayed(scanRunnable, 300);
+        }
     }
 
     private void scanAndAnalyze(AccessibilityNodeInfo node, String currentPackageName) {
