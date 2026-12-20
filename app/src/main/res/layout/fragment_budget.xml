@@ -26,7 +26,7 @@
             android:id="@+id/card_month_summary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
+            android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="12dp"
             app:cardCornerRadius="24dp"
             app:cardElevation="0dp"
@@ -36,6 +36,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
+                android:gravity="center_horizontal"
                 android:padding="20dp">
 
                 <TextView
@@ -71,12 +72,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:gravity="center"
                         android:orientation="vertical"
                         android:background="@drawable/ripple_stat_item"
                         android:clickable="true"
                         android:focusable="true"
-                        android:paddingVertical="4dp"
-                        android:paddingEnd="8dp">
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -91,6 +93,7 @@
                             android:text="0.00"
                             android:textSize="16sp"
                             android:textStyle="bold"
+                            android:layout_marginTop="2dp"
                             android:textColor="?android:attr/textColorPrimary"/>
                     </LinearLayout>
 
@@ -98,7 +101,10 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp">
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -112,6 +118,7 @@
                             android:text="0.00"
                             android:textSize="16sp"
                             android:textStyle="bold"
+                            android:layout_marginTop="2dp"
                             android:textColor="?android:attr/textColorPrimary"/>
                     </LinearLayout>
                 </LinearLayout>

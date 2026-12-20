@@ -482,7 +482,7 @@ public class BudgetFragment extends Fragment {
             prefs.edit().putLong("budget_start_time", System.currentTimeMillis()).apply();
         }
 
-        tvHeaderMonthlyBudget.setText(String.format("%.2f", monthlyBudget));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvHeaderMonthlyBudget, String.format("%.2f", monthlyBudget));
 
         if (monthlyBudget <= 0) {
             currentMonthSurplus = 0;
@@ -511,7 +511,7 @@ public class BudgetFragment extends Fragment {
         // 【修复3】总结余应该是真实剩余预算 = 总预算 - 实际总支出
         double monthRemaining = monthlyBudget - actualExpenseSoFar;
         String sign = monthRemaining >= 0 ? "+" : ""; // 按照原逻辑保留加号
-        tvTotalSurplus.setText(String.format("%s%.2f", sign, monthRemaining));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalSurplus, String.format("%s%.2f", sign, monthRemaining));
         tvTotalSurplus.setTextColor(com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(),
                 monthRemaining >= 0 ? R.color.app_blue : R.color.budget_progress_exceed));
 
@@ -524,7 +524,7 @@ public class BudgetFragment extends Fragment {
         // double expectedExpenseSoFar = today.getDayOfMonth() * ((double) monthlyBudget / today.lengthOfMonth());
         // double dailyAvailable = expectedExpenseSoFar - actualExpenseSoFar;
 
-        tvHeaderDailyAvailable.setText(String.format("%.2f", Math.max(0, dailyAvailable)));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvHeaderDailyAvailable, String.format("%.2f", Math.max(0, dailyAvailable)));
     }
 
     private void showSetMonthBudgetDialog() {

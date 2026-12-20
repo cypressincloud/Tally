@@ -451,6 +451,7 @@ object MiuixViewStyler {
         }
 
         val rootInsets = ViewCompat.getRootWindowInsets(root)
+            ?: (context as? android.app.Activity)?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) }
         val initialTop = rootInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
         val initialBottom = rootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
         applyInsets(initialTop, initialBottom)
@@ -642,7 +643,10 @@ object MiuixViewStyler {
         if (detailsFab != null) {
             detailsFab.visibility = View.GONE
         }
-        root.findViewById<ViewGroup>(R.id.scroll_view_details)?.let { sv ->
+        val topTitleForBlur = root.findViewById<View>(R.id.tv_top_title)
+        val existingBlurHolder = topTitleForBlur?.tag as? TopBarBlurHolder
+        (root.findViewById<ViewGroup>(R.id.scroll_view_details)
+            ?: existingBlurHolder?.scrollView?.takeIf { it.id == R.id.scroll_view_details })?.let { sv ->
             sv.setBackgroundColor(headerBg)
             if (sv is androidx.coordinatorlayout.widget.CoordinatorLayout) {
                 sv.clipChildren = false
@@ -672,7 +676,8 @@ object MiuixViewStyler {
         if (statsSectionsBtn != null) {
             statsSectionsBtn.visibility = View.GONE
         }
-        root.findViewById<ViewGroup>(R.id.scroll_view_stats)?.let { sv ->
+        (root.findViewById<ViewGroup>(R.id.scroll_view_stats)
+            ?: existingBlurHolder?.scrollView?.takeIf { it.id == R.id.scroll_view_stats })?.let { sv ->
             sv.setBackgroundColor(headerBg)
             if (sv is androidx.coordinatorlayout.widget.CoordinatorLayout) {
                 sv.clipChildren = false
@@ -938,7 +943,8 @@ object MiuixViewStyler {
         val hazeHost: MiuixHazeScrollHost,
         val titleView: View,
         val actionBtn: View?,
-        val baseScrollPadTop: Int
+        val baseScrollPadTop: Int,
+        val scrollView: ViewGroup
     )
 
     private fun applyTopBarStyle(
@@ -1187,7 +1193,7 @@ object MiuixViewStyler {
             }
         }
 
-        titleView.tag = TopBarBlurHolder(hazeHost, titleView, createdActionBtn, baseScrollPadTop)
+        titleView.tag = TopBarBlurHolder(hazeHost, titleView, createdActionBtn, baseScrollPadTop, scrollView)
         parent.addView(overlayHost, titleIndex)
     }
 
@@ -1504,7 +1510,7 @@ object MiuixViewStyler {
         val idx = parent.indexOfChild(tabLayout)
         if (idx < 0) return
 
-        val dp20 = dpToPx(context, 20f).toInt()
+        val dp16 = dpToPx(context, 16f).toInt()
         val dp8 = dpToPx(context, 8f).toInt()
         val palette = resolvePalette(context)
         val selectedState = androidx.compose.runtime.mutableIntStateOf(viewPager.currentItem.coerceIn(0, 1))
@@ -1522,8 +1528,8 @@ object MiuixViewStyler {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginStart = dp20
-                marginEnd = dp20
+                marginStart = dp16
+                marginEnd = dp16
                 bottomMargin = dp8
             }
             if (palette.isCustomBgActive) {
@@ -2350,6 +2356,65 @@ object MiuixViewStyler {
 
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
         tv.typeface = miuixTypeface(targetWeight)
+        tv.fontFeatureSettings = "tnum"
+    }
+
+    private val MONEY_NUM_REGEX = Regex("-?\\d+(?:\\.\\d+)?")
+
+    /**
+     * 为 Hero 总金额 / 统计概览数字提供 180–220ms 的平滑过渡动画并强制启用等宽数字 (tnum)。
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun setAnimatedMoneyText(
+        tv: TextView?,
+        newText: CharSequence,
+        durationMs: Long = 200L
+    ) {
+        if (tv == null) return
+        tv.fontFeatureSettings = "tnum"
+        val oldText = tv.text?.toString() ?: ""
+        val target = newText.toString()
+        if (oldText == target) return
+        if (oldText.isEmpty() || !tv.isAttachedToWindow || !tv.isShown) {
+            tv.text = newText
+            return
+        }
+        (tv.getTag(R.id.tag_money_anim) as? android.animation.ValueAnimator)?.cancel()
+        val oldMatch = MONEY_NUM_REGEX.find(oldText)
+        val newMatch = MONEY_NUM_REGEX.find(target)
+        val oldVal = oldMatch?.value?.toDoubleOrNull()
+        val newVal = newMatch?.value?.toDoubleOrNull()
+        if (oldVal != null && newVal != null && kotlin.math.abs(newVal - oldVal) >= 0.005) {
+            val prefix = target.substring(0, newMatch.range.first)
+            val suffix = target.substring(newMatch.range.last + 1)
+            val decimals = newMatch.value.substringAfter('.', "").length
+            val fmt = if (decimals > 0) "%.${decimals}f" else "%.0f"
+            val animator = android.animation.ValueAnimator.ofFloat(oldVal.toFloat(), newVal.toFloat()).apply {
+                duration = durationMs
+                interpolator = DecelerateInterpolator(1.6f)
+                addUpdateListener { anim ->
+                    val v = (anim.animatedValue as Float).toDouble()
+                    tv.text = prefix + String.format(java.util.Locale.US, fmt, v) + suffix
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        tv.text = newText
+                    }
+                })
+            }
+            tv.setTag(R.id.tag_money_anim, animator)
+            animator.start()
+        } else {
+            tv.animate().cancel()
+            tv.alpha = 0.55f
+            tv.text = newText
+            tv.animate()
+                .alpha(1f)
+                .setDuration(180L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
     }
 
     private fun normalizeGradientCardBackground(view: View, palette: Palette, cardRadiusPx: Float) {

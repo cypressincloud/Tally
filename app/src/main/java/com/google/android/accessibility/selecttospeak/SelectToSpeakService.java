@@ -390,8 +390,8 @@ public class SelectToSpeakService extends AccessibilityService {
         String className = node.getClassName() != null ? node.getClassName().toString() : "null";
         String viewId = node.getViewIdResourceName() != null ? node.getViewIdResourceName() : "null";
 
-        // 过滤无意义空节点
-        if (!"null".equals(text) || !"null".equals(desc) || !"null".equals(viewId)) {
+        // 过滤无意义空文本布局节点（仅保留含 text 或 contentDescription 的可读节点）
+        if (!"null".equals(text) || !"null".equals(desc)) {
             String shortClass = className.contains(".") ? className.substring(className.lastIndexOf('.') + 1) : className;
 
             // 非根节点加一个小巧的折线箭头，视觉更清晰

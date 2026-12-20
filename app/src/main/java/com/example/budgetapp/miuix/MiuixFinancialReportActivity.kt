@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +68,8 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import java.io.FileOutputStream
@@ -172,55 +177,77 @@ private fun MiuixFinancialReportScreen(
             val curReport = report
             val primaryArgb = MiuixTheme.colorScheme.primary.toArgb()
             if (curReport != null && curReport.hasData) {
-                val isCustomBg = ThemeConfig.isMiuixCustomBgActive(context)
-                val shape = RoundedCornerShape(14.dp)
-                val bgMod = if (isCustomBg) {
-                    Modifier.miuixLiveGlass(cornerRadius = 14.dp, blurRadiusDp = 22f)
-                } else {
-                    Modifier.background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                }
-                Text(
-                    text = if (exporting) "导出中..." else "保存长图",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .then(bgMod)
-                        .clip(shape)
-                        .clickable(enabled = !exporting) {
-                            HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
-                            exporting = true
-                            scope.launch {
-                                val savedPath = withContext(Dispatchers.IO) {
-                                    exportReportLongImage(
-                                        context = context,
-                                        report = curReport,
-                                        sym = sym,
-                                        isDark = isDark,
-                                        primaryArgb = primaryArgb,
-                                        expenseArgb = expenseColor.toArgb(),
-                                        incomeArgb = incomeColor.toArgb()
-                                    )
-                                }
-                                exporting = false
-                                if (savedPath != null) {
-                                    Toast.makeText(context, "已保存长图到相册 Pictures/柏芸记账", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "保存图片失败", Toast.LENGTH_SHORT).show()
-                                }
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Download,
+                    contentDescription = if (exporting) "导出中" else "保存长图",
+                    onClick = {
+                        if (exporting) return@MiuixTopBarCircleButton
+                        HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                        exporting = true
+                        Toast.makeText(context, "正在生成长图...", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val savedPath = withContext(Dispatchers.IO) {
+                                exportReportLongImage(
+                                    context = context,
+                                    report = curReport,
+                                    sym = sym,
+                                    isDark = isDark,
+                                    primaryArgb = primaryArgb,
+                                    expenseArgb = expenseColor.toArgb(),
+                                    incomeArgb = incomeColor.toArgb()
+                                )
+                            }
+                            exporting = false
+                            if (savedPath != null) {
+                                Toast.makeText(context, "已保存长图到相册 Pictures/柏芸记账", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(context, "保存图片失败", Toast.LENGTH_SHORT).show()
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                    },
+                    modifier = Modifier.padding(end = 14.dp)
                 )
             }
         }
     ) { paddingValues, listState ->
         val dividerColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.16f)
 
+        val density = LocalDensity.current
+        val swipeThresholdPx = with(density) { 56.dp.toPx() }
+        var accumDragX by remember { mutableStateOf(0f) }
+        var swipeTriggered by remember { mutableStateOf(false) }
+
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(isYearly, year, month) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            accumDragX = 0f
+                            swipeTriggered = false
+                        },
+                        onDragEnd = {
+                            accumDragX = 0f
+                            swipeTriggered = false
+                        },
+                        onDragCancel = {
+                            accumDragX = 0f
+                            swipeTriggered = false
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            if (swipeTriggered) return@detectHorizontalDragGestures
+                            accumDragX += dragAmount
+                            if (accumDragX >= swipeThresholdPx) {
+                                swipeTriggered = true
+                                stepPeriod(-1)
+                            } else if (accumDragX <= -swipeThresholdPx) {
+                                swipeTriggered = true
+                                stepPeriod(1)
+                            }
+                        }
+                    )
+                },
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
@@ -243,38 +270,17 @@ private fun MiuixFinancialReportScreen(
                     )
 
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "‹ 上一${if (isYearly) "年" else "月"}",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { stepPeriod(-1) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
                             Text(
                                 text = if (isYearly) "${year}年度" else "${year}年${month}月",
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MiuixTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "下一${if (isYearly) "年" else "月"} ›",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { stepPeriod(1) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -316,7 +322,7 @@ private fun MiuixFinancialReportScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "点击上方切换其他月份或年份即可查看历史财务体检报告。",
+                                text = "左右滑动可切换其他月份或年份查看历史财务体检报告。",
                                 fontSize = 12.5.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

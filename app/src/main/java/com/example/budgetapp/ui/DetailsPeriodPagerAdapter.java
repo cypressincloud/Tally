@@ -382,23 +382,21 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
                     emptyCard, palette, 16f, true, null
             ));
         } else if (ThemeConfig.isMiuixMode(context)) {
-            MiuixViewStyler.Palette palette = MiuixViewStyler.resolvePalette(context);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(16f * density);
-            bg.setColor(palette.getCardSurface());
-            emptyCard.setBackground(bg);
+            // 默认主题下与记账模块「当日暂无账单」统一：无背景卡片，仅居中提示文案
+            emptyCard.setBackground(null);
         } else {
             boolean isCustomBg = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                     .getInt("theme_mode", -1) == 3;
-            int surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-            bg.setCornerRadius(16f * density);
-            bg.setColor(isCustomBg
-                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230)
-                    : surfaceColor);
-            emptyCard.setBackground(bg);
+            if (isCustomBg) {
+                int surfaceColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(16f * density);
+                bg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(surfaceColor, 230));
+                emptyCard.setBackground(bg);
+            } else {
+                emptyCard.setBackground(null);
+            }
         }
 
         TextView tvEmpty = new TextView(context);

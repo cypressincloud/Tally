@@ -390,10 +390,14 @@ public class StatsFragment extends Fragment {
 
     // 【修改】showCategoryDetailDialog 方法
     private void showCategoryDetailDialog(String category, int type) {
+        showCategoryDetailDialog(category, type, null);
+    }
+
+    private void showCategoryDetailDialog(String category, int type, @Nullable ArrayList<String> mergedCategories) {
         if (allTransactions == null) return;
         if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
             com.example.budgetapp.miuix.MiuixCategoryListActivity.start(
-                    requireContext(), category, type, currentMode, selectedDate);
+                    requireContext(), category, type, currentMode, selectedDate, mergedCategories);
             return;
         }
 
@@ -1309,7 +1313,7 @@ public class StatsFragment extends Fragment {
     private static final String KEY_SEC_HABITS = "show_habits";
     private static final String KEY_SEC_SUMMARY = "show_summary";
 
-    private static final Pattern LEADING_TIME_PREFIX = Pattern.compile("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s*");
+    private static final Pattern LEADING_TIME_PREFIX = Pattern.compile("^(?:\\d{4}[-/])?\\d{1,2}[-/]\\d{1,2}\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\s*");
 
     private boolean isSectionEnabled(String key) {
         if (getContext() == null) return true;
@@ -1774,6 +1778,7 @@ public class StatsFragment extends Fragment {
 
         double threshold = totalAmount * 0.05;
         double otherAmount = 0;
+        ArrayList<String> otherCategories = new ArrayList<>();
 
         List<Map.Entry<String, Double>> largeEntries = new ArrayList<>();
         for (Map.Entry<String, Double> entry : pieMap.entrySet()) {
@@ -1781,6 +1786,7 @@ public class StatsFragment extends Fragment {
                 largeEntries.add(entry);
             } else {
                 otherAmount += entry.getValue();
+                otherCategories.add(entry.getKey());
             }
         }
 
@@ -1795,7 +1801,7 @@ public class StatsFragment extends Fragment {
         }
 
         if (otherAmount > 0) {
-            finalEntries.add(new PieEntry((float) otherAmount, "其他"));
+            finalEntries.add(new PieEntry((float) otherAmount, "其他", otherCategories));
             finalColors.add(Color.LTGRAY);
         }
 
@@ -1811,8 +1817,9 @@ public class StatsFragment extends Fragment {
         pieSet.setValueLineWidth(1.0f);
         pieSet.setSliceSpace(2f);
         pieSet.setValueLinePart1OffsetPercentage(80.f);
-        pieSet.setValueLinePart1Length(0.3f);
-        pieSet.setValueLinePart2Length(0.8f);
+        pieSet.setValueLinePart1Length(0.35f);
+        pieSet.setValueLinePart2Length(0.45f);
+        pieSet.setValueLineVariableLength(true);
 
         pieSet.setValueTextSize(11f);
         pieSet.setValueTextColor(primaryTextColor);
@@ -1820,7 +1827,7 @@ public class StatsFragment extends Fragment {
         pieSet.setValueFormatter(new ValueFormatter() {
             @Override
             public String getFormattedValue(float value) {
-                return String.format("%.1f%%", value);
+                return value < 5.0f ? "" : String.format(Locale.US, "%.1f%%", value);
             }
         });
 
@@ -1847,6 +1854,7 @@ public class StatsFragment extends Fragment {
 
         chart.setData(pieData);
         chart.setUsePercentValues(true);
+        chart.setMinAngleForSlices(10f);
         chart.setExtraOffsets(25f, 10f, 25f, 10f);
         chart.setCenterTextColor(primaryTextColor);
         chart.getLegend().setTextColor(primaryTextColor);
@@ -2328,8 +2336,13 @@ public class StatsFragment extends Fragment {
         chart.setOnChartValueSelectedListener(new OnChartValueSelectedListener() {
             @Override
             public void onValueSelected(Entry e, Highlight h) {
-                String category = ((PieEntry) e).getLabel();
-                showCategoryDetailDialog(category, type);
+                PieEntry pe = (PieEntry) e;
+                String category = pe.getLabel();
+                @SuppressWarnings("unchecked")
+                ArrayList<String> merged = (pe.getData() instanceof ArrayList)
+                        ? (ArrayList<String>) pe.getData()
+                        : null;
+                showCategoryDetailDialog(category, type, merged);
             }
             @Override
             public void onNothingSelected() { }
@@ -2557,13 +2570,13 @@ public class StatsFragment extends Fragment {
         int colorIncome = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
         int colorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
 
-        vh.tvOverviewExpense.setText(String.format(Locale.CHINA, "%.2f", expense));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewExpense, String.format(Locale.CHINA, "%.2f", expense));
         vh.tvOverviewExpense.setTextColor(colorExpense);
-        vh.tvOverviewIncome.setText(String.format(Locale.CHINA, "%.2f", income));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewIncome, String.format(Locale.CHINA, "%.2f", income));
         vh.tvOverviewIncome.setTextColor(colorIncome);
-        vh.tvOverviewBalance.setText(String.format(Locale.CHINA, "%s%.2f", balance >= 0 ? "+" : "", balance));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewBalance, String.format(Locale.CHINA, "%s%.2f", balance >= 0 ? "+" : "", balance));
         vh.tvOverviewBalance.setTextColor(balance >= 0 ? colorIncome : colorExpense);
-        vh.tvOverviewDailyAvg.setText(String.format(Locale.CHINA, "%.2f", dailyAvg));
+        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewDailyAvg, String.format(Locale.CHINA, "%.2f", dailyAvg));
 
         // 环比上周期（直接复用后台预取缓存的 position - 1）
         List<Transaction> prevTx = statsPagerAdapter != null ? statsPagerAdapter.getCachedPageData(position - 1) : null;
@@ -2695,7 +2708,8 @@ public class StatsFragment extends Fragment {
             String note = (t.remark != null && !t.remark.trim().isEmpty())
                     ? t.remark.trim()
                     : (t.note != null ? t.note.trim() : "");
-            tvSub.setText(note.isEmpty() ? timeStr : (timeStr + " · " + note));
+            String cleanedTopNote = LEADING_TIME_PREFIX.matcher(note).replaceFirst("").trim();
+            tvSub.setText(cleanedTopNote.isEmpty() ? timeStr : (timeStr + " · " + cleanedTopNote));
             tvSub.setTextSize(11.5f);
             tvSub.setTextColor(textSecondary);
             tvSub.setSingleLine(true);
@@ -2729,6 +2743,14 @@ public class StatsFragment extends Fragment {
                 : (t.note != null ? t.note.trim() : "");
         if (raw.isEmpty()) return "";
         String cleaned = LEADING_TIME_PREFIX.matcher(raw).replaceFirst("").trim();
+        // 清理 AA 分摊备注末尾的「（总金额 xxx）」及重复段（如 AA·羊肉火锅·羊肉火锅 -> AA·羊肉火锅）
+        cleaned = cleaned.replaceFirst("\\s*[（(]总金额[^）)]*[）)]\\s*$", "").trim();
+        if (cleaned.startsWith("AA·")) {
+            String[] parts = cleaned.split("·");
+            if (parts.length == 3 && parts[1].equals(parts[2])) {
+                cleaned = parts[0] + "·" + parts[1];
+            }
+        }
         if (cleaned.isEmpty() || "平账".equals(cleaned) || "资产互转".equals(cleaned) || "自动续费".equals(cleaned)) {
             return "";
         }
@@ -3383,7 +3405,14 @@ public class StatsFragment extends Fragment {
             Context ctx = vh.itemView.getContext();
             SharedPreferences prefs = ctx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
             boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
-            applyGlassOrSolidBackground(vh.cardStatsEmpty, isCustomBg, false);
+            boolean isMiuixCustomBg = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(ctx);
+            if (isMiuixCustomBg || isCustomBg) {
+                applyGlassOrSolidBackground(vh.cardStatsEmpty, isCustomBg, false);
+            } else if (vh.cardStatsEmpty != null) {
+                // 默认主题下与记账模块「当日暂无账单」统一：无背景卡片，仅居中提示文案
+                vh.cardStatsEmpty.setBackground(null);
+                vh.cardStatsEmpty.setPadding(0, 0, 0, 0);
+            }
             applyGlassOrSolidBackground(vh.cardOverview, isCustomBg, false);
             applyGlassOrSolidBackground(vh.lineChart, isCustomBg, true);
             applyGlassOrSolidBackground(vh.expensePieChart, isCustomBg, true);

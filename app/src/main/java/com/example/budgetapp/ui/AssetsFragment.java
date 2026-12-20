@@ -623,10 +623,10 @@ public class AssetsFragment extends Fragment {
             }
 
             // 恢复默认大字体
-            tvTotalAssets.setTextSize(32);
-            tvTotalAssets.setText(String.format("%.2f", totalAsset));
-            tvTotalLiability.setText(String.format("%.2f", totalLiability));
-            tvTotalLent.setText(String.format("%.2f", totalLent));
+            tvTotalAssets.setTextSize(30);
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalAssets, String.format("%.2f", totalAsset));
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLiability, String.format("%.2f", totalLiability));
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLent, String.format("%.2f", totalLent));
 
         } else {
                         // ================== 多币种逻辑 ==================
@@ -679,8 +679,8 @@ public class AssetsFragment extends Fragment {
                     public void onSuccess(double convertedAmount) {
                         if (getActivity() != null) {
                             getActivity().runOnUiThread(() -> {
-                                tvTotalAssets.setTextSize(32);
-                                tvTotalAssets.setText(defaultSymbol + String.format("%.2f", convertedAmount));
+                                tvTotalAssets.setTextSize(30);
+                                com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalAssets, defaultSymbol + String.format("%.2f", convertedAmount));
                             });
                         }
                     }
@@ -702,7 +702,7 @@ public class AssetsFragment extends Fragment {
                     public void onSuccess(double convertedAmount) {
                         if (getActivity() != null) {
                             getActivity().runOnUiThread(() -> {
-                                tvTotalLiability.setText(defaultSymbol + String.format("%.2f", convertedAmount));
+                                com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLiability, defaultSymbol + String.format("%.2f", convertedAmount));
                             });
                         }
                     }
@@ -723,7 +723,7 @@ public class AssetsFragment extends Fragment {
                     public void onSuccess(double convertedAmount) {
                         if (getActivity() != null) {
                             getActivity().runOnUiThread(() -> {
-                                tvTotalLent.setText(defaultSymbol + String.format("%.2f", convertedAmount));
+                                com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLent, defaultSymbol + String.format("%.2f", convertedAmount));
                             });
                         }
                     }
@@ -772,12 +772,12 @@ public class AssetsFragment extends Fragment {
             if (assetMap.size() > 1) {
                 tvTotalAssets.setTextSize(20);
             } else {
-                tvTotalAssets.setTextSize(32);
+                tvTotalAssets.setTextSize(30);
             }
 
-            tvTotalAssets.setText(formatMultiCurrency(assetMap));
-            tvTotalLiability.setText(formatMultiCurrency(liabilityMap));
-            tvTotalLent.setText(formatMultiCurrency(lentMap));
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalAssets, formatMultiCurrency(assetMap));
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLiability, formatMultiCurrency(liabilityMap));
+            com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(tvTotalLent, formatMultiCurrency(lentMap));
             }
         }
 

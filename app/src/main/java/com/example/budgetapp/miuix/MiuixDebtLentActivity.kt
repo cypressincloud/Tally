@@ -247,6 +247,15 @@ private fun MiuixDebtLentRoot(
     }
 }
 
+private fun resolveDisplayCurrencySymbol(
+    enableCurrency: Boolean,
+    defaultSymbol: String,
+    itemSymbol: String? = null
+): String {
+    if (!enableCurrency) return ""
+    return if (!itemSymbol.isNullOrEmpty()) itemSymbol else defaultSymbol
+}
+
 @Composable
 private fun DebtLentOverviewScreen(
     mode: Int,
@@ -258,13 +267,12 @@ private fun DebtLentOverviewScreen(
     val hostView = LocalView.current
     val isLiability = mode == MiuixDebtLentActivity.MODE_LIABILITY
     val title = if (isLiability) "负债" else "借出"
-    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val enableCurrency = remember { appPrefs.getBoolean("enable_currency", false) }
+    val defaultCurrencySymbol = remember { appPrefs.getString("default_currency_symbol", "¥") ?: "¥" }
+    val totalSym = resolveDisplayCurrencySymbol(enableCurrency, defaultCurrencySymbol)
 
-    val pendingColor = if (isLiability) {
-        if (isDark) Color(0xFF4CAF50) else Color(0xFF2E7D32)
-    } else {
-        if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
-    }
+    val pendingColor = if (isLiability) FinanceColors.expenseGreen else FinanceColors.incomeRed
 
     val filterTabs = remember { listOf("全部", "未结清", "已结清") }
     var filterIndex by remember { mutableIntStateOf(0) }
@@ -324,10 +332,11 @@ private fun DebtLentOverviewScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                         Text(
-                            text = "¥${String.format(Locale.US, "%.2f", totalRemaining)}",
+                            text = "$totalSym${String.format(Locale.US, "%.2f", totalRemaining)}",
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
-                            color = pendingColor
+                            color = pendingColor,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -377,7 +386,7 @@ private fun DebtLentOverviewScreen(
             } else {
                 items(filteredStats, key = { it.account.id }) { item ->
                     val acc = item.account
-                    val sym = if (!acc.currencySymbol.isNullOrEmpty()) acc.currencySymbol else "¥"
+                    val sym = resolveDisplayCurrencySymbol(enableCurrency, defaultCurrencySymbol, acc.currencySymbol)
                     val isInstallment = acc.type == 4
                     val typeTag = when (acc.type) {
                         4 -> "分期"
@@ -469,7 +478,8 @@ private fun DebtLentOverviewScreen(
                                         text = "$sym${String.format(Locale.US, "%.2f", item.remaining)}",
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (item.isSettled) settledColor else pendingColor
+                                        color = if (item.isSettled) settledColor else pendingColor,
+                                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                                     )
                                 }
                                 if (item.settledAmount > 0.005 || isInstallment) {
@@ -627,10 +637,12 @@ private fun DebtLentDetailScreen(
     val account = stats.account
     val isLiability = mode == MiuixDebtLentActivity.MODE_LIABILITY
     val isInstallment = account.type == 4
-    val sym = if (!account.currencySymbol.isNullOrEmpty()) account.currencySymbol else "¥"
-    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
-    val incomeColor = if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
-    val expenseColor = if (isDark) Color(0xFF4CAF50) else Color(0xFF2E7D32)
+    val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val enableCurrency = remember { appPrefs.getBoolean("enable_currency", false) }
+    val defaultCurrencySymbol = remember { appPrefs.getString("default_currency_symbol", "¥") ?: "¥" }
+    val sym = resolveDisplayCurrencySymbol(enableCurrency, defaultCurrencySymbol, account.currencySymbol)
+    val incomeColor = FinanceColors.incomeRed
+    val expenseColor = FinanceColors.expenseGreen
     val sdfFull = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
 
     // 快捷还款 / 收款弹窗状态
@@ -731,7 +743,8 @@ private fun DebtLentDetailScreen(
                             text = "$sym${String.format(Locale.US, "%.2f", stats.remaining)}",
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isLiability) expenseColor else incomeColor
+                            color = if (isLiability) expenseColor else incomeColor,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -820,7 +833,7 @@ private fun DebtLentDetailScreen(
                 }
             } else {
                 items(stats.relatedTransactions, key = { it.id }) { tx ->
-                    val txSym = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
+                    val txSym = resolveDisplayCurrencySymbol(enableCurrency, defaultCurrencySymbol, tx.currencySymbol)
                     val amountPrefix = when (tx.type) {
                         1 -> "+"
                         0 -> "-"
@@ -894,7 +907,8 @@ private fun DebtLentDetailScreen(
                                 text = "$amountPrefix$txSym${String.format(Locale.US, "%.2f", abs(tx.amount))}",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = amountColor
+                                color = amountColor,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                             )
                         }
                     }
@@ -906,7 +920,7 @@ private fun DebtLentDetailScreen(
         val actionTitle = if (isLiability) "记一笔还款" else "记一笔收款"
         val assetDropdownLabel = if (isLiability) "付款账户" else "收款账户"
         val assetNames = normalAssets.map { a ->
-            val s = if (!a.currencySymbol.isNullOrEmpty()) a.currencySymbol else "¥"
+            val s = resolveDisplayCurrencySymbol(enableCurrency, defaultCurrencySymbol, a.currencySymbol)
             "${a.name} ($s${String.format(Locale.US, "%.2f", a.amount)})"
         }
 
@@ -949,7 +963,7 @@ private fun DebtLentDetailScreen(
                             }
                             settleAmountText = sb.toString()
                         },
-                        label = "${if (isLiability) "还款" else "收款"}金额 ($sym)",
+                        label = if (sym.isNotEmpty()) "${if (isLiability) "还款" else "收款"}金额 ($sym)" else "${if (isLiability) "还款" else "收款"}金额",
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
