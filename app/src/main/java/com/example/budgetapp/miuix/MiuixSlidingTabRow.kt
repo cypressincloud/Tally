@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,13 @@ fun MiuixSlidingTabRow(
     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val isDark = ThemeConfig.isMiuixEffectiveDark(context)
     var userInteracted by remember { mutableStateOf(false) }
+    var lastObservedIndex by remember { mutableStateOf(selectedTabIndex) }
+    LaunchedEffect(selectedTabIndex) {
+        if (selectedTabIndex != lastObservedIndex) {
+            userInteracted = true
+            lastObservedIndex = selectedTabIndex
+        }
+    }
     val count = tabs.size.coerceAtLeast(1)
     val shape = RoundedCornerShape(16.dp)
     val useInternalGlass = isCustomBg && !useHostGlassBackground

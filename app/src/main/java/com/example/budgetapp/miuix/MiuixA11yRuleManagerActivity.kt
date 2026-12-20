@@ -609,7 +609,7 @@ private fun MiuixA11yRuleEditorScreen(
                             TextField(
                                 value = name,
                                 onValueChange = { name = it },
-                                label = "规则名称（如：京东金融支付成功）",
+                                label = "规则名称",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -633,21 +633,21 @@ private fun MiuixA11yRuleEditorScreen(
                             TextField(
                                 value = activityContains,
                                 onValueChange = { activityContains = it },
-                                label = "页面类名包含（可选，如 PayResultActivity）",
+                                label = "页面类名包含（可选）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             TextField(
                                 value = mustContainText,
                                 onValueChange = { mustContainText = it },
-                                label = "页面必含文本（多个用逗号隔开，如：支付成功, 完成）",
+                                label = "必含文本（逗号分隔）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             TextField(
                                 value = mustNotContainText,
                                 onValueChange = { mustNotContainText = it },
-                                label = "页面排除文本（可选，防误触）",
+                                label = "排除文本（可选）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -660,13 +660,13 @@ private fun MiuixA11yRuleEditorScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "交易类型",
-                            items = listOf("支出", "收入", "自动判断（含收款/退款词为收入）"),
+                            items = listOf("支出", "收入", "自动判断"),
                             selectedIndex = txTypeMode.coerceIn(0, 2),
                             onSelectedIndexChange = { txTypeMode = it }
                         )
                         SuperDropdown(
                             title = "触发方式",
-                            items = listOf("跟随全局设置", "强制弹出确认窗", "强制静默入库"),
+                            items = listOf("跟随全局", "强制弹窗确认", "强制静默入库"),
                             selectedIndex = triggerMode.coerceIn(0, 2),
                             onSelectedIndexChange = { triggerMode = it }
                         )
@@ -677,7 +677,7 @@ private fun MiuixA11yRuleEditorScreen(
                             TextField(
                                 value = fixedCategory,
                                 onValueChange = { fixedCategory = it },
-                                label = "固定一级分类（留空则走关键词/向量自动分类）",
+                                label = "固定一级分类（可选）",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -688,14 +688,14 @@ private fun MiuixA11yRuleEditorScreen(
                                 TextField(
                                     value = priorityText,
                                     onValueChange = { priorityText = it.filter { c -> c.isDigit() } },
-                                    label = "优先级（越大越先）",
+                                    label = "优先级",
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextField(
                                     value = cooldownText,
                                     onValueChange = { cooldownText = it.filter { c -> c.isDigit() } },
-                                    label = "冷却防抖(秒)",
+                                    label = "冷却(秒)",
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -737,7 +737,7 @@ private fun MiuixA11yRuleEditorScreen(
 
                 item {
                     FieldSelectorEditorCard(
-                        fieldLabel = "交易时间（可选，留空取当前时间）",
+                        fieldLabel = "交易时间（可选）",
                         selector = timeSel,
                         onChange = { timeSel = it },
                         canPickFromSnapshot = activeSnapshot != null,
@@ -842,16 +842,10 @@ private fun MiuixA11yRuleEditorScreen(
                 }
             }
 
-            // 底部保存按钮（自定义背景自动毛玻璃）
-            val saveShape = RoundedCornerShape(18.dp)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                val doSave = {
+            // 底部保存按钮（全项目统一毛玻璃/渐隐悬浮底栏）
+            MiuixFloatingBottomPrimaryButton(
+                text = "保存规则",
+                onClick = {
                     val built = buildCurrentRule()
                     if (built.packageName.isBlank()) {
                         Toast.makeText(context, "请填写应用包名", Toast.LENGTH_SHORT).show()
@@ -860,34 +854,9 @@ private fun MiuixA11yRuleEditorScreen(
                     } else {
                         onSave(built)
                     }
-                }
-                if (isCustomBg) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .miuixLiveGlass(cornerRadius = 18.dp, blurRadiusDp = 26f)
-                            .clip(saveShape)
-                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.34f))
-                            .clickable { doSave() }
-                            .padding(vertical = 15.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "保存规则",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
-                } else {
-                    TextButton(
-                        text = "保存规则",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = { doSave() },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
@@ -958,7 +927,7 @@ private fun MiuixA11yRuleEditorScreen(
         WindowDialog(
             show = true,
             title = "从快照点选节点",
-            summary = "点击对应节点自动填入定位规则（优先使用 viewId，否则按锚点/序号）",
+            summary = "点击节点自动填入当前定位方式",
             onDismissRequest = { nodePickerTarget = null }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -970,16 +939,46 @@ private fun MiuixA11yRuleEditorScreen(
                 ) {
                     items(activeSnapshot.nodes, key = { it.index }) { node ->
                         NodePickItem(node = node) {
-                            val picked = if (node.viewId.isNotBlank()) {
-                                FieldSelector(FieldSelector.MODE_VIEW_ID, node.viewId)
-                            } else {
-                                FieldSelector(FieldSelector.MODE_INDEX, node.index.toString())
+                            val currentSel = when (targetField) {
+                                "amount" -> amountSel
+                                "remark" -> remarkSel
+                                "asset" -> assetSel
+                                "time" -> timeSel
+                                else -> FieldSelector()
                             }
-                            when (targetField) {
-                                "amount" -> amountSel = picked
-                                "remark" -> remarkSel = picked
-                                "asset" -> assetSel = picked
-                                "time" -> timeSel = picked
+                            val picked = when (currentSel.mode) {
+                                FieldSelector.MODE_ANCHOR_NEXT -> currentSel.copy(
+                                    value = node.displayText.trim()
+                                )
+                                FieldSelector.MODE_INDEX -> currentSel.copy(
+                                    value = node.index.toString()
+                                )
+                                FieldSelector.MODE_REGEX -> currentSel.copy(
+                                    value = node.displayText.trim()
+                                )
+                                FieldSelector.MODE_VIEW_ID -> {
+                                    if (node.viewId.isNotBlank()) {
+                                        currentSel.copy(value = node.viewId)
+                                    } else {
+                                        Toast.makeText(context, "该节点无 ViewId，请换节点或改用其他方式", Toast.LENGTH_SHORT).show()
+                                        null
+                                    }
+                                }
+                                else -> {
+                                    if (node.viewId.isNotBlank()) {
+                                        FieldSelector(FieldSelector.MODE_VIEW_ID, node.viewId)
+                                    } else {
+                                        FieldSelector(FieldSelector.MODE_ANCHOR_NEXT, node.displayText.trim(), 1)
+                                    }
+                                }
+                            }
+                            if (picked != null) {
+                                when (targetField) {
+                                    "amount" -> amountSel = picked
+                                    "remark" -> remarkSel = picked
+                                    "asset" -> assetSel = picked
+                                    "time" -> timeSel = picked
+                                }
                             }
                             nodePickerTarget = null
                         }
@@ -1033,16 +1032,28 @@ private fun FieldSelectorEditorCard(
                     onChange(selector.copy(mode = FieldSelector.ALL_MODES[idx]))
                 }
             )
-            if (selector.mode != FieldSelector.MODE_NONE) {
+            if (selector.mode == FieldSelector.MODE_SMART_AMOUNT || selector.mode == FieldSelector.MODE_SMART_TIME) {
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 0.5.dp)
+                Text(
+                    text = if (selector.mode == FieldSelector.MODE_SMART_AMOUNT) {
+                        "自动按字号大小、货币符号与语义提取主金额，自动排除满减/年份/订单号，无需手填节点。"
+                    } else {
+                        "自动扫描页面标准日期时间格式（如 2026-12-18 10:05），无需手填节点。"
+                    },
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            } else if (selector.mode != FieldSelector.MODE_NONE) {
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 0.5.dp)
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val valueHint = when (selector.mode) {
-                        FieldSelector.MODE_VIEW_ID -> "节点 ID（如 com.tencent.mm:id/xxx 或后缀）"
-                        FieldSelector.MODE_ANCHOR_NEXT -> "锚点文本（如：付款方式 / 商品说明）"
-                        FieldSelector.MODE_REGEX -> "正则表达式（括号第1组为提取值）"
+                        FieldSelector.MODE_VIEW_ID -> "节点 ID（如 id/xxx）"
+                        FieldSelector.MODE_ANCHOR_NEXT -> "锚点文本（| 分隔别名）"
+                        FieldSelector.MODE_REGEX -> "正则（第1组为结果）"
                         FieldSelector.MODE_INDEX -> "节点序号（如 4）"
                         else -> ""
                     }
@@ -1063,13 +1074,22 @@ private fun FieldSelectorEditorCard(
                         }
                     }
                     if (selector.mode == FieldSelector.MODE_ANCHOR_NEXT) {
+                        var offsetText by remember(selector.mode, selector.value) {
+                            mutableStateOf(selector.offset.toString())
+                        }
                         TextField(
-                            value = selector.offset.toString(),
+                            value = offsetText,
                             onValueChange = { txt ->
-                                val v = txt.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 15) ?: 1
-                                onChange(selector.copy(offset = v))
+                                val filtered = txt.filterIndexed { idx, c ->
+                                    c.isDigit() || (idx == 0 && c == '-')
+                                }
+                                offsetText = filtered
+                                val parsed = filtered.toIntOrNull()
+                                if (parsed != null && parsed != 0) {
+                                    onChange(selector.copy(offset = parsed.coerceIn(-5, 15)))
+                                }
                             },
-                            label = "锚点后第几个非空节点（默认 1）",
+                            label = "偏移量（1后 / -1前，-5~15）",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1077,7 +1097,7 @@ private fun FieldSelectorEditorCard(
                     TextField(
                         value = selector.extractRegex,
                         onValueChange = { onChange(selector.copy(extractRegex = it)) },
-                        label = "二次清洗正则（可选，留空保留原文）",
+                        label = "清洗正则（可选）",
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

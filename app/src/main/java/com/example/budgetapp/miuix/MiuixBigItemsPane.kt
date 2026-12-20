@@ -2,6 +2,12 @@ package com.example.budgetapp.miuix
 
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,16 +70,25 @@ object MiuixBigItemsHost {
         private val tabComposeView: ComposeView,
         private val assetsPaneView: View,
         private val bigItemsComposeView: ComposeView,
+        private val viewPager: ViewPager2?,
         private val listener: TabChangeListener
     ) {
         fun selectTab(index: Int) {
             val clamped = index.coerceIn(0, 1)
             selectedState.intValue = clamped
-            assetsPaneView.visibility = if (clamped == 0) View.VISIBLE else View.GONE
-            bigItemsComposeView.visibility = if (clamped == 1) View.VISIBLE else View.GONE
+            if (viewPager != null) {
+                if (viewPager.currentItem != clamped) {
+                    viewPager.setCurrentItem(clamped, true)
+                }
+            } else {
+                assetsPaneView.visibility = if (clamped == 0) View.VISIBLE else View.GONE
+                bigItemsComposeView.visibility = if (clamped == 1) View.VISIBLE else View.GONE
+            }
             listener.onTabChanged(clamped)
             if (clamped == 1) {
                 notifyVisible()
+            } else {
+                MiuixWallpaperGlass.invalidateGlassChildren(assetsPaneView)
             }
         }
 
@@ -86,7 +101,9 @@ object MiuixBigItemsHost {
          */
         fun notifyVisible() {
             tabComposeView.invalidate()
-            if (selectedState.intValue == 1 && bigItemsComposeView.visibility == View.VISIBLE) {
+            if (selectedState.intValue == 0) {
+                MiuixWallpaperGlass.invalidateGlassChildren(assetsPaneView)
+            } else if (bigItemsComposeView.visibility == View.VISIBLE) {
                 glassRefreshTick.intValue++
                 bigItemsComposeView.post {
                     glassRefreshTick.intValue++
@@ -98,6 +115,42 @@ object MiuixBigItemsHost {
                         bigItemsComposeView.invalidate()
                     }
                 }, 320L)
+            }
+        }
+    }
+
+    private class AssetsTwoPageAdapter(
+        private val assetsPaneView: View,
+        private val bigItemsComposeView: ComposeView
+    ) : RecyclerView.Adapter<AssetsTwoPageAdapter.PageHolder>() {
+
+        class PageHolder(val container: FrameLayout) : RecyclerView.ViewHolder(container)
+
+        override fun getItemCount(): Int = 2
+
+        override fun getItemViewType(position: Int): Int = position
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
+            val frame = FrameLayout(parent.context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            return PageHolder(frame)
+        }
+
+        override fun onBindViewHolder(holder: PageHolder, position: Int) {
+            val target = if (position == 0) assetsPaneView else bigItemsComposeView
+            if (target.parent !== holder.container) {
+                (target.parent as? ViewGroup)?.removeView(target)
+                holder.container.removeAllViews()
+                target.visibility = View.VISIBLE
+                target.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                holder.container.addView(target)
             }
         }
     }
@@ -115,6 +168,52 @@ object MiuixBigItemsHost {
         val selectedState = mutableIntStateOf(0)
         val firstTabTitleState = mutableStateOf("我的资产")
         val glassRefreshTick = mutableIntStateOf(0)
+
+        // 参考预算模块：将「我的资产」与「我的大件」托管进 ViewPager2，支持左右手势滑动切换
+        var createdPager: ViewPager2? = null
+        val hostParent = assetsPaneView.parent as? ViewGroup
+        if (hostParent != null) {
+            val insertIdx = hostParent.indexOfChild(assetsPaneView)
+            val originalLp = assetsPaneView.layoutParams
+            hostParent.removeView(assetsPaneView)
+            (bigItemsComposeView.parent as? ViewGroup)?.removeView(bigItemsComposeView)
+            assetsPaneView.visibility = View.VISIBLE
+            bigItemsComposeView.visibility = View.VISIBLE
+
+            val pager = ViewPager2(context).apply {
+                layoutParams = originalLp
+                offscreenPageLimit = 1
+                overScrollMode = View.OVER_SCROLL_NEVER
+                adapter = AssetsTwoPageAdapter(assetsPaneView, bigItemsComposeView)
+                (getChildAt(0) as? RecyclerView)?.overScrollMode = View.OVER_SCROLL_NEVER
+            }
+            hostParent.addView(pager, insertIdx.coerceAtLeast(0))
+            createdPager = pager
+
+            // 确保资产列表在 ViewPager2 托管后仍保留悬浮导航栏底部留白
+            val rvAssets = assetsPaneView.findViewById<RecyclerView>(com.example.budgetapp.R.id.rv_assets_list)
+            if (rvAssets != null) {
+                val density = context.resources.displayMetrics.density
+                val baseClearancePx = Math.round(106f * density) // 90dp floating pill + 16dp breathing room
+                val applyBottomPad: (Int) -> Unit = { navBottomPx ->
+                    val targetBottom = baseClearancePx + navBottomPx
+                    if (rvAssets.paddingBottom != targetBottom) {
+                        rvAssets.setPadding(rvAssets.paddingLeft, rvAssets.paddingTop, rvAssets.paddingRight, targetBottom)
+                    }
+                    rvAssets.clipToPadding = false
+                }
+                val initialNavBottom = (ViewCompat.getRootWindowInsets(pager)
+                    ?: (context as? android.app.Activity)?.window?.decorView?.let { ViewCompat.getRootWindowInsets(it) })
+                    ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                applyBottomPad(initialNavBottom)
+                ViewCompat.setOnApplyWindowInsetsListener(pager) { _, insets ->
+                    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    applyBottomPad(navBottom)
+                    insets
+                }
+            }
+        }
+
         val controller = Controller(
             selectedState = selectedState,
             firstTabTitleState = firstTabTitleState,
@@ -122,8 +221,33 @@ object MiuixBigItemsHost {
             tabComposeView = tabComposeView,
             assetsPaneView = assetsPaneView,
             bigItemsComposeView = bigItemsComposeView,
+            viewPager = createdPager,
             listener = listener
         )
+
+        createdPager?.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                val clamped = position.coerceIn(0, 1)
+                if (selectedState.intValue != clamped) {
+                    selectedState.intValue = clamped
+                }
+                listener.onTabChanged(clamped)
+                controller.notifyVisible()
+            }
+
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                if (palette.isCustomBgActive && positionOffsetPixels != 0) {
+                    MiuixWallpaperGlass.invalidateGlassChildren(assetsPaneView)
+                    glassRefreshTick.intValue++
+                }
+            }
+
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    controller.notifyVisible()
+                }
+            }
+        })
 
         tabComposeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         if (palette.isCustomBgActive) {

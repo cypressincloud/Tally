@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -1289,4 +1291,96 @@ fun Modifier.miuixDialogItemGlass(
             blurRadiusDp = 20f
         )
         .clip(shape)
+}
+
+/**
+ * 全项目统一的底部悬浮主操作按钮：
+ * - 自定义壁纸模式：实时 GPU 毛玻璃胶囊 + 主色轻染色 + 柔和玻璃高光边框；
+ * - 默认主题模式：底部柔和渐隐底托遮罩 + 轻透主色悬浮胶囊，避免滚动卡片在按钮边缘生硬截断。
+ */
+@Composable
+fun MiuixFloatingBottomPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val context = LocalContext.current
+    val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
+    val isDark = ThemeConfig.isMiuixEffectiveDark(context)
+    val shape = RoundedCornerShape(18.dp)
+    val bgBase = MiuixTheme.colorScheme.background
+    val primary = MiuixTheme.colorScheme.primary
+
+    val scrimModifier = if (isCustomBg) {
+        Modifier
+    } else {
+        Modifier.background(
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.35f to bgBase.copy(alpha = 0.82f),
+                    1.0f to bgBase.copy(alpha = 0.96f)
+                )
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(scrimModifier)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+    ) {
+        if (isCustomBg) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .miuixLiveGlass(
+                        cornerRadius = 18.dp,
+                        blurRadiusDp = 26f
+                    )
+                    .clip(shape)
+                    .background(primary.copy(alpha = if (enabled) 0.36f else 0.18f))
+                    .border(
+                        width = 0.6.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.22f else 0.55f),
+                        shape = shape
+                    )
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(vertical = 15.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = if (enabled) 1f else 0.65f)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(primary.copy(alpha = if (enabled) 0.92f else 0.45f))
+                    .border(
+                        width = 0.6.dp,
+                        color = Color.White.copy(alpha = if (isDark) 0.16f else 0.28f),
+                        shape = shape
+                    )
+                    .clickable(enabled = enabled, onClick = onClick)
+                    .padding(vertical = 15.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onPrimary.copy(alpha = if (enabled) 1f else 0.72f)
+                )
+            }
+        }
+    }
 }

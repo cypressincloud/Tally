@@ -13,7 +13,11 @@ data class FieldSelector(
     val offset: Int = 1,
     val extractRegex: String = ""
 ) {
-    fun isConfigured(): Boolean = mode != MODE_NONE && value.isNotBlank()
+    fun isConfigured(): Boolean = when (mode) {
+        MODE_NONE -> false
+        MODE_SMART_AMOUNT, MODE_SMART_TIME -> true
+        else -> value.isNotBlank()
+    }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("mode", mode)
@@ -28,9 +32,27 @@ data class FieldSelector(
         const val MODE_ANCHOR_NEXT = "ANCHOR_NEXT"
         const val MODE_REGEX = "REGEX"
         const val MODE_INDEX = "INDEX"
+        const val MODE_SMART_AMOUNT = "SMART_AMOUNT"
+        const val MODE_SMART_TIME = "SMART_TIME"
 
-        val ALL_MODES = listOf(MODE_NONE, MODE_VIEW_ID, MODE_ANCHOR_NEXT, MODE_REGEX, MODE_INDEX)
-        val ALL_MODE_LABELS = listOf("不提取", "节点 ID (viewId)", "锚点后置文本", "全文正则提取", "节点序号")
+        val ALL_MODES = listOf(
+            MODE_NONE,
+            MODE_ANCHOR_NEXT,
+            MODE_SMART_AMOUNT,
+            MODE_SMART_TIME,
+            MODE_VIEW_ID,
+            MODE_REGEX,
+            MODE_INDEX
+        )
+        val ALL_MODE_LABELS = listOf(
+            "不提取",
+            "锚点定位",
+            "智能主金额",
+            "智能交易时间",
+            "节点 ID",
+            "全文正则",
+            "节点序号"
+        )
 
         fun fromJson(obj: JSONObject?): FieldSelector {
             if (obj == null) return FieldSelector()
@@ -208,10 +230,25 @@ data class CapturedNode(
     val viewId: String,
     val text: String,
     val desc: String,
-    val className: String
+    val className: String,
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
 ) {
     val displayText: String
         get() = text.ifBlank { desc }
+
+    val width: Int
+        get() = (right - left).coerceAtLeast(0)
+
+    val height: Int
+        get() = (bottom - top).coerceAtLeast(0)
+
+    val centerY: Float
+        get() = (top + bottom) / 2f
+
+    fun hasBounds(): Boolean = right > left && bottom > top
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("i", index)
@@ -220,6 +257,12 @@ data class CapturedNode(
         put("t", text)
         put("c", desc)
         put("cls", className)
+        if (hasBounds()) {
+            put("l", left)
+            put("tp", top)
+            put("r", right)
+            put("b", bottom)
+        }
     }
 
     companion object {
@@ -229,7 +272,11 @@ data class CapturedNode(
             viewId = obj.optString("id", ""),
             text = obj.optString("t", ""),
             desc = obj.optString("c", ""),
-            className = obj.optString("cls", "")
+            className = obj.optString("cls", ""),
+            left = obj.optInt("l", 0),
+            top = obj.optInt("tp", 0),
+            right = obj.optInt("r", 0),
+            bottom = obj.optInt("b", 0)
         )
     }
 }
