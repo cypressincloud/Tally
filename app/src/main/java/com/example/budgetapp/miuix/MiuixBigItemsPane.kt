@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -489,9 +491,9 @@ fun MiuixBigItemsPane(
                         item = item,
                         sym = sym,
                         glassInvalidator = glassInvalidator,
-                        onClick = {
+                        onClick = { bounds ->
                             HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
-                            MiuixBigItemEditorActivity.startForEdit(context, item.id)
+                            MiuixBigItemEditorActivity.startForEditFromBounds(context, item.id, bounds)
                         }
                     )
                 }
@@ -505,23 +507,26 @@ private fun BigItemCard(
     item: BigItem,
     sym: String,
     glassInvalidator: Modifier,
-    onClick: () -> Unit
+    onClick: (CardSourceBounds?) -> Unit
 ) {
     val usedDays = remember(item.purchaseDate, item.status, item.retireDate) { item.usedDays }
     val dailyCost = remember(item.purchasePrice, item.resalePrice, item.status, usedDays) { item.dailyCost }
     val netCost = remember(item.purchasePrice, item.resalePrice, item.status) { item.netCost }
     val isDark = ThemeConfig.isMiuixEffectiveDark(LocalContext.current)
+    val hostView = androidx.compose.ui.platform.LocalView.current
     val greenColor = if (isDark) FinanceColors.GreenDark else FinanceColors.GreenLight
+    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     MiuixSubPageCard(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { cardCoords = it }
             .then(glassInvalidator)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable { onClick(CardSourceBounds.fromLayoutCoordinates(cardCoords, 16f, hostView)) }
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Row(

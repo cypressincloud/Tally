@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -314,7 +316,7 @@ private fun MiuixDateDetailScreen(
                                 ledgerName = if (showLedgerBadge) ledgerNameMap[tx.ledgerId] else null,
                                 incomeColor = incomeColor,
                                 expenseColor = expenseColor,
-                                onClick = {
+                                onClick = { bounds ->
                                     if ("PREVIEW_BILL" == tx.remark) {
                                         Toast.makeText(context, "待扣费账单：到达日期后将自动执行", Toast.LENGTH_SHORT).show()
                                         return@MiuixTransactionListRow
@@ -323,7 +325,7 @@ private fun MiuixDateDetailScreen(
                                     if (isTransfer) {
                                         deletingTransfer = tx
                                     } else {
-                                        MiuixRecordEditorActivity.startForEdit(context, tx.id)
+                                        MiuixRecordEditorActivity.startForEditFromBounds(context, tx.id, bounds)
                                     }
                                 }
                             )
@@ -497,8 +499,9 @@ private fun MiuixTransactionListRow(
     ledgerName: String? = null,
     incomeColor: Color,
     expenseColor: Color,
-    onClick: () -> Unit
+    onClick: (CardSourceBounds?) -> Unit
 ) {
+    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val timeText = remember(tx.date) {
         SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(tx.date))
     }
@@ -537,10 +540,12 @@ private fun MiuixTransactionListRow(
         if (cleanRemark.isNotEmpty()) add(cleanRemark)
     }
 
+    val hostView = androidx.compose.ui.platform.LocalView.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { rowCoords = it }
+            .clickable { onClick(CardSourceBounds.fromLayoutCoordinates(rowCoords, 16f, hostView)) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -710,7 +715,7 @@ private fun MiuixTransactionListRow(
     }
 }
 
-private val miuixOvertimeIcon: ImageVector by lazy {
+internal val miuixOvertimeIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "MiuixOvertime",
         defaultWidth = 24.dp,

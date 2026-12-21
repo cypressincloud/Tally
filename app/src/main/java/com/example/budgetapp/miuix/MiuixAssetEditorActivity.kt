@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import com.example.budgetapp.database.AssetAccount
@@ -100,14 +102,24 @@ class MiuixAssetEditorActivity : ComponentActivity() {
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
         val editAssetId = intent.getIntExtra(EXTRA_ASSET_ID, -1)
         val initType = intent.getIntExtra(EXTRA_INIT_TYPE, 0)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixAssetEditorScreen(
-                editAssetId = editAssetId,
-                initType = initType,
-                viewModel = viewModel,
-                onFinish = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixAssetEditorActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixAssetEditorScreen(
+                    editAssetId = editAssetId,
+                    initType = initType,
+                    viewModel = viewModel,
+                    onFinish = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -130,6 +142,25 @@ class MiuixAssetEditorActivity : ComponentActivity() {
                 putExtra(EXTRA_ASSET_ID, assetId)
             }
             context.startActivity(intent)
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startForEditFromView(
+            context: Context,
+            assetId: Int,
+            anchorView: android.view.View?,
+            cornerRadiusDp: Float = 16f
+        ) {
+            val bounds = CardSourceBounds.fromView(anchorView, cornerRadiusDp)
+            val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
+                putExtra(EXTRA_ASSET_ID, assetId)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
         }
     }
 }
@@ -227,6 +258,8 @@ private fun MiuixAssetEditorScreen(
     var customColorHex by remember { mutableStateOf("#3482FF") }
     var selectedCustomColor by remember { mutableStateOf(Color(0xFF3482FF)) }
     var svgIcon by remember { mutableStateOf("") }
+    val showIconDialog = remember { mutableStateOf(false) }
+    var draftSvgIcon by remember { mutableStateOf("") }
 
     // 理财字段
     var depositTypeIndex by remember { mutableIntStateOf(0) } // 0: 定期, 1: 活期
@@ -882,13 +915,9 @@ private fun MiuixAssetEditorScreen(
                         title = "账户图标",
                         summary = if (svgIcon.isNotEmpty()) "已设置自定义 SVG 图标" else "未设置",
                         onClick = {
-                            AssetIconHelper.showSvgEditorDialog(
-                                context,
-                                name.trim(),
-                                svgIcon
-                            ) { newSvg ->
-                                svgIcon = AssetIconHelper.normalizeSvg(newSvg)
-                            }
+                            HapticUtils.tap(hostView)
+                            draftSvgIcon = svgIcon
+                            showIconDialog.value = true
                         }
                     )
                 }
@@ -1063,6 +1092,142 @@ private fun MiuixAssetEditorScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                }
+            }
+        }
+
+        WindowDialog(
+            show = showIconDialog.value,
+            title = if (name.trim().isEmpty()) "设置账户图标" else "设置图标 · ${name.trim()}",
+            onDismissRequest = { showIconDialog.value = false }
+        ) {
+            val normalizedDraft = remember(draftSvgIcon) { AssetIconHelper.normalizeSvg(draftSvgIcon) }
+            val previewValid = remember(normalizedDraft) {
+                normalizedDraft.isNotEmpty() && AssetIconHelper.createSvgDrawable(context, normalizedDraft) != null
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 实时 SVG 预览区
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (previewValid) {
+                            AndroidView(
+                                modifier = Modifier.size(28.dp),
+                                factory = { ctx -> android.widget.ImageView(ctx) },
+                                update = { iv -> AssetIconHelper.bindSvgIcon(iv, normalizedDraft) }
+                            )
+                        } else {
+                            Text(
+                                text = "SVG",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when {
+                                previewValid -> "预览正常"
+                                normalizedDraft.isNotEmpty() -> "SVG 解析失败"
+                                else -> "未设置图标"
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                previewValid -> FinanceColors.expenseGreen
+                                normalizedDraft.isNotEmpty() -> FinanceColors.incomeRed
+                                else -> MiuixTheme.colorScheme.onSurface
+                            }
+                        )
+                        Text(
+                            text = when {
+                                previewValid -> "将按固定尺寸等比缩放显示"
+                                normalizedDraft.isNotEmpty() -> "请检查 SVG 代码是否完整"
+                                else -> "粘贴 SVG 代码即可实时预览"
+                            },
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
+                }
+
+                TextField(
+                    value = draftSvgIcon,
+                    onValueChange = { draftSvgIcon = it },
+                    label = "SVG 图标代码",
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "获取图标",
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            try {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://www.iconfont.cn/?spm=a313x.user_detail.i3.d4d0a486a.25553a81auY3Jo")
+                                )
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "清空",
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            draftSvgIcon = ""
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { showIconDialog.value = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "保存",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = {
+                            if (normalizedDraft.isNotEmpty() && !previewValid) {
+                                HapticUtils.reject(hostView)
+                                Toast.makeText(context, "SVG 解析失败，请检查代码", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
+                            HapticUtils.confirm(hostView)
+                            svgIcon = normalizedDraft
+                            showIconDialog.value = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

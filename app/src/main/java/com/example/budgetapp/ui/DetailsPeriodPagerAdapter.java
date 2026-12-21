@@ -358,6 +358,16 @@ public class DetailsPeriodPagerAdapter extends RecyclerView.Adapter<DetailsPerio
 
         DetailsAdapter detailsAdapter = new DetailsAdapter();
         detailsAdapter.setOnTransactionClickListener(itemClickListener);
+        detailsAdapter.setOnTransactionCardClickListener((tx, cardView) -> {
+            boolean isTransfer = (tx.type == 2) || "资产互转".equals(tx.category);
+            if (!isTransfer && ThemeConfig.isMiuixMode(cardView.getContext())) {
+                com.example.budgetapp.util.HapticUtils.tap(cardView, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
+                com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForEditFromView(
+                        cardView.getContext(), tx.id, cardView, 16f);
+            } else if (itemClickListener != null) {
+                itemClickListener.onTransactionClick(tx);
+            }
+        });
         detailsAdapter.setAssets(assetList);
         rv.setAdapter(detailsAdapter);
 

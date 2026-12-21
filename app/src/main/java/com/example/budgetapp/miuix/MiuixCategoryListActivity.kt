@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -335,8 +337,8 @@ private fun MiuixCategoryListScreen(
                                 currencySymbol = rowSym,
                                 amountPrefix = amountPrefix,
                                 amountColor = accentColor,
-                                onClick = {
-                                    MiuixRecordEditorActivity.startForEdit(context, tx.id)
+                                onClick = { bounds ->
+                                    MiuixRecordEditorActivity.startForEditFromBounds(context, tx.id, bounds)
                                 }
                             )
                             if (idx < filteredList.lastIndex) {
@@ -404,8 +406,9 @@ private fun CategoryBillRow(
     currencySymbol: String,
     amountPrefix: String,
     amountColor: Color,
-    onClick: () -> Unit
+    onClick: (CardSourceBounds?) -> Unit
 ) {
+    var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val dateTimeText = remember(tx.date) {
         SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(tx.date))
     }
@@ -423,10 +426,12 @@ private fun CategoryBillRow(
         if (cleanedNote.isNotEmpty()) add(cleanedNote)
     }
 
+    val hostView = androidx.compose.ui.platform.LocalView.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { rowCoords = it }
+            .clickable { onClick(CardSourceBounds.fromLayoutCoordinates(rowCoords, 16f, hostView)) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

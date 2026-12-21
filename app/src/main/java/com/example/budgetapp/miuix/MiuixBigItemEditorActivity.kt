@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -86,6 +87,17 @@ class MiuixBigItemEditorActivity : ComponentActivity() {
             }
             context.startActivity(intent)
         }
+
+        fun startForEditFromBounds(context: Context, itemId: Int, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixBigItemEditorActivity::class.java).apply {
+                putExtra(EXTRA_ITEM_ID, itemId)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,13 +105,23 @@ class MiuixBigItemEditorActivity : ComponentActivity() {
         MiuixViewStyler.applySystemBars(this)
         val itemId = intent.getIntExtra(EXTRA_ITEM_ID, -1)
         val viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixBigItemEditorScreen(
-                itemId = itemId,
-                viewModel = viewModel,
-                onFinish = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixBigItemEditorActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixBigItemEditorScreen(
+                    itemId = itemId,
+                    viewModel = viewModel,
+                    onFinish = { controller.dismiss() }
+                )
+            }
         }
     }
 }

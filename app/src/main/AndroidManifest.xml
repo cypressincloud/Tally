@@ -86,7 +86,7 @@
             android:name=".miuix.MiuixBigItemEditorActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixTagDetailActivity"
@@ -325,7 +325,7 @@
             android:label="记一笔"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixCategoryListActivity"
@@ -338,7 +338,7 @@
             android:label="编辑资产"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixAssetTransferActivity"

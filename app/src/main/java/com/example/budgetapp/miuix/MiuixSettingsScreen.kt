@@ -93,6 +93,7 @@ fun MiuixSettingsScreen(
     var colorMode by remember { mutableIntStateOf(ThemeConfig.getMiuixColorMode(context)) }
     var customBgActive by remember { mutableStateOf(ThemeConfig.isMiuixCustomBgActive(context)) }
     var hideOvertime by remember { mutableStateOf(ThemeConfig.isHideOvertimeEnabled(context)) }
+    var hideFinancialReport by remember { mutableStateOf(prefs.getBoolean("hide_financial_report", false)) }
     var minimalist by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
     var multiLedgerEnabled by remember {
         mutableStateOf(com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(context))
@@ -271,6 +272,16 @@ fun MiuixSettingsScreen(
                                     if (checked) "已隐藏加班元素" else "已显示加班元素",
                                     Toast.LENGTH_SHORT
                                 ).show()
+                            }
+                        )
+                        SuperSwitch(
+                            title = "隐藏财务体检报告",
+                            summary = "开启后隐藏统计模块顶部的财务体检报告入口与月报提示",
+                            checked = hideFinancialReport,
+                            onCheckedChange = { checked ->
+                                hideFinancialReport = checked
+                                com.example.budgetapp.util.HapticUtils.toggle(hostView, checked)
+                                prefs.edit().putBoolean("hide_financial_report", checked).apply()
                             }
                         )
                         SuperSwitch(

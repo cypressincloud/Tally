@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -110,14 +112,24 @@ class MiuixRecordEditorActivity : ComponentActivity() {
         val editTxId = intent.getIntExtra(EXTRA_TX_ID, -1)
         val epochDay = intent.getLongExtra(EXTRA_EPOCH_DAY, LocalDate.now().toEpochDay())
         val initialDate = LocalDate.ofEpochDay(epochDay)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixRecordEditorScreen(
-                editTxId = editTxId,
-                initialDate = initialDate,
-                viewModel = viewModel,
-                onFinish = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixRecordEditorActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixRecordEditorScreen(
+                    editTxId = editTxId,
+                    initialDate = initialDate,
+                    viewModel = viewModel,
+                    onFinish = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -140,6 +152,32 @@ class MiuixRecordEditorActivity : ComponentActivity() {
                 putExtra(EXTRA_TX_ID, transactionId)
             }
             context.startActivity(intent)
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startForEditFromView(
+            context: Context,
+            transactionId: Int,
+            anchorView: View?,
+            cornerRadiusDp: Float = 16f
+        ) {
+            startForEditFromBounds(context, transactionId, CardSourceBounds.fromView(anchorView, cornerRadiusDp))
+        }
+
+        fun startForEditFromBounds(
+            context: Context,
+            transactionId: Int,
+            bounds: CardSourceBounds?
+        ) {
+            val intent = Intent(context, MiuixRecordEditorActivity::class.java).apply {
+                putExtra(EXTRA_TX_ID, transactionId)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
         }
     }
 }

@@ -35,7 +35,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -135,16 +138,17 @@ internal fun CalendarPager(
     today: LocalDate,
     data: CalendarGridData,
     filter: Int,
+    dayTransition: RecordDayDetailTransition,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
         // Keep both pagers prepared so crossing the week anchor never creates an empty grid.
         CalendarPages(
-            motion, false, !weekly, selection, today, data, filter, onPageDate, onSelectDate
+            motion, false, !weekly, selection, today, data, filter, dayTransition, onPageDate, onSelectDate
         )
         CalendarPages(
-            motion, true, weekly, selection, today, data, filter, onPageDate, onSelectDate
+            motion, true, weekly, selection, today, data, filter, dayTransition, onPageDate, onSelectDate
         )
     }
 }
@@ -158,6 +162,7 @@ private fun CalendarPages(
     today: LocalDate,
     data: CalendarGridData,
     filter: Int,
+    dayTransition: RecordDayDetailTransition,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
@@ -201,7 +206,7 @@ private fun CalendarPages(
         val rows = if (weekly) 1 else monthRows(month)
         CalendarGrid(
             motion, first, month, rows, visible, selectedDate, today, data, filter,
-            animateOutline, onSelectDate
+            animateOutline, dayTransition, onSelectDate
         )
     }
 }
@@ -218,6 +223,7 @@ private fun CalendarGrid(
     data: CalendarGridData,
     filter: Int,
     animateOutline: Boolean,
+    dayTransition: RecordDayDetailTransition,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     val dates = remember(first, rows) { List(rows * 7) { first.plusDays(it.toLong()) } }
@@ -259,7 +265,7 @@ private fun CalendarGrid(
                             data.summaries[date], data.dailyBudgets[date],
                             filter, data.lunar[date].orEmpty(), date in renewals,
                             repayColor, billColor, visible,
-                            selected && !isToday && animateOutline, onSelectDate
+                            selected && !isToday && animateOutline, dayTransition, onSelectDate
                         )
                     }
                 }
@@ -317,6 +323,7 @@ private fun CalendarDay(
     billHighlightColor: Color?,
     visible: Boolean,
     animateSelection: Boolean,
+    dayTransition: RecordDayDetailTransition,
     onSelectDate: (LocalDate) -> Unit,
 ) {
     val hostView = LocalView.current
@@ -435,7 +442,28 @@ private fun CalendarDay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Text(dayNumberText, color = primaryColor, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val hideFlyingDay = visible && dayTransition.isActive &&
+                date == dayTransition.targetDate && !dayTransition.showSettledDayText
+            Text(
+                dayNumberText,
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        if (visible && selected && !dayTransition.isActive) {
+                            val rect = coords.boundsInWindow()
+                            if (rect.width > 0f && rect.height > 0f) {
+                                dayTransition.dayStartPosInWindow = rect.topLeft
+                                dayTransition.dayStartSizePx = rect.size
+                                dayTransition.dayStartColor = primaryColor
+                            }
+                        }
+                    }
+                    .then(
+                        if (hideFlyingDay) Modifier.graphicsLayer { alpha = 0f } else Modifier
+                    ),
+                color = primaryColor,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp
+            )
             if (secondary.isNotEmpty()) {
                 Text(
                     secondary, color = secondaryColor, fontSize = 11.sp,

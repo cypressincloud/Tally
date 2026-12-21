@@ -39,6 +39,17 @@ internal class RecordCalendarTotals {
         private set
     val balance get() = income - expense
 
+    fun lerpTo(target: RecordCalendarTotals, fraction: Float): RecordCalendarTotals {
+        val f = fraction.coerceIn(0f, 1f).toDouble()
+        return RecordCalendarTotals().also { out ->
+            out.income = income + (target.income - income) * f
+            out.expense = expense + (target.expense - expense) * f
+            out.budgetExpense = budgetExpense + (target.budgetExpense - budgetExpense) * f
+            out.overtimePay = overtimePay + (target.overtimePay - overtimePay) * f
+            out.overtimeHours = overtimeHours + (target.overtimeHours - overtimeHours) * f
+        }
+    }
+
     fun add(tx: Transaction, hours: Double) {
         if (tx.type == 2 || tx.category == "资产互转") return
         when {
