@@ -81,7 +81,7 @@ private fun openBrowserUrl(context: Context, url: String) {
  * 轻量 Markdown 渲染器（支持 # 标题、**加粗**、`行内代码`、> 引用块、- / * 列表与有序列表、--- 分割线）
  */
 @Composable
-private fun parseMarkdownAnnotatedString(
+internal fun parseMarkdownAnnotatedString(
     markdown: String,
     accentColor: androidx.compose.ui.graphics.Color,
     mutedColor: androidx.compose.ui.graphics.Color,
@@ -277,7 +277,7 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
                     body = """
                         **柏芸记账** 是一款坚持 **「本地优先（Local-First）」** 的 Android 原生记账应用。
 
-                        - **核心能力**：多账本管理、AA 多人端到端加密记账、无障碍与本地向量模型自动记账、多模态 AI 智能记账、三态手势日历、日/夜双壁纸实时毛玻璃主题、预算与储蓄目标、周期记账与自动续费提醒、照片本地备份、WebDAV 自动云备份、多币种及资产负债管理。
+                        - **核心能力**：多账本管理、AA 多人端到端加密记账、无障碍自定义规则集与本地向量模型自动记账、跨通道防重复记账与历史清理、多模态 AI 智能记账、三态手势日历与同页一镜到底当日详情、日/夜双壁纸实时毛玻璃主题、桌面交互小组件、财务体检报告、预算与储蓄目标、我的大件日均成本、信用账单/还款日提醒、待报销追踪、`#场景标签` 管理、周期记账与自动续费提醒、照片本地备份、WebDAV 自动云备份及多币种管理。
                         - **数据主权**：所有个人账单默认存储在本地，无需注册账号即可完全离线使用；`WebDAV 云备份`、`AI 记账` 及 `AA 多人同步` 均由用户自主配置并按需开启。
                     """.trimIndent(),
                     onTitleLongClick = cancelPremiumEasterEgg
@@ -317,16 +317,17 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
                     title = "功能默认情况",
                     body = """
                         - **多账本与 AA 同步**：「多账本」默认关闭，「AA 接管自动/静默记账」默认关闭
-                        - **记账助手设置**：「开启屏幕自动记账」关闭，「开启资产功能」开启
-                        - **自动资产设置**：「开启自动资产」关闭
-                        - **分类预设管理**：「开启二级分类」关闭
-                        - **预算与周期**：「预算管理」关闭，「周期记账」与「自动续费」默认关闭
-                        - **记账界面与显示**：「结余」默认显示；「隐藏加班」关闭；「账单备注单行显示」关闭
-                        - **货币单位设置**：「开启货币单位」关闭，默认 `"￥"`
-                        - **照片备注设置**：「开启照片备份」关闭。纯本地存储（复制一份至指定路径），推荐新建以 `"."` 开头（如 `.柏芸记账`）的空白文件夹作为存储路径
-                        - **WebDAV 云备份**：「自动同步」关闭。需配置服务器地址、用户名和密码（坚果云需使用应用密码）；开启后每次记账、修改资产或分类都会自动备份
-                        - **AI 记账配置**：「启用 AI 记账」关闭。需配置兼容 OpenAI 的 API 服务（如通义千问、DeepSeek 等），支持文本、截图、语音识别与分类关键字规则
-                        - **主题与交互**：深浅色默认「跟随系统」，支持 Monet 动态取色与日/夜双壁纸实时毛玻璃；「振动」默认开启；「极简模式」「生物识别锁」「演示数据」默认关闭
+                        - **自动记账与防重复**：「开启屏幕自动记账」默认关闭，「开启资产功能」默认开启；「实时防重复记账保护」默认开启，可在「设置 → 防重复记账与清理」中按需配置或一键清理历史重复账单
+                        - **无障碍规则管理**：内置微信、支付宝等默认规则集兜底，支持在「设置 → 无障碍规则管理」中可视化点选节点、自定义锚点规则与导入导出 JSON 规则集，并在「设置 → 日志」中按应用筛选查看节点快照
+                        - **自动资产设置**：「开启自动资产」默认关闭
+                        - **分类与标签管理**：「开启二级分类」默认关闭；`#场景标签` 可在记账备注中直接输入或进入「设置 → 标签管理设置」统一新增、重命名与管理
+                        - **预算、大件与周期**：「预算管理」「周期记账」「自动续费」默认关闭；资产页支持左右滑动切换「我的资产 / 我的大件」
+                        - **记账界面与显示**：「结余」默认显示；「隐藏加班」「隐藏财务体检报告」「账单备注单行显示」均默认关闭
+                        - **货币单位设置**：「开启货币单位」默认关闭，默认 `"￥"`
+                        - **照片备注设置**：「开启照片备份」默认关闭。纯本地存储（复制一份至指定路径），推荐新建以 `"."` 开头（如 `.柏芸记账`）的空白文件夹作为存储路径
+                        - **WebDAV 云备份**：「自动同步」默认关闭。需配置服务器地址、用户名和密码（坚果云需使用应用密码）；开启后每次记账、修改资产、分类或标签都会自动备份
+                        - **AI 记账配置**：「启用 AI 记账」默认关闭。需配置兼容 OpenAI 的 API 服务（如通义千问、DeepSeek 等），支持文本、截图、语音识别与分类关键字规则
+                        - **主题与交互**：深浅色默认「跟随系统」，支持 Monet 动态取色、日/夜双壁纸实时毛玻璃与桌面交互小组件；「振动」默认开启；「极简模式」「生物识别锁」「演示数据」默认关闭
 
                         > **隐藏彩蛋**：长按「项目简介」卡片，可取消激活高级设置。
                     """.trimIndent(),
@@ -355,8 +356,9 @@ fun MiuixUserNoticeScreen(onBack: () -> Unit) {
                     title = "自动记账与快捷记账配置",
                     body = """
                         - **无障碍保活**：可使用「无障碍管理器」或「Shizuku」锁定 **柏芸记账** 的无障碍权限（辅助软件可在下方 123 网盘链接中获取；部分系统如 ColorOS 16 可能与第三方无障碍保活工具存在兼容性差异）。
-                        - **本地智能分类**：内置离线中文文本向量模型（`BAAI/bge-small-zh-v1.5` + `ONNX Runtime`）与本地规则引擎，无需联网即可自动匹配账单分类。
-                        - **多入口快捷记账**：除自动弹窗外，还支持系统控制中心 **「快捷磁贴」** 记账、澎湃小爱/支付界面半静默接管，以及系统分享面板将账单截图直接发送至 **「AI 记账助手」**。
+                        - **自定义规则与本地智能分类**：支持在「设置 → 无障碍规则管理」自定义指定应用与页面节点的提取规则（支持锚点定位、节点 ID、全文正则及规则集导入导出），并结合内置离线中文文本向量模型（`BAAI/bge-small-zh-v1.5` + `ONNX Runtime`）自动匹配账单分类。
+                        - **防重复记账保护**：跨通道自动识别短时间内相同金额/商户的重复入账，防止无障碍、小爱与手动记账重复记录，并支持在「设置 → 防重复记账与清理」中扫描清理历史重复账单。
+                        - **多入口快捷记账**：除自动弹窗外，还支持桌面交互小组件（今日可花 / 预算进度 / 收支全景 / 信用还贷）、系统控制中心 **「快捷磁贴」** 记账、澎湃小爱/支付界面半静默接管，以及系统分享面板将账单截图直接发送至 **「AI 记账助手」**。
                     """.trimIndent()
                 )
             }
@@ -716,7 +718,7 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
         listOf(
             MiuixLicenseItem("Miuix (compose-miuix-ui)", "Apache 2.0", "澎湃风格 Compose UI 组件与图标库（miuix-android / miuix-icons-android）", "https://github.com/compose-miuix-ui/miuix"),
             MiuixLicenseItem("Haze (chrisbanes/haze)", "Apache 2.0", "渐进式实时高斯模糊顶栏与毛玻璃效果引擎", "https://github.com/chrisbanes/haze"),
-            MiuixLicenseItem("Jetpack Compose", "Apache 2.0", "Android 声明式 UI 框架、三态记账日历手势、年月视图转场与 Material Icons Extended", "https://developer.android.com/compose"),
+            MiuixLicenseItem("Jetpack Compose", "Apache 2.0", "Android 声明式 UI 框架、三态记账日历、一镜到底共享容器转场与 Material Icons Extended", "https://developer.android.com/compose"),
             MiuixLicenseItem("Kotlin", "Apache 2.0", "Kotlin 编程语言与标准库支持", "https://kotlinlang.org/"),
             MiuixLicenseItem("Kotlin Coroutines", "Apache 2.0", "异步协程、状态流与后台线程调度支持", "https://github.com/Kotlin/kotlinx.coroutines"),
             MiuixLicenseItem("AndroidX & Jetpack", "Apache 2.0", "Room 数据库、DocumentFile、ViewPager2、CoordinatorLayout、ConstraintLayout、CardView、Lifecycle、Navigation、WorkManager、Biometric 与 Baseline Profile", "https://developer.android.com/jetpack"),

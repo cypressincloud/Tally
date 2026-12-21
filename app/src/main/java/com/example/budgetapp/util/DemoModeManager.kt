@@ -35,8 +35,10 @@ object DemoModeManager {
 
     private const val APP_PREFS = "app_prefs"
     private const val CATEGORY_PREFS = "category_prefs"
+    private const val TAG_PREFS = "tag_prefs"
     private const val BACKUP_APP_PREFS = "demo_backup_app_prefs"
     private const val BACKUP_CATEGORY_PREFS = "demo_backup_category_prefs"
+    private const val BACKUP_TAG_PREFS = "demo_backup_tag_prefs"
     private const val KEY_DEMO_MODE = "demo_mode_enabled"
     private const val DEMO_DB_NAME = "budget_demo_database"
     private const val ABSENT_MARKER = "__DEMO_KEY_ABSENT__"
@@ -160,6 +162,15 @@ object DemoModeManager {
             putPrefValue(catEditor, key, value)
         }
         catEditor.commit()
+
+        // 完整备份常用场景标签（tag_prefs），避免演示标签污染用户真实标签库
+        val tagPrefs = context.getSharedPreferences(TAG_PREFS, Context.MODE_PRIVATE)
+        val backupTag = context.getSharedPreferences(BACKUP_TAG_PREFS, Context.MODE_PRIVATE)
+        val tagEditor = backupTag.edit().clear()
+        for ((key, value) in tagPrefs.all) {
+            putPrefValue(tagEditor, key, value)
+        }
+        tagEditor.commit()
     }
 
     private fun restoreUserPrefs(context: Context) {
@@ -196,6 +207,16 @@ object DemoModeManager {
         }
         catEditor.commit()
         backupCat.edit().clear().commit()
+
+        // 恢复用户原有常用场景标签
+        val tagPrefs = context.getSharedPreferences(TAG_PREFS, Context.MODE_PRIVATE)
+        val backupTag = context.getSharedPreferences(BACKUP_TAG_PREFS, Context.MODE_PRIVATE)
+        val tagEditor = tagPrefs.edit().clear()
+        for ((key, value) in backupTag.all) {
+            putPrefValue(tagEditor, key, value)
+        }
+        tagEditor.commit()
+        backupTag.edit().clear().commit()
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -656,30 +677,61 @@ object DemoModeManager {
         }
 
         // 5) 【大额按月摊销】演示账单（月/年统计切换「摊销视角」即可直观对比）
-        txs += makeTx(dateTs(today.minusDays(3), 16, 20), 0, "运动", "健身", 1800.0, "年度健身卡（12期摊销）", "乐刻健身年卡", idCmb).apply {
+        txs += makeTx(dateTs(today.minusDays(3), 16, 20), 0, "娱乐", "运动健身", 1800.0, "年度健身卡（12期摊销）", "乐刻健身年卡", idCmb).apply {
             amortizeMonths = 12
             tags = "健身计划"
         }
-        txs += makeTx(dateTs(lastMonth.atDay(15), 11, 0), 0, "数码", "设备", 2400.0, "降噪耳机（12期摊销）", "索尼 WH-1000XM5", idCredit).apply {
+        txs += makeTx(dateTs(lastMonth.atDay(15), 11, 0), 0, "购物", "数码配件", 2400.0, "降噪耳机（12期摊销）", "索尼 WH-1000XM5", idCredit).apply {
             amortizeMonths = 12
             tags = "数码升级"
         }
-        TagManager.recordUsedTags(context, listOf("出差", "团队聚餐", "数码升级", "健身计划", "双十二"))
+
+        // 6) 【当日多笔精选账单 + 场景标签 + 防重复清理测试样本】
+        txs += makeTx(dateTs(today, 8, 20), 0, "餐饮", "早餐", 14.5, "鲜肉包与豆浆", "楼下早餐铺", idWechat).apply {
+            tags = "日常通勤"
+        }
+        txs += makeTx(dateTs(today, 10, 15), 0, "餐饮", "咖啡饮品", 18.0, "冰生椰拿铁", "瑞幸咖啡", idAlipay).apply {
+            tags = "咖啡续命,日常通勤"
+        }
+        // 故意保留一笔 1 分钟后的同金额/同商户重复账单，便于体验「设置 → 防重复记账与清理」
+        txs += makeTx(dateTs(today, 10, 16), 0, "餐饮", "咖啡饮品", 18.0, "冰生椰拿铁（重复样本）", "瑞幸咖啡", idAlipay).apply {
+            tags = "咖啡续命"
+        }
+        txs += makeTx(dateTs(today, 12, 35), 0, "餐饮", "午餐", 42.0, "烤鸡腿轻食能量碗", "轻食沙拉", idWechat).apply {
+            tags = "健身计划"
+        }
+        txs += makeTx(dateTs(today.minusDays(6), 19, 10), 0, "餐饮", "聚餐", 228.0, "周末老友潮汕牛肉火锅", "八合里牛肉火锅", idWechat).apply {
+            tags = "周末探店"
+        }
+        txs += makeTx(dateTs(today.minusDays(9), 14, 30), 0, "餐饮", "咖啡饮品", 34.0, "手冲耶加雪菲", "Manner 咖啡", idAlipay).apply {
+            tags = "咖啡续命,周末探店"
+        }
+
+        // 清空并写入演示专用常用标签库（关闭演示模式时自动还原用户真实标签库）
+        context.getSharedPreferences(TAG_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        TagManager.recordUsedTags(
+            context,
+            listOf("日常通勤", "咖啡续命", "周末探店", "出差", "团队聚餐", "数码升级", "健身计划", "双十二")
+        )
 
         db.transactionDao().insertAll(txs)
 
-        // 6) 【我的大件】演示数据（3 件服役中 + 1 件已转卖回血）
+        // 7) 【我的大件】演示数据（3 件服役中 + 1 件已转卖回血，补齐二级分类标签）
         val bigItems = listOf(
             com.example.budgetapp.database.BigItem("MacBook Pro 14寸", "数码", 14388.0, dateTs(today.minusDays(265), 10, 0), 48).apply {
+                subCategory = "笔记本电脑"
                 note = "Apple 官网 12 期免息 · 日常主力生产力"
             },
             com.example.budgetapp.database.BigItem("索尼 WH-1000XM5 降噪耳机", "数码", 2400.0, dateTs(lastMonth.atDay(15), 11, 0), 24).apply {
+                subCategory = "音频设备"
                 note = "通勤与办公降噪神器"
             },
             com.example.budgetapp.database.BigItem("乐刻健身年卡", "运动", 1800.0, dateTs(today.minusDays(3), 16, 20), 12).apply {
+                subCategory = "健身会籍"
                 note = "每周 3 次力量训练"
             },
             com.example.budgetapp.database.BigItem("iPhone 14 Pro 256G", "数码", 8899.0, dateTs(today.minusDays(730), 14, 0), 24).apply {
+                subCategory = "手机"
                 status = com.example.budgetapp.database.BigItem.STATUS_RESOLD
                 retireDate = dateTs(today.minusDays(30), 18, 0)
                 resalePrice = 4200.0
