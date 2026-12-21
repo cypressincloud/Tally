@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,7 @@ import com.example.budgetapp.a11y.A11yRuleRepository
 import com.example.budgetapp.a11y.A11ySnapshotStore
 import com.example.budgetapp.a11y.CapturedNode
 import com.example.budgetapp.a11y.FieldSelector
+import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -63,6 +66,7 @@ import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.extra.WindowDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.Help
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -108,70 +112,127 @@ class MiuixA11yRuleManagerActivity : ComponentActivity() {
     }
 }
 
+private sealed interface A11yRuleRoute {
+    data object List : A11yRuleRoute
+    data object Tutorial : A11yRuleRoute
+    data class Editor(val rule: A11yRule, val preferredSnapshotId: String?) : A11yRuleRoute
+}
+
 @Composable
 private fun MiuixA11yRuleManagerRoot(
     initialSnapshotId: String?,
     onFinish: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     var rules by remember { mutableStateOf(A11yRuleRepository.loadRules(context)) }
     var engineEnabled by remember { mutableStateOf(A11yRuleRepository.isRuleEngineEnabled(context)) }
     var legacyFallbackEnabled by remember { mutableStateOf(A11yRuleRepository.isLegacyFallbackEnabled(context)) }
 
-    // 若从日志节点快照一键跳转进来，直接打开新建规则编辑器并预填包名/页面
-    var editingRule by remember {
-        val snap = A11ySnapshotStore.getById(context, initialSnapshotId)
-        val initial = if (snap != null) {
-            A11yRule(
-                id = UUID.randomUUID().toString(),
-                name = "${snap.appName.ifBlank { snap.packageName }} · 自定义规则",
-                enabled = true,
-                priority = 95,
-                isBuiltIn = false,
-                packageName = snap.packageName,
-                activityContains = snap.activityName.substringAfterLast('.').let { shortCls ->
-                    if (shortCls.equals("FrameLayout", true) ||
-                        shortCls.equals("LinearLayout", true) ||
-                        shortCls.equals("RelativeLayout", true) ||
-                        shortCls.equals("ViewGroup", true) ||
-                        shortCls.equals("Dialog", true)
-                    ) "" else shortCls
-                },
-                mustContainTexts = emptyList(),
-                amountSelector = FieldSelector(FieldSelector.MODE_REGEX, "[¥￥]?\\s*([0-9]+\\.[0-9]{2})")
-            )
-        } else null
-        mutableStateOf(initial)
-    }
-    var editorSnapshotId by remember { mutableStateOf(initialSnapshotId) }
+    val navState = rememberMiuixNavStackState<A11yRuleRoute>(A11yRuleRoute.List)
 
-    if (editingRule != null) {
-        BackHandler {
-            editingRule = null
-            editorSnapshotId = null
-        }
-        MiuixA11yRuleEditorScreen(
-            initialRule = editingRule!!,
-            preferredSnapshotId = editorSnapshotId,
-            onBack = {
-                editingRule = null
-                editorSnapshotId = null
+    // 若从日志节点快照一键跳转进来，自动压入新建规则编辑器并预填包名/页面
+    LaunchedEffect(initialSnapshotId) {
+        val snap = A11ySnapshotStore.getById(context, initialSnapshotId) ?: return@LaunchedEffect
+        val initialRule = A11yRule(
+            id = UUID.randomUUID().toString(),
+            name = "${snap.appName.ifBlank { snap.packageName }} · 自定义规则",
+            enabled = true,
+            priority = 95,
+            isBuiltIn = false,
+            packageName = snap.packageName,
+            activityContains = snap.activityName.substringAfterLast('.').let { shortCls ->
+                if (shortCls.equals("FrameLayout", true) ||
+                    shortCls.equals("LinearLayout", true) ||
+                    shortCls.equals("RelativeLayout", true) ||
+                    shortCls.equals("ViewGroup", true) ||
+                    shortCls.equals("Dialog", true)
+                ) "" else shortCls
             },
-            onSave = { saved ->
-                rules = A11yRuleRepository.upsertRule(context, saved)
-                Toast.makeText(context, "已保存规则「${saved.name}」", Toast.LENGTH_SHORT).show()
-                editingRule = null
-                editorSnapshotId = null
-            },
-            onDelete = { ruleId ->
-                rules = A11yRuleRepository.deleteRule(context, ruleId)
-                Toast.makeText(context, "已删除规则", Toast.LENGTH_SHORT).show()
-                editingRule = null
-                editorSnapshotId = null
-            }
+            mustContainTexts = emptyList(),
+            amountSelector = FieldSelector(FieldSelector.MODE_REGEX, "[¥￥]?\\s*([0-9]+\\.[0-9]{2})")
         )
-        return
+        navState.push(A11yRuleRoute.Editor(initialRule, initialSnapshotId))
     }
+
+    MiuixNavStackHost(state = navState) { route ->
+        when (route) {
+            A11yRuleRoute.List -> {
+                MiuixA11yRuleListScreen(
+                    rules = rules,
+                    engineEnabled = engineEnabled,
+                    legacyFallbackEnabled = legacyFallbackEnabled,
+                    onEngineEnabledChange = {
+                        engineEnabled = it
+                        A11yRuleRepository.setRuleEngineEnabled(context, it)
+                    },
+                    onLegacyFallbackEnabledChange = {
+                        legacyFallbackEnabled = it
+                        A11yRuleRepository.setLegacyFallbackEnabled(context, it)
+                    },
+                    onRulesUpdated = { rules = it },
+                    onOpenTutorial = {
+                        navState.push(A11yRuleRoute.Tutorial)
+                    },
+                    onCreateRule = {
+                        navState.push(
+                            A11yRuleRoute.Editor(
+                                rule = A11yRule(
+                                    id = UUID.randomUUID().toString(),
+                                    name = "",
+                                    enabled = true,
+                                    priority = 95,
+                                    isBuiltIn = false
+                                ),
+                                preferredSnapshotId = null
+                            )
+                        )
+                    },
+                    onEditRule = { rule ->
+                        HapticUtils.tap(hostView)
+                        navState.push(A11yRuleRoute.Editor(rule = rule, preferredSnapshotId = null))
+                    },
+                    onFinish = onFinish
+                )
+            }
+            A11yRuleRoute.Tutorial -> {
+                A11yRuleTutorialScreen(onBack = { navState.pop() })
+            }
+            is A11yRuleRoute.Editor -> {
+                MiuixA11yRuleEditorScreen(
+                    initialRule = route.rule,
+                    preferredSnapshotId = route.preferredSnapshotId,
+                    onBack = { navState.pop() },
+                    onSave = { saved ->
+                        rules = A11yRuleRepository.upsertRule(context, saved)
+                        Toast.makeText(context, "已保存规则「${saved.name}」", Toast.LENGTH_SHORT).show()
+                        navState.pop()
+                    },
+                    onDelete = { ruleId ->
+                        rules = A11yRuleRepository.deleteRule(context, ruleId)
+                        Toast.makeText(context, "已删除规则", Toast.LENGTH_SHORT).show()
+                        navState.pop()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuixA11yRuleListScreen(
+    rules: List<A11yRule>,
+    engineEnabled: Boolean,
+    legacyFallbackEnabled: Boolean,
+    onEngineEnabledChange: (Boolean) -> Unit,
+    onLegacyFallbackEnabledChange: (Boolean) -> Unit,
+    onRulesUpdated: (List<A11yRule>) -> Unit,
+    onOpenTutorial: () -> Unit,
+    onCreateRule: () -> Unit,
+    onEditRule: (A11yRule) -> Unit,
+    onFinish: () -> Unit
+) {
+    val context = LocalContext.current
 
     // 导入/导出弹窗与 SAF 启动器
     var showExportDialog by remember { mutableStateOf(false) }
@@ -205,7 +266,7 @@ private fun MiuixA11yRuleManagerRoot(
                 val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 val res = A11yRuleRepository.importRuleSetJson(context, raw, merge = importMergeMode)
                 if (res.success) {
-                    rules = A11yRuleRepository.loadRules(context)
+                    onRulesUpdated(A11yRuleRepository.loadRules(context))
                 }
                 Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
             } catch (e: Throwable) {
@@ -223,21 +284,22 @@ private fun MiuixA11yRuleManagerRoot(
         title = "无障碍规则管理",
         onBack = onFinish,
         actions = {
-            MiuixTopBarCircleButton(
-                imageVector = MiuixIcons.Regular.Add,
-                contentDescription = "新建规则",
-                onClick = {
-                    editorSnapshotId = null
-                    editingRule = A11yRule(
-                        id = UUID.randomUUID().toString(),
-                        name = "",
-                        enabled = true,
-                        priority = 95,
-                        isBuiltIn = false
-                    )
-                },
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(end = 14.dp)
-            )
+            ) {
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Help,
+                    contentDescription = "规则编写教程",
+                    onClick = onOpenTutorial
+                )
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Add,
+                    contentDescription = "新建规则",
+                    onClick = onCreateRule
+                )
+            }
         }
     ) { contentPadding, listState ->
         LazyColumn(
@@ -258,19 +320,13 @@ private fun MiuixA11yRuleManagerRoot(
                         title = "启用无障碍规则引擎",
                         summary = "按优先级匹配下方已启用的规则集，命中后自动提取金额/备注/资产/时间",
                         checked = engineEnabled,
-                        onCheckedChange = {
-                            engineEnabled = it
-                            A11yRuleRepository.setRuleEngineEnabled(context, it)
-                        }
+                        onCheckedChange = onEngineEnabledChange
                     )
                     SuperSwitch(
                         title = "保留内置兜底引擎",
                         summary = "当规则集未命中时，自动回退至原有的微信/支付宝内置解析逻辑",
                         checked = legacyFallbackEnabled,
-                        onCheckedChange = {
-                            legacyFallbackEnabled = it
-                            A11yRuleRepository.setLegacyFallbackEnabled(context, it)
-                        }
+                        onCheckedChange = onLegacyFallbackEnabledChange
                     )
                 }
             }
@@ -306,8 +362,7 @@ private fun MiuixA11yRuleManagerRoot(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                editorSnapshotId = null
-                                editingRule = rule
+                                onEditRule(rule)
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -358,7 +413,7 @@ private fun MiuixA11yRuleManagerRoot(
                         top.yukonga.miuix.kmp.basic.Switch(
                             checked = rule.enabled,
                             onCheckedChange = { checked ->
-                                rules = A11yRuleRepository.upsertRule(context, rule.copy(enabled = checked))
+                                onRulesUpdated(A11yRuleRepository.upsertRule(context, rule.copy(enabled = checked)))
                             }
                         )
                     }
@@ -474,7 +529,7 @@ private fun MiuixA11yRuleManagerRoot(
                     onClick = {
                         val res = A11yRuleRepository.importRuleSetJson(context, pasteJsonText, merge = importMergeMode)
                         if (res.success) {
-                            rules = A11yRuleRepository.loadRules(context)
+                            onRulesUpdated(A11yRuleRepository.loadRules(context))
                             showPasteImportDialog = false
                         }
                         Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
@@ -506,7 +561,7 @@ private fun MiuixA11yRuleManagerRoot(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 onClick = {
                     showResetConfirm = false
-                    rules = A11yRuleRepository.resetToDefaults(context)
+                    onRulesUpdated(A11yRuleRepository.resetToDefaults(context))
                     Toast.makeText(context, "已恢复默认规则集", Toast.LENGTH_SHORT).show()
                 },
                 modifier = Modifier.weight(1f)
@@ -1136,6 +1191,142 @@ private fun NodePickItem(node: CapturedNode, onClick: () -> Unit) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun A11yRuleTutorialScreen(onBack: () -> Unit) {
+    MiuixAdaptiveScaffold(
+        title = "无障碍规则编写教程",
+        onBack = onBack
+    ) { paddingValues, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = paddingValues.calculateTopPadding() + 10.dp,
+                bottom = paddingValues.calculateBottomPadding() + 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                A11yTutorialMarkdownCard(
+                    title = "快速上手",
+                    markdown = """
+                        无障碍规则引擎可帮你为任意支付或消费 App 定制自动记账规则，全程**本地离线运行**，只需 4 步即可完成配置：
+
+                        1. 进入 **「设置 → 日志」**，开启 **「无障碍文本抓取」**（请确保系统无障碍权限已开启）。
+                        2. 切到目标 App 的 **支付成功页 / 账单详情页** 停留 1~2 秒，系统会自动留存页面节点快照。
+                        3. 回到 **「无障碍规则管理」** 点击右上角 **`+`**，选择刚抓到的快照，点击 **「从快照点选」** 自动填入包名与字段。
+                        4. 点击 **「用当前快照试跑」**，确认金额、备注、资产与时间无误后保存。
+
+                        > **小贴士**：调试完成后建议关闭「日志 → 无障碍文本抓取」，既省电又保持日志清爽。
+                    """.trimIndent()
+                )
+            }
+
+            item {
+                A11yTutorialMarkdownCard(
+                    title = "触发条件与匹配判定",
+                    markdown = """
+                        ### 一、前置命中条件（须全部满足）
+                        - **应用包名（必填）**：精确匹配目标 App（如微信 `com.tencent.mm`、支付宝 `com.eg.android.AlipayGphone`）。
+                        - **页面类名包含（可选）**：匹配当前页面类名片段（忽略大小写），可将规则精准锁定到「账单详情 / 支付结果」页，避免首页误触。
+                        - **必含文本（逗号分隔）**：页面必须**同时包含**列出的全部关键词（`AND` 关系，如 `支付成功,付款方式`），缺一不可。
+                        - **排除文本（逗号分隔）**：页面只要命中其中**任意一项**（`NOT` 关系，如 `待支付,支付失败,已取消`），立即跳过不触发。
+
+                        ### 二、优先级与防重复冷却
+                        - **优先级与精细度**：多条规则同时命中时，先按 **优先级** 从高到低匹配；优先级相同时，条件越精细（配置了页面类名、必含文本更多、使用锚点/ID 提取）的规则优先命中。
+                        - **冷却时间（秒）**：同一规则在冷却窗口内对**相同金额**只触发一次，防止界面刷新导致连续弹窗。
+                    """.trimIndent()
+                )
+            }
+
+            item {
+                A11yTutorialMarkdownCard(
+                    title = "交易类型与触发方式",
+                    markdown = """
+                        ### 一、交易类型判定
+                        - **支出 / 收入**：固定按所选方向入账。
+                        - **自动判断**：提取的原始金额以 `+` 开头，或页面命中收入关键词（默认 `收款 / 退款 / 已存入 / 转入 / 收到`）时判为 **收入**，否则判为 **支出**。
+
+                        ### 二、触发方式说明
+                        - **`跟随全局`**：遵循「记账助手设置」中的静默开关（关则弹窗确认，开则后台静默入库）。
+                        - **`强制弹窗确认`**：忽略全局静默设置，命中该规则时**始终弹出确认悬浮窗**，适合需人工核对分类或资产的页面。
+                        - **`强制静默入库`**：忽略全局弹窗设置，命中后**直接后台入账**（仍受实时防重复记账保护），适合高频固定场景。
+                    """.trimIndent()
+                )
+            }
+
+            item {
+                A11yTutorialMarkdownCard(
+                    title = "六大字段提取方式详解",
+                    markdown = """
+                        ### 1. `锚点定位`（推荐，最抗改版）
+                        先锁定页面固定标签词（锚点），再读取它旁边的值。支持用 **`|`** 写多个别名（如 `付款方式|支付方式|付款卡`），按 **精确 > 前缀 > 包含** 优先匹配。
+                        - **当 `偏移量 = 1` 时自动执行三层取值**：
+                          1. **同节点后置取值**：如 `实付：18.50` 直接截出 `18.50`；
+                          2. **同行右侧坐标匹配**：按视觉纵坐标抓取同一行右侧节点，免疫布局树乱序；
+                          3. **顺序偏移兜底**：向后数第 `N` 个非空文本节点。
+                        - **负偏移（`-1 ~ -5`）**：支持向上回溯，例如在「付款成功」锚点设 `-1` 抓取上方大字金额。
+
+                        ### 2. `智能主金额`（金额最省心）
+                        无需填锚点或正则，引擎自动扫描全页综合打分：带货币符号（`¥ / ￥ / ${'$'}`）、两位小数、`+/-` 符号与**大字号高节点**优先，并自动屏蔽 `满减 / 优惠 / 折扣 / 积分 / 余额 / 可用额度 / 年份 / 时间` 等干扰数字。
+
+                        ### 3. `智能交易时间`（时间最省心）
+                        自动识别常见日期时间格式（`yyyy-MM-dd HH:mm:ss`、`yyyy/MM/dd HH:mm`、`yyyy年M月d日 HH:mm`、`MM-dd HH:mm` 等）；未识别时自动取当前时间。
+
+                        ### 4. `节点 ID`（高精度）
+                        按控件 `viewIdResourceName` 精确提取（支持完整 ID 或 `:id/xxx` 简写）。若目标节点无 ViewId 或 App 升级混淆了 ID，建议改用 `锚点定位`。
+
+                        ### 5. `全文正则`（复杂文案专用）
+                        在全页文本上执行 Java 正则；包含捕获组 `(...)` 时取第 1 组内容，否则取完整匹配。例如：`实付[¥￥]?\s*([0-9]+(?:\.[0-9]{1,2})?)`。
+
+                        ### 6. `节点序号`（极简兜底）
+                        直接按快照列表第 `N` 个节点取值，若页面多出横幅容易错位，仅建议用于结构极简的弹窗。
+                    """.trimIndent()
+                )
+            }
+
+            item {
+                A11yTutorialMarkdownCard(
+                    title = "二次清洗、分类与避坑建议",
+                    markdown = """
+                        - **二次清洗正则（可选）**：对提取结果再提纯（有 `(...)` 时取第 1 组），如把 `向 瑞幸咖啡(万达店) 付款` 清洗为 `瑞幸咖啡`；留空保留原文。
+                        - **固定一级分类（可选）**：填写后直接归入指定分类；留空则由本地离线向量模型（`bge-small-zh`）与关键字规则自动预测。
+                        - **推荐组合**：金额用 **`智能主金额`** 或 **`锚点定位`**，备注与资产用 **`锚点定位`（`|` 多别名）**，时间用 **`智能交易时间`**，跨版本最稳定。
+                        - **导出分享**：调通的规则可通过列表顶部 **导出 / 导入规则集（JSON）** 备份或分享，内置默认规则随时可一键恢复。
+                    """.trimIndent()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun A11yTutorialMarkdownCard(
+    title: String,
+    markdown: String
+) {
+    val parsed = parseMarkdownAnnotatedString(
+        markdown = markdown,
+        accentColor = MiuixTheme.colorScheme.primary,
+        mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SmallTitle(text = title)
+        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = parsed,
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
             )
         }
     }

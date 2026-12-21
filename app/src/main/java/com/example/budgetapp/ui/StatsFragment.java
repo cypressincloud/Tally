@@ -386,8 +386,14 @@ public class StatsFragment extends Fragment {
         statsPagerAdapter.prefetchAround(StatsPeriodPagerAdapter.CENTER_POSITION);
     }
 
+    private Runnable pendingModeSwitchRunnable;
+
     @Override
     public void onDestroyView() {
+        if (pendingModeSwitchRunnable != null && vpStatsPages != null) {
+            vpStatsPages.removeCallbacks(pendingModeSwitchRunnable);
+            pendingModeSwitchRunnable = null;
+        }
         if (statsPagerAdapter != null) {
             statsPagerAdapter.shutdown();
         }
@@ -1398,12 +1404,30 @@ public class StatsFragment extends Fragment {
         }
 
         rgTimeScope.setOnCheckedChangeListener((group, checkedId) -> {
-            if (checkedId == R.id.rb_year) currentMode = 0;
-            else if (checkedId == R.id.rb_month) currentMode = 1;
-            else if (checkedId == R.id.rb_week) currentMode = 2;
-
-            resetStatsPagerToCurrentDate();
+            int newMode = currentMode;
+            if (checkedId == R.id.rb_year) newMode = 0;
+            else if (checkedId == R.id.rb_month) newMode = 1;
+            else if (checkedId == R.id.rb_week) newMode = 2;
+            if (newMode == currentMode && statsPagerAdapter != null) return;
+            currentMode = newMode;
             updateDateRangeDisplay();
+
+            // 与 MiuixSlidingTabRow 胶囊滑块动画错峰，避免第 0 帧掉帧
+            if (pendingModeSwitchRunnable != null && vpStatsPages != null) {
+                vpStatsPages.removeCallbacks(pendingModeSwitchRunnable);
+            }
+            pendingModeSwitchRunnable = () -> {
+                pendingModeSwitchRunnable = null;
+                if (!isAdded()) return;
+                resetStatsPagerToCurrentDate();
+                observedRangePos = -1;
+                observeCurrentRangeTransactions();
+            };
+            if (vpStatsPages != null) {
+                vpStatsPages.postDelayed(pendingModeSwitchRunnable, 120L);
+            } else {
+                pendingModeSwitchRunnable.run();
+            }
         });
 
         btnPrev.setOnClickListener(v -> {
@@ -1693,6 +1717,13 @@ public class StatsFragment extends Fragment {
     private void updateCharts(Map<Integer, Double> incomeMap, Map<Integer, Double> expenseMap,
                               Map<String, Double> expensePieMap, Map<String, Double> incomePieMap,
                               int maxX, String suffix, String[] customLabels) {
+        updateAboveFoldCharts(incomeMap, expenseMap, expensePieMap, maxX, suffix, customLabels);
+        updateBelowFoldCharts(expensePieMap, incomePieMap);
+    }
+
+    private void updateAboveFoldCharts(Map<Integer, Double> incomeMap, Map<Integer, Double> expenseMap,
+                                       Map<String, Double> expensePieMap,
+                                       int maxX, String suffix, String[] customLabels) {
 
         boolean hasTrendData = !incomeMap.isEmpty() || !expenseMap.isEmpty();
         if (layoutTrend != null) {
@@ -1757,7 +1788,9 @@ public class StatsFragment extends Fragment {
         if (hasExpenseData) {
             updateSinglePieChart(expensePieChart, expensePieMap);
         }
+    }
 
+    private void updateBelowFoldCharts(Map<String, Double> expensePieMap, Map<String, Double> incomePieMap) {
         double totalIncome = 0;
         for (Double val : incomePieMap.values()) totalIncome += val;
 
@@ -2431,78 +2464,114 @@ public class StatsFragment extends Fragment {
         }
     }
 
-    private void bindStatsPageViewHolder(StatsPageViewHolder vh, int position, LocalDate periodDate, List<Transaction> pageTransactions) {
-        if (!isAdded() || getContext() == null) return;
+    private void bindStatsPageViewHolder(StatsPageViewHolder vh, int position, StatsPageModel model) {
+        if (!isAdded() || getContext() == null || model == null) return;
+        vh.cancelDeferredBind();
+        final int bindGen = vh.bindGeneration;
+
+        if (model.transactions.isEmpty()) {
+            vh.layoutOverview.setVisibility(View.GONE);
+            vh.layoutTrend.setVisibility(View.GONE);
+            vh.layoutExpense.setVisibility(View.GONE);
+            vh.tvIncomeTitle.setVisibility(View.GONE);
+            vh.incomePieChart.setVisibility(View.GONE);
+            vh.layoutTopExpenses.setVisibility(View.GONE);
+            vh.layoutFrequentPlaces.setVisibility(View.GONE);
+            if (vh.layoutTags != null) vh.layoutTags.setVisibility(View.GONE);
+            vh.layoutHabits.setVisibility(View.GONE);
+            vh.layoutSummary.setVisibility(View.GONE);
+            vh.cardStatsEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+
         LocalDate savedDate = this.selectedDate;
         List<Transaction> savedTx = this.allTransactions;
 
-        List<Transaction> safeTx = pageTransactions != null ? pageTransactions : Collections.emptyList();
+        LocalDate periodDate = model.periodDate;
+        List<Transaction> safeTx = model.transactions;
         this.selectedDate = periodDate;
         this.allTransactions = safeTx;
         this.layoutTrend = vh.layoutTrend;
         this.layoutExpense = vh.layoutExpense;
-        this.layoutSummary = vh.layoutSummary;
         this.lineChart = vh.lineChart;
         this.expensePieChart = vh.expensePieChart;
-        this.incomePieChart = vh.incomePieChart;
-        this.tvIncomeTitle = vh.tvIncomeTitle;
-        this.tvSummaryTitle = vh.tvSummaryTitle;
-        this.tvSummaryContent = vh.tvSummaryContent;
-        this.dividerIncome = vh.dividerIncome;
-        this.tvIncomeSummaryTitle = vh.tvIncomeSummaryTitle;
-        this.tvIncomeSummaryContent = vh.tvIncomeSummaryContent;
-        this.dividerOvertime = vh.dividerOvertime;
-        this.tvOvertimeContent = vh.tvOvertimeContent;
-        this.cardSummary = vh.cardSummary;
         this.markerView = vh.markerView;
 
-        refreshData();
-
-        // 按板块管理开关应用显隐
+        // 第 1 帧（首屏可见区）：仅绑定「周期概览 + 趋势折线图 + 支出饼图」，极致缩短首次切 Tab 与切模式耗时
+        bindOverviewSection(vh, position, model);
+        updateAboveFoldCharts(
+                model.incomeMap,
+                model.expenseMap,
+                model.expensePieCats,
+                model.maxX,
+                model.suffix,
+                model.customLabels
+        );
         if (!isSectionEnabled(KEY_SEC_TREND)) vh.layoutTrend.setVisibility(View.GONE);
         if (!isSectionEnabled(KEY_SEC_EXPENSE_PIE)) vh.layoutExpense.setVisibility(View.GONE);
-        if (!isSectionEnabled(KEY_SEC_INCOME_PIE)) {
-            vh.tvIncomeTitle.setVisibility(View.GONE);
-            vh.incomePieChart.setVisibility(View.GONE);
-        }
-        if (!isSectionEnabled(KEY_SEC_SUMMARY)) vh.layoutSummary.setVisibility(View.GONE);
-
-        // 绑定新增板块
-        bindOverviewSection(vh, position, periodDate, safeTx);
-        bindTopExpensesSection(vh, safeTx);
-        bindFrequentPlacesSection(vh, safeTx);
-        bindTagsSection(vh, safeTx);
-        bindHabitsSection(vh, periodDate, safeTx);
-
-        boolean allEmpty = (vh.layoutOverview.getVisibility() != View.VISIBLE)
-                && (vh.layoutTrend.getVisibility() != View.VISIBLE)
-                && (vh.layoutExpense.getVisibility() != View.VISIBLE)
-                && (vh.incomePieChart.getVisibility() != View.VISIBLE)
-                && (vh.layoutTopExpenses.getVisibility() != View.VISIBLE)
-                && (vh.layoutFrequentPlaces.getVisibility() != View.VISIBLE)
-                && (vh.layoutTags == null || vh.layoutTags.getVisibility() != View.VISIBLE)
-                && (vh.layoutHabits.getVisibility() != View.VISIBLE)
-                && (vh.layoutSummary.getVisibility() != View.VISIBLE);
-        vh.cardStatsEmpty.setVisibility(allEmpty ? View.VISIBLE : View.GONE);
+        vh.cardStatsEmpty.setVisibility(View.GONE);
 
         this.selectedDate = savedDate;
         this.allTransactions = savedTx;
+
+        // 第 2 帧（首屏外板块分帧懒绑定）：错峰 55ms 绑定收入饼图、大额 Top5、高频去处、场景标签、消费习惯与文字总结
+        vh.pendingDeferredBind = () -> {
+            vh.pendingDeferredBind = null;
+            if (!isAdded() || getContext() == null || vh.bindGeneration != bindGen) return;
+
+            LocalDate prevDate = this.selectedDate;
+            List<Transaction> prevTx = this.allTransactions;
+            this.selectedDate = model.periodDate;
+            this.allTransactions = model.transactions;
+            this.layoutSummary = vh.layoutSummary;
+            this.incomePieChart = vh.incomePieChart;
+            this.tvIncomeTitle = vh.tvIncomeTitle;
+            this.tvSummaryTitle = vh.tvSummaryTitle;
+            this.tvSummaryContent = vh.tvSummaryContent;
+            this.dividerIncome = vh.dividerIncome;
+            this.tvIncomeSummaryTitle = vh.tvIncomeSummaryTitle;
+            this.tvIncomeSummaryContent = vh.tvIncomeSummaryContent;
+            this.dividerOvertime = vh.dividerOvertime;
+            this.tvOvertimeContent = vh.tvOvertimeContent;
+            this.cardSummary = vh.cardSummary;
+
+            updateBelowFoldCharts(model.expensePieCats, model.incomePieCats);
+            if (!isSectionEnabled(KEY_SEC_INCOME_PIE)) {
+                vh.tvIncomeTitle.setVisibility(View.GONE);
+                vh.incomePieChart.setVisibility(View.GONE);
+            }
+            if (!isSectionEnabled(KEY_SEC_SUMMARY)) vh.layoutSummary.setVisibility(View.GONE);
+
+            bindTopExpensesSection(vh, model);
+            bindFrequentPlacesSection(vh, model);
+            bindTagsSection(vh, model);
+            bindHabitsSection(vh, model);
+
+            boolean allEmpty = (vh.layoutOverview.getVisibility() != View.VISIBLE)
+                    && (vh.layoutTrend.getVisibility() != View.VISIBLE)
+                    && (vh.layoutExpense.getVisibility() != View.VISIBLE)
+                    && (vh.incomePieChart.getVisibility() != View.VISIBLE)
+                    && (vh.layoutTopExpenses.getVisibility() != View.VISIBLE)
+                    && (vh.layoutFrequentPlaces.getVisibility() != View.VISIBLE)
+                    && (vh.layoutTags == null || vh.layoutTags.getVisibility() != View.VISIBLE)
+                    && (vh.layoutHabits.getVisibility() != View.VISIBLE)
+                    && (vh.layoutSummary.getVisibility() != View.VISIBLE);
+            vh.cardStatsEmpty.setVisibility(allEmpty ? View.VISIBLE : View.GONE);
+
+            this.selectedDate = prevDate;
+            this.allTransactions = prevTx;
+        };
+        vh.itemView.postDelayed(vh.pendingDeferredBind, 55L);
     }
 
-    private void bindOverviewSection(StatsPageViewHolder vh, int position, LocalDate periodDate, List<Transaction> pageTx) {
-        if (!isSectionEnabled(KEY_SEC_OVERVIEW) || pageTx.isEmpty()) {
+    private void bindOverviewSection(StatsPageViewHolder vh, int position, StatsPageModel model) {
+        if (!isSectionEnabled(KEY_SEC_OVERVIEW) || model.transactions.isEmpty()) {
             vh.layoutOverview.setVisibility(View.GONE);
             return;
         }
-        double expense = 0;
-        double income = 0;
-        for (Transaction t : pageTx) {
-            if (t.type == 0) {
-                expense += t.getEffectiveAmount();
-            } else if (t.type == 1 && !"加班".equals(t.category)) {
-                income += t.amount;
-            }
-        }
+        LocalDate periodDate = model.periodDate;
+        double expense = model.totalExpense;
+        double income = model.totalIncome;
         if (expense <= 0.001 && income <= 0.001) {
             vh.layoutOverview.setVisibility(View.GONE);
             return;
@@ -2511,9 +2580,14 @@ public class StatsFragment extends Fragment {
 
         if (vh.tvStatsAmortizeToggle != null) {
             if (currentMode == 2) {
-                vh.tvStatsAmortizeToggle.setVisibility(View.GONE);
+                // 使用 INVISIBLE 占位，保证「周」与「月 / 年」的周期概览卡片高度完全一致，切换时不上下跳动
+                vh.tvStatsAmortizeToggle.setVisibility(View.INVISIBLE);
+                vh.tvStatsAmortizeToggle.setClickable(false);
+                vh.tvStatsAmortizeToggle.setEnabled(false);
             } else {
                 vh.tvStatsAmortizeToggle.setVisibility(View.VISIBLE);
+                vh.tvStatsAmortizeToggle.setClickable(true);
+                vh.tvStatsAmortizeToggle.setEnabled(true);
                 Context ctx = requireContext();
                 int accent = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.app_blue);
                 int muted = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.text_secondary);
@@ -2580,23 +2654,19 @@ public class StatsFragment extends Fragment {
         int colorIncome = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.income_red);
         int colorSecondary = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(requireContext(), R.color.text_secondary);
 
-        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewExpense, String.format(Locale.CHINA, "%.2f", expense));
+        vh.tvOverviewExpense.setText(String.format(Locale.CHINA, "%.2f", expense));
         vh.tvOverviewExpense.setTextColor(colorExpense);
-        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewIncome, String.format(Locale.CHINA, "%.2f", income));
+        vh.tvOverviewIncome.setText(String.format(Locale.CHINA, "%.2f", income));
         vh.tvOverviewIncome.setTextColor(colorIncome);
-        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewBalance, String.format(Locale.CHINA, "%s%.2f", balance >= 0 ? "+" : "", balance));
+        vh.tvOverviewBalance.setText(String.format(Locale.CHINA, "%s%.2f", balance >= 0 ? "+" : "", balance));
         vh.tvOverviewBalance.setTextColor(balance >= 0 ? colorIncome : colorExpense);
-        com.example.budgetapp.miuix.MiuixViewStyler.setAnimatedMoneyText(vh.tvOverviewDailyAvg, String.format(Locale.CHINA, "%.2f", dailyAvg));
+        vh.tvOverviewDailyAvg.setText(String.format(Locale.CHINA, "%.2f", dailyAvg));
 
-        // 环比上周期（直接复用后台预取缓存的 position - 1）
-        List<Transaction> prevTx = statsPagerAdapter != null ? statsPagerAdapter.getCachedPageData(position - 1) : null;
-        if (prevTx != null) {
-            double prevExp = 0;
-            double prevInc = 0;
-            for (Transaction t : prevTx) {
-                if (t.type == 0) prevExp += t.getEffectiveAmount();
-                else if (t.type == 1 && !"加班".equals(t.category)) prevInc += t.amount;
-            }
+        // 环比上周期（直接读取后台预聚合模型的 O(1) 汇总，无需遍历上周期账单）
+        StatsPageModel prevModel = statsPagerAdapter != null ? statsPagerAdapter.getCachedPageModel(position - 1) : null;
+        if (prevModel != null) {
+            double prevExp = prevModel.totalExpense;
+            double prevInc = prevModel.totalIncome;
             if (prevExp > 0.01) {
                 double pct = ((expense - prevExp) / prevExp) * 100.0;
                 int momColor = pct <= 0 ? colorExpense : colorIncome;
@@ -2635,23 +2705,17 @@ public class StatsFragment extends Fragment {
         tv.setPadding(Math.round(6f * d), Math.round(2f * d), Math.round(6f * d), Math.round(2f * d));
     }
 
-    private void bindTopExpensesSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+    private void bindTopExpensesSection(StatsPageViewHolder vh, StatsPageModel model) {
         if (!isSectionEnabled(KEY_SEC_TOP_EXPENSES)) {
             vh.layoutTopExpenses.setVisibility(View.GONE);
             return;
         }
-        List<Transaction> expenses = new ArrayList<>();
-        for (Transaction t : pageTx) {
-            if (t.type == 0 && t.getEffectiveAmount() > 0.004) {
-                expenses.add(t);
-            }
-        }
+        List<Transaction> expenses = model.topExpenses;
         if (expenses.isEmpty()) {
             vh.layoutTopExpenses.setVisibility(View.GONE);
             return;
         }
-        Collections.sort(expenses, (a, b) -> Double.compare(b.getEffectiveAmount(), a.getEffectiveAmount()));
-        int count = Math.min(5, expenses.size());
+        int count = expenses.size();
         vh.layoutTopExpenses.setVisibility(View.VISIBLE);
         vh.llTopExpensesContainer.removeAllViews();
 
@@ -2752,7 +2816,7 @@ public class StatsFragment extends Fragment {
         }
     }
 
-    private String extractMerchantName(Transaction t) {
+    private static String extractMerchantName(Transaction t) {
         String raw = (t.remark != null && !t.remark.trim().isEmpty())
                 ? t.remark.trim()
                 : (t.note != null ? t.note.trim() : "");
@@ -2772,43 +2836,18 @@ public class StatsFragment extends Fragment {
         return cleaned;
     }
 
-    private void bindTagsSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+    private void bindTagsSection(StatsPageViewHolder vh, StatsPageModel model) {
         if (vh.layoutTags == null || vh.llTagsContainer == null) return;
         if (!isSectionEnabled(KEY_SEC_TAGS)) {
             vh.layoutTags.setVisibility(View.GONE);
             return;
         }
-        Map<String, int[]> countMap = new HashMap<>();
-        Map<String, Double> sumMap = new HashMap<>();
-        for (Transaction t : pageTx) {
-            if (!t.hasTags()) continue;
-            List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(t.tags);
-            if (tagList.isEmpty()) continue;
-            double contribution = (t.type == 0) ? t.getEffectiveAmount() : 0.0;
-            for (String tag : tagList) {
-                int[] cnt = countMap.get(tag);
-                if (cnt == null) {
-                    countMap.put(tag, new int[]{1});
-                    sumMap.put(tag, contribution);
-                } else {
-                    cnt[0]++;
-                    sumMap.put(tag, sumMap.getOrDefault(tag, 0.0) + contribution);
-                }
-            }
-        }
-        if (countMap.isEmpty()) {
+        List<TagStat> topTags = model.topTags;
+        if (topTags.isEmpty()) {
             vh.layoutTags.setVisibility(View.GONE);
             return;
         }
-        List<String> tags = new ArrayList<>(countMap.keySet());
-        Collections.sort(tags, (a, b) -> {
-            double sa = sumMap.getOrDefault(a, 0.0);
-            double sb = sumMap.getOrDefault(b, 0.0);
-            int cmp = Double.compare(sb, sa);
-            if (cmp != 0) return cmp;
-            return Integer.compare(countMap.get(b)[0], countMap.get(a)[0]);
-        });
-        int count = Math.min(5, tags.size());
+        int count = topTags.size();
         vh.layoutTags.setVisibility(View.VISIBLE);
         vh.llTagsContainer.removeAllViews();
 
@@ -2821,9 +2860,10 @@ public class StatsFragment extends Fragment {
         int dividerColor = androidx.core.graphics.ColorUtils.setAlphaComponent(textSecondary, 35);
 
         for (int i = 0; i < count; i++) {
-            final String tagName = tags.get(i);
-            int times = countMap.get(tagName)[0];
-            double totalExp = sumMap.getOrDefault(tagName, 0.0);
+            final TagStat stat = topTags.get(i);
+            final String tagName = stat.tag;
+            int times = stat.count;
+            double totalExp = stat.total;
 
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2871,39 +2911,18 @@ public class StatsFragment extends Fragment {
         }
     }
 
-    private void bindFrequentPlacesSection(StatsPageViewHolder vh, List<Transaction> pageTx) {
+    private void bindFrequentPlacesSection(StatsPageViewHolder vh, StatsPageModel model) {
         if (!isSectionEnabled(KEY_SEC_FREQUENT_PLACES)) {
             vh.layoutFrequentPlaces.setVisibility(View.GONE);
             return;
         }
-        Map<String, int[]> countMap = new HashMap<>();
-        Map<String, Double> sumMap = new HashMap<>();
-        for (Transaction t : pageTx) {
-            if (t.type != 0 || t.getEffectiveAmount() <= 0.004) continue;
-            String place = extractMerchantName(t);
-            if (place.isEmpty()) continue;
-            int[] cnt = countMap.get(place);
-            if (cnt == null) {
-                countMap.put(place, new int[]{1});
-                sumMap.put(place, t.getEffectiveAmount());
-            } else {
-                cnt[0]++;
-                sumMap.put(place, sumMap.getOrDefault(place, 0.0) + t.getEffectiveAmount());
-            }
-        }
-        if (countMap.isEmpty()) {
+        List<PlaceStat> topPlaces = model.topPlaces;
+        if (topPlaces.isEmpty()) {
             vh.layoutFrequentPlaces.setVisibility(View.GONE);
             return;
         }
 
-        List<String> places = new ArrayList<>(countMap.keySet());
-        Collections.sort(places, (a, b) -> {
-            int cmp = Integer.compare(countMap.get(b)[0], countMap.get(a)[0]);
-            if (cmp != 0) return cmp;
-            return Double.compare(sumMap.getOrDefault(b, 0.0), sumMap.getOrDefault(a, 0.0));
-        });
-
-        int count = Math.min(5, places.size());
+        int count = topPlaces.size();
         vh.layoutFrequentPlaces.setVisibility(View.VISIBLE);
         vh.llFrequentPlacesContainer.removeAllViews();
 
@@ -2916,9 +2935,10 @@ public class StatsFragment extends Fragment {
         int dividerColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(ctx, R.color.divider);
 
         for (int i = 0; i < count; i++) {
-            String place = places.get(i);
-            int visits = countMap.get(place)[0];
-            double total = sumMap.getOrDefault(place, 0.0);
+            PlaceStat ps = topPlaces.get(i);
+            String place = ps.name;
+            int visits = ps.count;
+            double total = ps.total;
             double avg = visits > 0 ? total / visits : 0.0;
 
             LinearLayout row = new LinearLayout(ctx);
@@ -2986,15 +3006,12 @@ public class StatsFragment extends Fragment {
         }
     }
 
-    private void bindHabitsSection(StatsPageViewHolder vh, LocalDate periodDate, List<Transaction> pageTx) {
+    private void bindHabitsSection(StatsPageViewHolder vh, StatsPageModel model) {
         if (!isSectionEnabled(KEY_SEC_HABITS)) {
             vh.layoutHabits.setVisibility(View.GONE);
             return;
         }
-        double totalExpense = 0;
-        for (Transaction t : pageTx) {
-            if (t.type == 0 && t.getEffectiveAmount() > 0.004) totalExpense += t.getEffectiveAmount();
-        }
+        double totalExpense = model.habitTotalExpense;
         if (totalExpense <= 0.001) {
             vh.layoutHabits.setVisibility(View.GONE);
             return;
@@ -3002,9 +3019,8 @@ public class StatsFragment extends Fragment {
 
         vh.layoutHabits.setVisibility(View.VISIBLE);
         Context ctx = requireContext();
-        ZoneId zone = ZoneId.systemDefault();
 
-        if (currentMode == 0) {
+        if (model.mode == 0) {
             // 年视图：GitHub 贡献格子风格 365 天年度消费热力图
             vh.tvHabitsTitle.setText("年度消费热力图");
             vh.yearHeatmapView.setVisibility(View.VISIBLE);
@@ -3012,17 +3028,9 @@ public class StatsFragment extends Fragment {
             vh.llTimeSlotsContainer.setVisibility(View.GONE);
             vh.tvHabitsInsight.setVisibility(View.GONE);
 
-            Map<LocalDate, Double> dailyMap = new HashMap<>();
-            double maxDay = 0;
-            for (Transaction t : pageTx) {
-                if (t.type == 0 && t.getEffectiveAmount() > 0.004) {
-                    LocalDate d = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
-                    double next = dailyMap.getOrDefault(d, 0.0) + t.getEffectiveAmount();
-                    dailyMap.put(d, next);
-                    if (next > maxDay) maxDay = next;
-                }
-            }
-            vh.yearHeatmapView.setYearData(periodDate.getYear(), dailyMap);
+            Map<LocalDate, Double> dailyMap = model.yearDailyMap;
+            double maxDay = model.yearMaxDay;
+            vh.yearHeatmapView.setYearData(model.periodDate.getYear(), dailyMap);
             vh.tvHeatmapSummary.setText(String.format(Locale.CHINA,
                     "全年有消费记录 %d 天 · 单日最高 %.2f 元", dailyMap.size(), maxDay));
         } else {
@@ -3033,20 +3041,9 @@ public class StatsFragment extends Fragment {
             vh.llTimeSlotsContainer.setVisibility(View.VISIBLE);
             vh.tvHabitsInsight.setVisibility(View.VISIBLE);
 
-            double[] slotSums = new double[4]; // 0:早晨(5-11), 1:午间(11-15), 2:晚间(15-22), 3:深夜(22-5)
-            int[] slotCounts = new int[4];
+            double[] slotSums = model.slotSums;
+            int[] slotCounts = model.slotCounts;
             final String[] slotNames = {"早晨 (05-11)", "午间 (11-15)", "晚间 (15-22)", "深夜 (22-05)"};
-            for (Transaction t : pageTx) {
-                if (t.type != 0 || t.getEffectiveAmount() <= 0.004) continue;
-                int hour = Instant.ofEpochMilli(t.date).atZone(zone).getHour();
-                int idx;
-                if (hour >= 5 && hour < 11) idx = 0;
-                else if (hour >= 11 && hour < 15) idx = 1;
-                else if (hour >= 15 && hour < 22) idx = 2;
-                else idx = 3;
-                slotSums[idx] += t.getEffectiveAmount();
-                slotCounts[idx]++;
-            }
 
             vh.llTimeSlotsContainer.removeAllViews();
             float density = getResources().getDisplayMetrics().density;
@@ -3171,6 +3168,17 @@ public class StatsFragment extends Fragment {
         final TextView tvOvertimeContent;
         final LinearLayout cardSummary;
         CustomMarkerView markerView;
+        int appliedThemeKey = -1;
+        Runnable pendingDeferredBind;
+        int bindGeneration = 0;
+
+        void cancelDeferredBind() {
+            bindGeneration++;
+            if (pendingDeferredBind != null) {
+                itemView.removeCallbacks(pendingDeferredBind);
+                pendingDeferredBind = null;
+            }
+        }
 
         StatsPageViewHolder(@NonNull View root) {
             super(root);
@@ -3223,6 +3231,313 @@ public class StatsFragment extends Fragment {
         }
     }
 
+    static final class PlaceStat {
+        final String name;
+        final int count;
+        final double total;
+        PlaceStat(String name, int count, double total) {
+            this.name = name;
+            this.count = count;
+            this.total = total;
+        }
+    }
+
+    static final class TagStat {
+        final String tag;
+        final int count;
+        final double total;
+        TagStat(String tag, int count, double total) {
+            this.tag = tag;
+            this.count = count;
+            this.total = total;
+        }
+    }
+
+    /**
+     * 后台线程单次遍历预聚合的不可变统计页数据模型：
+     * 包含趋势图、收支饼图、总收支、大额 Top5、高频去处 Top5、场景标签 Top5、热力图/时段分布，
+     * 主线程 bind 时零全量遍历、零排序、零正则清洗。
+     */
+    static final class StatsPageModel {
+        final List<Transaction> transactions;
+        final int mode;
+        final LocalDate periodDate;
+        final int maxX;
+        final String suffix;
+        final String[] customLabels;
+        final Map<Integer, Double> incomeMap;
+        final Map<Integer, Double> expenseMap;
+        final Map<String, Double> expensePieCats;
+        final Map<String, Double> incomePieCats;
+        final double totalExpense;
+        final double totalIncome;
+        final double habitTotalExpense;
+        final List<Transaction> topExpenses;
+        final List<PlaceStat> topPlaces;
+        final List<TagStat> topTags;
+        final Map<LocalDate, Double> yearDailyMap;
+        final double yearMaxDay;
+        final double[] slotSums;
+        final int[] slotCounts;
+
+        StatsPageModel(
+                List<Transaction> transactions,
+                int mode,
+                LocalDate periodDate,
+                int maxX,
+                String suffix,
+                String[] customLabels,
+                Map<Integer, Double> incomeMap,
+                Map<Integer, Double> expenseMap,
+                Map<String, Double> expensePieCats,
+                Map<String, Double> incomePieCats,
+                double totalExpense,
+                double totalIncome,
+                double habitTotalExpense,
+                List<Transaction> topExpenses,
+                List<PlaceStat> topPlaces,
+                List<TagStat> topTags,
+                Map<LocalDate, Double> yearDailyMap,
+                double yearMaxDay,
+                double[] slotSums,
+                int[] slotCounts
+        ) {
+            this.transactions = transactions;
+            this.mode = mode;
+            this.periodDate = periodDate;
+            this.maxX = maxX;
+            this.suffix = suffix;
+            this.customLabels = customLabels;
+            this.incomeMap = incomeMap;
+            this.expenseMap = expenseMap;
+            this.expensePieCats = expensePieCats;
+            this.incomePieCats = incomePieCats;
+            this.totalExpense = totalExpense;
+            this.totalIncome = totalIncome;
+            this.habitTotalExpense = habitTotalExpense;
+            this.topExpenses = topExpenses;
+            this.topPlaces = topPlaces;
+            this.topTags = topTags;
+            this.yearDailyMap = yearDailyMap;
+            this.yearMaxDay = yearMaxDay;
+            this.slotSums = slotSums;
+            this.slotCounts = slotCounts;
+        }
+    }
+
+    private static final android.util.LruCache<String, StatsPageModel> SHARED_STATS_PAGE_CACHE =
+            new android.util.LruCache<>(36);
+
+    private static String buildSharedStatsCacheKey(long ledgerId, boolean amortize, int mode, @NonNull LocalDate d) {
+        String amortTag = (amortize && mode != 2) ? "A" : "C";
+        String periodTag;
+        if (mode == 0) {
+            periodTag = "Y_" + d.getYear();
+        } else if (mode == 2) {
+            LocalDate mon = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            periodTag = "W_" + mon.getYear() + "_" + mon.getDayOfYear();
+        } else {
+            periodTag = "M_" + d.getYear() + "_" + d.getMonthValue();
+        }
+        return ledgerId + "|" + amortTag + "|" + periodTag;
+    }
+
+    /**
+     * 供首页首帧绘制完毕后的 IdleHandler 调用：在后台线程池静默预热统计模块当月缓存，
+     * 用户首次点击底部「统计」Tab 时直接命中内存缓存秒出图。
+     */
+    public static void warmCurrentPeriodAsync(@NonNull Context context) {
+        final Context appCtx = context.getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+            try {
+                LocalDate today = LocalDate.now();
+                int defaultMode = 1; // 默认月视图
+                long ledgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appCtx);
+                String key = buildSharedStatsCacheKey(ledgerId, false, defaultMode, today);
+                synchronized (SHARED_STATS_PAGE_CACHE) {
+                    if (SHARED_STATS_PAGE_CACHE.get(key) != null) return;
+                }
+                ZoneId zone = ZoneId.systemDefault();
+                long start = today.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli();
+                long end = today.withDayOfMonth(today.lengthOfMonth()).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
+                List<Transaction> result = com.example.budgetapp.database.AppDatabase.getDatabase(appCtx)
+                        .transactionDao()
+                        .getFilteredTransactionsByLedgerSync(start, end, null, null, null, null, null, ledgerId);
+                List<Transaction> safe = result != null ? result : Collections.emptyList();
+                StatsPageModel model = computeStatsPageModel(defaultMode, today, safe);
+                synchronized (SHARED_STATS_PAGE_CACHE) {
+                    if (SHARED_STATS_PAGE_CACHE.get(key) == null) {
+                        SHARED_STATS_PAGE_CACHE.put(key, model);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private static StatsPageModel computeStatsPageModel(int targetMode, @NonNull LocalDate periodDate, @NonNull List<Transaction> rawTx) {
+        List<Transaction> safeTx = Collections.unmodifiableList(new ArrayList<>(rawTx));
+        ZoneId zone = ZoneId.systemDefault();
+
+        int maxX;
+        String suffix;
+        String[] customLabels;
+        int targetYear = periodDate.getYear();
+        int targetMonth = periodDate.getMonthValue();
+        LocalDate startOfWeek = null;
+        LocalDate endOfWeek = null;
+        if (targetMode == 0) {
+            maxX = 12;
+            suffix = "月";
+            customLabels = null;
+        } else if (targetMode == 1) {
+            maxX = periodDate.lengthOfMonth();
+            suffix = "日";
+            customLabels = null;
+        } else {
+            maxX = 7;
+            suffix = "";
+            customLabels = new String[]{"", "周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+            startOfWeek = periodDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+            endOfWeek = periodDate.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+        }
+
+        Map<Integer, Double> incomeMap = new HashMap<>();
+        Map<Integer, Double> expenseMap = new HashMap<>();
+        Map<String, Double> expensePieCats = new HashMap<>();
+        Map<String, Double> incomePieCats = new HashMap<>();
+
+        double totalExpense = 0.0;
+        double totalIncome = 0.0;
+        double habitTotalExpense = 0.0;
+
+        List<Transaction> expenseList = new ArrayList<>();
+        Map<String, int[]> placeCountMap = new HashMap<>();
+        Map<String, Double> placeSumMap = new HashMap<>();
+        Map<String, int[]> tagCountMap = new HashMap<>();
+        Map<String, Double> tagSumMap = new HashMap<>();
+        Map<LocalDate, Double> yearDailyMap = targetMode == 0 ? new HashMap<>() : Collections.emptyMap();
+        double yearMaxDay = 0.0;
+        double[] slotSums = new double[4];
+        int[] slotCounts = new int[4];
+
+        for (Transaction t : safeTx) {
+            java.time.ZonedDateTime zdt = Instant.ofEpochMilli(t.date).atZone(zone);
+            LocalDate d = zdt.toLocalDate();
+
+            int idx = -1;
+            if (targetMode == 0) {
+                if (d.getYear() == targetYear) idx = d.getMonthValue();
+            } else if (targetMode == 1) {
+                if (d.getYear() == targetYear && d.getMonthValue() == targetMonth) idx = d.getDayOfMonth();
+            } else {
+                if (!d.isBefore(startOfWeek) && !d.isAfter(endOfWeek)) idx = d.getDayOfWeek().getValue();
+            }
+
+            if (t.type == 1) {
+                if (!"加班".equals(t.category)) {
+                    totalIncome += t.amount;
+                    if (idx != -1) {
+                        incomeMap.put(idx, incomeMap.getOrDefault(idx, 0.0) + t.amount);
+                        incomePieCats.put(t.category, incomePieCats.getOrDefault(t.category, 0.0) + t.amount);
+                    }
+                }
+            } else if (t.type == 0) {
+                double eff = t.getEffectiveAmount();
+                totalExpense += eff;
+                if (idx != -1) {
+                    expenseMap.put(idx, expenseMap.getOrDefault(idx, 0.0) + eff);
+                    expensePieCats.put(t.category, expensePieCats.getOrDefault(t.category, 0.0) + eff);
+                }
+                if (eff > 0.004) {
+                    habitTotalExpense += eff;
+                    expenseList.add(t);
+
+                    String place = extractMerchantName(t);
+                    if (!place.isEmpty()) {
+                        int[] cnt = placeCountMap.get(place);
+                        if (cnt == null) {
+                            placeCountMap.put(place, new int[]{1});
+                            placeSumMap.put(place, eff);
+                        } else {
+                            cnt[0]++;
+                            placeSumMap.put(place, placeSumMap.getOrDefault(place, 0.0) + eff);
+                        }
+                    }
+
+                    if (targetMode == 0) {
+                        double next = yearDailyMap.getOrDefault(d, 0.0) + eff;
+                        yearDailyMap.put(d, next);
+                        if (next > yearMaxDay) yearMaxDay = next;
+                    } else {
+                        int hour = zdt.getHour();
+                        int sIdx;
+                        if (hour >= 5 && hour < 11) sIdx = 0;
+                        else if (hour >= 11 && hour < 15) sIdx = 1;
+                        else if (hour >= 15 && hour < 22) sIdx = 2;
+                        else sIdx = 3;
+                        slotSums[sIdx] += eff;
+                        slotCounts[sIdx]++;
+                    }
+                }
+            }
+
+            if (t.hasTags()) {
+                List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(t.tags);
+                if (!tagList.isEmpty()) {
+                    double contribution = (t.type == 0) ? t.getEffectiveAmount() : 0.0;
+                    for (String tag : tagList) {
+                        int[] cnt = tagCountMap.get(tag);
+                        if (cnt == null) {
+                            tagCountMap.put(tag, new int[]{1});
+                            tagSumMap.put(tag, contribution);
+                        } else {
+                            cnt[0]++;
+                            tagSumMap.put(tag, tagSumMap.getOrDefault(tag, 0.0) + contribution);
+                        }
+                    }
+                }
+            }
+        }
+
+        Collections.sort(expenseList, (a, b) -> Double.compare(b.getEffectiveAmount(), a.getEffectiveAmount()));
+        List<Transaction> topExpenses = expenseList.size() > 5
+                ? new ArrayList<>(expenseList.subList(0, 5))
+                : expenseList;
+
+        List<String> placeKeys = new ArrayList<>(placeCountMap.keySet());
+        Collections.sort(placeKeys, (a, b) -> {
+            int cmp = Integer.compare(placeCountMap.get(b)[0], placeCountMap.get(a)[0]);
+            if (cmp != 0) return cmp;
+            return Double.compare(placeSumMap.getOrDefault(b, 0.0), placeSumMap.getOrDefault(a, 0.0));
+        });
+        List<PlaceStat> topPlaces = new ArrayList<>(Math.min(5, placeKeys.size()));
+        for (int i = 0; i < Math.min(5, placeKeys.size()); i++) {
+            String p = placeKeys.get(i);
+            topPlaces.add(new PlaceStat(p, placeCountMap.get(p)[0], placeSumMap.getOrDefault(p, 0.0)));
+        }
+
+        List<String> tagKeys = new ArrayList<>(tagCountMap.keySet());
+        Collections.sort(tagKeys, (a, b) -> {
+            int cmp = Double.compare(tagSumMap.getOrDefault(b, 0.0), tagSumMap.getOrDefault(a, 0.0));
+            if (cmp != 0) return cmp;
+            return Integer.compare(tagCountMap.get(b)[0], tagCountMap.get(a)[0]);
+        });
+        List<TagStat> topTags = new ArrayList<>(Math.min(5, tagKeys.size()));
+        for (int i = 0; i < Math.min(5, tagKeys.size()); i++) {
+            String tg = tagKeys.get(i);
+            topTags.add(new TagStat(tg, tagCountMap.get(tg)[0], tagSumMap.getOrDefault(tg, 0.0)));
+        }
+
+        return new StatsPageModel(
+                safeTx, targetMode, periodDate, maxX, suffix, customLabels,
+                incomeMap, expenseMap, expensePieCats, incomePieCats,
+                totalExpense, totalIncome, habitTotalExpense,
+                topExpenses, topPlaces, topTags,
+                yearDailyMap, yearMaxDay, slotSums, slotCounts
+        );
+    }
+
     public final class StatsPeriodPagerAdapter extends RecyclerView.Adapter<StatsPageViewHolder> {
         static final int CENTER_POSITION = 5000;
         static final int TOTAL_PAGES = 10000;
@@ -3230,8 +3545,11 @@ public class StatsFragment extends Fragment {
         private final Context appContext;
         private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         private final java.util.concurrent.ExecutorService prefetchExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
-        private final java.util.concurrent.ConcurrentHashMap<Integer, List<Transaction>> pageCache = new java.util.concurrent.ConcurrentHashMap<>();
-        private final Set<Integer> inFlight = Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+        // 共享按 (ledgerId, amortize, mode, periodKey) 分桶的 LRU 缓存：支持首页空闲预热 + 切换年/月/周零清空
+        private final android.util.LruCache<String, StatsPageModel> pageCache = SHARED_STATS_PAGE_CACHE;
+        private final Set<String> inFlightKeys = Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+        private final Set<StatsPageViewHolder> attachedHolders = new java.util.HashSet<>();
+        private Runnable pendingNeighborPrefetch;
         private volatile int cacheGeneration = 0;
 
         private int mode;
@@ -3248,7 +3566,9 @@ public class StatsFragment extends Fragment {
         public void setBottomClearancePx(int px) {
             if (this.bottomClearancePx == px) return;
             this.bottomClearancePx = px;
-            notifyDataSetChanged();
+            for (StatsPageViewHolder h : attachedHolders) {
+                h.nsvPage.setPadding(0, 0, 0, bottomClearancePx);
+            }
         }
 
         @Override
@@ -3266,6 +3586,11 @@ public class StatsFragment extends Fragment {
             if (mode == 0) return anchorDate.plusYears(offset);
             if (mode == 1) return anchorDate.plusMonths(offset);
             return anchorDate.plusWeeks(offset);
+        }
+
+        private String buildCacheKey(int position) {
+            long ledgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
+            return buildSharedStatsCacheKey(ledgerId, isAmortizeViewEnabled, mode, getDateForPosition(position));
         }
 
         long[] getTimeRangeForPosition(int position) {
@@ -3289,31 +3614,107 @@ public class StatsFragment extends Fragment {
             };
         }
 
+        /**
+         * 切换年/月/周或跳日期时更新锚点：
+         * - 保留按 (mode, periodKey) 分桶的 LRU 缓存（来回切换直接命中）
+         * - 不调用 notifyDataSetChanged() 重建整棵 MPAndroidChart View 树，而是直接定向重绑已挂载的 ViewHolder
+         */
         void resetConfig(int newMode, @NonNull LocalDate newAnchorDate) {
+            cancelNeighborPrefetch();
             this.mode = newMode;
             this.anchorDate = newAnchorDate;
-            cacheGeneration++;
-            pageCache.clear();
-            inFlight.clear();
-            notifyDataSetChanged();
+            rebindAttachedHolders(true);
             prefetchAround(CENTER_POSITION);
         }
 
+        StatsPageModel getCachedPageModel(int position) {
+            String key = buildCacheKey(position);
+            synchronized (pageCache) {
+                return pageCache.get(key);
+            }
+        }
+
         List<Transaction> getCachedPageData(int position) {
-            return pageCache.get(position);
+            StatsPageModel m = getCachedPageModel(position);
+            return m != null ? m.transactions : null;
         }
 
         void onCurrentPageLiveUpdated(int position, @NonNull List<Transaction> newList) {
-            List<Transaction> existing = pageCache.get(position);
-            if (existing != null && sameList(existing, newList)) {
+            final String key = buildCacheKey(position);
+            StatsPageModel existing;
+            synchronized (pageCache) {
+                existing = pageCache.get(key);
+            }
+            if (existing != null && sameList(existing.transactions, newList)) {
                 return;
             }
-            cacheGeneration++;
-            pageCache.clear();
-            inFlight.clear();
-            pageCache.put(position, newList);
-            notifyItemChanged(position);
-            prefetchAround(position);
+            // 仅当该周期原本已有缓存且内容发生实质变化（增删改账单）时才失效其他周期缓存；
+            // 首次切换到某模式触发的 LiveData 回调不应清空其他模式的缓存！
+            final boolean isRealMutation = (existing != null);
+            if (isRealMutation) {
+                cancelNeighborPrefetch();
+            }
+            final int gen = isRealMutation ? ++cacheGeneration : cacheGeneration;
+            final int targetMode = mode;
+            final LocalDate targetDate = getDateForPosition(position);
+            final List<Transaction> snapshot = new ArrayList<>(newList);
+            prefetchExecutor.execute(() -> {
+                StatsPageModel model = computeStatsPageModel(targetMode, targetDate, snapshot);
+                synchronized (pageCache) {
+                    if (isRealMutation) {
+                        pageCache.evictAll();
+                    }
+                    pageCache.put(key, model);
+                }
+                if (isRealMutation) {
+                    inFlightKeys.clear();
+                }
+                mainHandler.post(() -> {
+                    if (gen != cacheGeneration || !isAdded()) return;
+                    if (key.equals(buildCacheKey(position))) {
+                        rebindHolderAtPosition(position, model);
+                    }
+                    if (isRealMutation) {
+                        prefetchAround(position);
+                    }
+                });
+            });
+        }
+
+        private void cancelNeighborPrefetch() {
+            if (pendingNeighborPrefetch != null) {
+                mainHandler.removeCallbacks(pendingNeighborPrefetch);
+                pendingNeighborPrefetch = null;
+            }
+        }
+
+        private void rebindAttachedHolders(boolean keepCurrentOnMiss) {
+            for (StatsPageViewHolder h : new ArrayList<>(attachedHolders)) {
+                int pos = h.getBindingAdapterPosition();
+                if (pos != RecyclerView.NO_POSITION && pos < TOTAL_PAGES) {
+                    bindHolderInternal(h, pos, keepCurrentOnMiss);
+                }
+            }
+        }
+
+        private void rebindHolderAtPosition(int position, @NonNull StatsPageModel model) {
+            for (StatsPageViewHolder h : attachedHolders) {
+                if (h.getBindingAdapterPosition() == position) {
+                    bindStatsPageViewHolder(h, position, model);
+                    return;
+                }
+            }
+        }
+
+        private void refreshOverviewOnlyAtPosition(int position) {
+            StatsPageModel model = getCachedPageModel(position);
+            if (model == null) return;
+            for (StatsPageViewHolder h : attachedHolders) {
+                if (h.getBindingAdapterPosition() == position) {
+                    bindOverviewSection(h, position, model);
+                    return;
+                }
+            }
         }
 
         private boolean sameList(List<Transaction> a, List<Transaction> b) {
@@ -3330,53 +3731,80 @@ public class StatsFragment extends Fragment {
         }
 
         void prefetchAround(int centerPos) {
-            final int gen = cacheGeneration;
-            final int[] offsets = {0, -1, 1, -2, 2};
-            for (int off : offsets) {
-                final int pos = centerPos + off;
-                if (pos < 0 || pos >= TOTAL_PAGES) continue;
-                if (pageCache.containsKey(pos) || !inFlight.add(pos)) continue;
+            cancelNeighborPrefetch();
+            // 第 1 步：立即只加载当前页（offset = 0）
+            fetchPositionAsync(centerPos);
+            // 第 2 步：错峰 240ms 后静默预取相邻 {-1, +1} 页，彻底告别 5 页并发查询与 ±2 年重负载
+            final int scheduledGen = cacheGeneration;
+            final int scheduledMode = mode;
+            final LocalDate scheduledAnchor = anchorDate;
+            pendingNeighborPrefetch = () -> {
+                if (scheduledGen != cacheGeneration || scheduledMode != mode || !java.util.Objects.equals(scheduledAnchor, anchorDate)) {
+                    return;
+                }
+                fetchPositionAsync(centerPos - 1);
+                fetchPositionAsync(centerPos + 1);
+            };
+            mainHandler.postDelayed(pendingNeighborPrefetch, 240L);
+        }
 
-                final long[] range = getTimeRangeForPosition(pos);
-                prefetchExecutor.execute(() -> {
-                    try {
-                        if (gen != cacheGeneration) return;
-                        long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
-                        List<Transaction> result = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
-                                .transactionDao()
-                                .getFilteredTransactionsByLedgerSync(range[0], range[1], null, null, null, null, null, effectiveLedgerId);
-                        List<Transaction> safe = result != null ? result : Collections.emptyList();
-                        if (isAmortizeViewEnabled && mode != 2) {
-                            List<Transaction> amortizedAll = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
-                                    .transactionDao()
-                                    .getAmortizedExpenseTransactionsByLedgerSync(effectiveLedgerId);
-                            safe = com.example.budgetapp.util.AmortizationHelper.applyAmortizationView(
-                                    safe,
-                                    amortizedAll != null ? amortizedAll : Collections.emptyList(),
-                                    mode,
-                                    getDateForPosition(pos)
-                            );
-                        }
-                        if (gen != cacheGeneration) return;
-                        pageCache.put(pos, safe);
-                        mainHandler.post(() -> {
-                            if (gen == cacheGeneration && isAdded()) {
-                                notifyItemChanged(pos);
-                                // 若刚加载完上一周期，顺带刷新下一周期的环比涨跌
-                                if (pos + 1 < TOTAL_PAGES && pageCache.containsKey(pos + 1)) {
-                                    notifyItemChanged(pos + 1);
-                                }
-                            }
-                        });
-                    } catch (Exception ignored) {
-                    } finally {
-                        inFlight.remove(pos);
-                    }
-                });
+        private void fetchPositionAsync(final int pos) {
+            if (pos < 0 || pos >= TOTAL_PAGES) return;
+            final String key = buildCacheKey(pos);
+            synchronized (pageCache) {
+                if (pageCache.get(key) != null) return;
             }
+            if (!inFlightKeys.add(key)) return;
+
+            final int gen = cacheGeneration;
+            final int targetMode = mode;
+            final boolean amortize = isAmortizeViewEnabled && targetMode != 2;
+            final LocalDate targetDate = getDateForPosition(pos);
+            final long[] range = getTimeRangeForPosition(pos);
+            prefetchExecutor.execute(() -> {
+                try {
+                    if (gen != cacheGeneration) return;
+                    long effectiveLedgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appContext);
+                    List<Transaction> result = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
+                            .transactionDao()
+                            .getFilteredTransactionsByLedgerSync(range[0], range[1], null, null, null, null, null, effectiveLedgerId);
+                    List<Transaction> safe = result != null ? result : Collections.emptyList();
+                    if (amortize) {
+                        List<Transaction> amortizedAll = com.example.budgetapp.database.AppDatabase.getDatabase(appContext)
+                                .transactionDao()
+                                .getAmortizedExpenseTransactionsByLedgerSync(effectiveLedgerId);
+                        safe = com.example.budgetapp.util.AmortizationHelper.applyAmortizationView(
+                                safe,
+                                amortizedAll != null ? amortizedAll : Collections.emptyList(),
+                                targetMode,
+                                targetDate
+                        );
+                    }
+                    // 在后台线程单次遍历完成全部统计板块与图表数据预聚合
+                    final StatsPageModel model = computeStatsPageModel(targetMode, targetDate, safe);
+                    if (gen != cacheGeneration) return;
+                    synchronized (pageCache) {
+                        pageCache.put(key, model);
+                    }
+                    mainHandler.post(() -> {
+                        if (gen != cacheGeneration || !isAdded()) return;
+                        if (key.equals(buildCacheKey(pos))) {
+                            rebindHolderAtPosition(pos, model);
+                            // 若刚加载完上一周期，仅轻量刷新下一周期概览卡片的环比涨跌（无需重画整页图表）
+                            if (pos + 1 < TOTAL_PAGES) {
+                                refreshOverviewOnlyAtPosition(pos + 1);
+                            }
+                        }
+                    });
+                } catch (Exception ignored) {
+                } finally {
+                    inFlightKeys.remove(key);
+                }
+            });
         }
 
         void shutdown() {
+            cancelNeighborPrefetch();
             prefetchExecutor.shutdownNow();
         }
 
@@ -3413,6 +3841,7 @@ public class StatsFragment extends Fragment {
             StatsFragment.this.markerView = savedMarker;
 
             applyPageVisualTheme(vh);
+            vh.appliedThemeKey = computeThemeKey(parent.getContext());
             return vh;
         }
 
@@ -3457,30 +3886,60 @@ public class StatsFragment extends Fragment {
             }
         }
 
+        private int computeThemeKey(Context ctx) {
+            SharedPreferences prefs = ctx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            int legacyMode = prefs.getInt("theme_mode", -1);
+            boolean miuixCustomBg = com.example.budgetapp.util.ThemeConfig.isMiuixCustomBgActive(ctx);
+            boolean dark = com.example.budgetapp.util.ThemeConfig.isMiuixEffectiveDark(ctx);
+            return (legacyMode * 7) + (miuixCustomBg ? 2 : 0) + (dark ? 1 : 0);
+        }
+
+        @Override
+        public void onViewAttachedToWindow(@NonNull StatsPageViewHolder holder) {
+            super.onViewAttachedToWindow(holder);
+            attachedHolders.add(holder);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(@NonNull StatsPageViewHolder holder) {
+            holder.cancelDeferredBind();
+            attachedHolders.remove(holder);
+            super.onViewDetachedFromWindow(holder);
+        }
+
         @Override
         public void onBindViewHolder(@NonNull StatsPageViewHolder holder, int position) {
+            bindHolderInternal(holder, position, false);
+        }
+
+        private void bindHolderInternal(@NonNull StatsPageViewHolder holder, int position, boolean keepCurrentOnMiss) {
             if (holder.nsvPage.getPaddingBottom() != bottomClearancePx) {
                 holder.nsvPage.setPadding(0, 0, 0, bottomClearancePx);
             }
-            applyPageVisualTheme(holder);
+            int themeKey = computeThemeKey(holder.itemView.getContext());
+            if (holder.appliedThemeKey != themeKey) {
+                applyPageVisualTheme(holder);
+                holder.appliedThemeKey = themeKey;
+            }
 
-            LocalDate periodDate = getDateForPosition(position);
-            List<Transaction> cached = pageCache.get(position);
+            StatsPageModel cached = getCachedPageModel(position);
             if (cached == null) {
-                holder.layoutOverview.setVisibility(View.GONE);
-                holder.layoutTrend.setVisibility(View.GONE);
-                holder.layoutExpense.setVisibility(View.GONE);
-                holder.tvIncomeTitle.setVisibility(View.GONE);
-                holder.incomePieChart.setVisibility(View.GONE);
-                holder.layoutTopExpenses.setVisibility(View.GONE);
-                holder.layoutFrequentPlaces.setVisibility(View.GONE);
-                if (holder.layoutTags != null) holder.layoutTags.setVisibility(View.GONE);
-                holder.layoutHabits.setVisibility(View.GONE);
-                holder.layoutSummary.setVisibility(View.GONE);
-                holder.cardStatsEmpty.setVisibility(View.GONE);
-                prefetchAround(position);
+                if (!keepCurrentOnMiss) {
+                    holder.layoutOverview.setVisibility(View.GONE);
+                    holder.layoutTrend.setVisibility(View.GONE);
+                    holder.layoutExpense.setVisibility(View.GONE);
+                    holder.tvIncomeTitle.setVisibility(View.GONE);
+                    holder.incomePieChart.setVisibility(View.GONE);
+                    holder.layoutTopExpenses.setVisibility(View.GONE);
+                    holder.layoutFrequentPlaces.setVisibility(View.GONE);
+                    if (holder.layoutTags != null) holder.layoutTags.setVisibility(View.GONE);
+                    holder.layoutHabits.setVisibility(View.GONE);
+                    holder.layoutSummary.setVisibility(View.GONE);
+                    holder.cardStatsEmpty.setVisibility(View.GONE);
+                }
+                fetchPositionAsync(position);
             } else {
-                bindStatsPageViewHolder(holder, position, periodDate, cached);
+                bindStatsPageViewHolder(holder, position, cached);
             }
         }
     }

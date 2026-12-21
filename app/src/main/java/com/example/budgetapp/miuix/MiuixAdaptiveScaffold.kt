@@ -511,6 +511,7 @@ fun MiuixTopBarCircleButton(
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val progress = LocalMiuixTopBarBlurProgress.current
     val isDark = LocalMiuixTopBarIsDark.current || ThemeConfig.isMiuixEffectiveDark(context)
@@ -522,16 +523,23 @@ fun MiuixTopBarCircleButton(
             modifier = Modifier.size(MiuixTopBarActionIconSize)
         )
     }
+    val wrappedOnClick: () -> Unit = {
+        com.example.budgetapp.util.HapticUtils.tap(hostView)
+        onClick()
+    }
     val button: @Composable () -> Unit = {
         if (onLongClick == null) {
-            IconButton(onClick = onClick, modifier = Modifier.size(MiuixTopBarActionSize), content = icon)
+            IconButton(onClick = wrappedOnClick, modifier = Modifier.size(MiuixTopBarActionSize), content = icon)
         } else {
             Box(
                 Modifier.size(MiuixTopBarActionSize).combinedClickable(
                     role = Role.Button,
-                    onClick = onClick,
+                    onClick = wrappedOnClick,
                     onLongClickLabel = onLongClickLabel,
-                    onLongClick = onLongClick
+                    onLongClick = {
+                        com.example.budgetapp.util.HapticUtils.longPress(hostView)
+                        onLongClick()
+                    }
                 ),
                 contentAlignment = Alignment.Center
             ) { icon() }
@@ -592,6 +600,8 @@ fun MiuixAdaptiveScaffold(
     listState: LazyListState = rememberLazyListState(),
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    customBackdrop: (@Composable () -> Unit)? = null,
+    hideExpandedLargeTitle: Boolean = false,
     content: @Composable (PaddingValues, LazyListState) -> Unit
 ) {
     val context = LocalContext.current
@@ -706,8 +716,8 @@ fun MiuixAdaptiveScaffold(
             val hazeState = remember { HazeState() }
             val dialogHost = remember { MiuixDialogHostState() }
             val pageCoordsHolder = remember { MiuixPageCoordsHolder() }
-            val hazeStyle = remember(bgColor, isCustomBg, isDark, scrollProgress) {
-                val tintAlpha = if (isCustomBg) {
+            val hazeStyle = remember(bgColor, isCustomBg, isDark, scrollProgress, customBackdrop != null) {
+                val tintAlpha = if (isCustomBg || customBackdrop != null) {
                     (if (isDark) 0.30f else 0.36f) * scrollProgress
                 } else {
                     0.67f * scrollProgress
@@ -730,7 +740,9 @@ fun MiuixAdaptiveScaffold(
                         .fillMaxSize()
                         .hazeSource(state = hazeState)
                 ) {
-                    if (isCustomBg) {
+                    if (customBackdrop != null) {
+                        customBackdrop()
+                    } else if (isCustomBg) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
@@ -842,7 +854,7 @@ fun MiuixAdaptiveScaffold(
                         TopAppBar(
                             title = title,
                             titleColor = bareTitleColor,
-                            largeTitleColor = bareTitleColor,
+                            largeTitleColor = if (hideExpandedLargeTitle) Color.Transparent else bareTitleColor,
                             color = Color.Transparent,
                             scrollBehavior = scrollBehavior,
                             modifier = topBarModifier,

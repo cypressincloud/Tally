@@ -420,11 +420,6 @@ internal fun ThreeStateCalendar(
                 }
                 val dayP = dayTransition.progress
                 val listBottomPadding = bottomClearance * (1f - dayP) + 24.dp * dayP
-                val displayTotals = when {
-                    dayP <= 0.001f -> monthly
-                    dayP >= 0.999f -> daily
-                    else -> monthly.lerpTo(daily, dayP)
-                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
                         .graphicsLayer { alpha = yearTransition.drawerAlpha }
@@ -434,7 +429,7 @@ internal fun ThreeStateCalendar(
                     contentPadding = PaddingValues(bottom = listBottomPadding)
                 ) {
                     item(key = "monthly_totals") {
-                        MonthlySummary(displayTotals, filter, hideOvertime, onFilter, summaryBackground)
+                        MonthlySummary(monthly, daily, dayP, filter, hideOvertime, onFilter, summaryBackground)
                     }
                     item(key = "lunar_date") {
                         LunarDateCard(selectedDate, summaryBackground)
@@ -732,20 +727,24 @@ private fun LunarDateCard(date: LocalDate, background: Color) {
 
 @Composable
 private fun MonthlySummary(
-    totals: RecordCalendarTotals,
+    monthlyTotals: RecordCalendarTotals,
+    dailyTotals: RecordCalendarTotals,
+    dayProgress: Float,
     filter: Int,
     hideOvertime: Boolean,
     onFilter: (Int) -> Unit,
     background: Color,
 ) {
     val colors = MiuixTheme.colorScheme
+    val density = LocalDensity.current
     // 与资产模块 @drawable/ripple_stat_item (#331677FF) 保持完全一致的水波纹色值
     val pressColor = Color(0x331677FF)
     val pressIndication = remember(pressColor) { RecordSummaryIndication(pressColor) }
     val displaysHours = filter == 4
     val labels = if (hideOvertime) listOf("收入", "支出", "结余") else listOf("收入", "支出", "结余", "加班")
     val filters = if (hideOvertime) listOf(1, 2, 0) else listOf(1, 2, 0, 3)
-    val values = buildList {
+
+    fun buildValues(totals: RecordCalendarTotals): List<String> = buildList {
         add(formatSummary(totals.income))
         add(formatSummary(-totals.expense, forceMinus = true))
         add(formatSummary(totals.balance))
@@ -753,6 +752,9 @@ private fun MonthlySummary(
             add(if (displaysHours) String.format(Locale.US, "%.1fh", totals.overtimeHours) else formatSummary(totals.overtimePay))
         }
     }
+
+    val monthlyValues = buildValues(monthlyTotals)
+    val dailyValues = buildValues(dailyTotals)
     val valueColors = buildList {
         add(FinanceColors.incomeRed)
         add(FinanceColors.expenseGreen)
@@ -761,6 +763,16 @@ private fun MonthlySummary(
             add(FinanceColors.warning)
         }
     }
+
+    // 纵向柔和交叉淡入淡出：告别逐帧随机小数跳动，保持标签静止、金额干净利落切换
+    val p = dayProgress.coerceIn(0f, 1f)
+    val outT = ((p - 0.04f) / 0.42f).coerceIn(0f, 1f).let { t -> t * t * (3f - 2f * t) }
+    val inT = ((p - 0.34f) / 0.46f).coerceIn(0f, 1f).let { t -> t * t * (3f - 2f * t) }
+    val monthlyAlpha = 1f - outT
+    val dailyAlpha = inT
+    val travelPx = with(density) { 6.dp.toPx() }
+    val tnumStyle = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+
     RecordSummaryCard(background) {
         Row(
             Modifier.fillMaxWidth().padding(5.dp),
@@ -779,11 +791,44 @@ private fun MonthlySummary(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(labels[index], color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
-                    Text(
-                        values[index], color = valueColors[index], fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        if (monthlyAlpha > 0.005f) {
+                            Text(
+                                monthlyValues[index],
+                                color = valueColors[index],
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = tnumStyle,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = monthlyAlpha
+                                    translationY = -travelPx * outT
+                                    val s = 1f - 0.06f * outT
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            )
+                        }
+                        if (dailyAlpha > 0.005f) {
+                            Text(
+                                dailyValues[index],
+                                color = valueColors[index],
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = tnumStyle,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = dailyAlpha
+                                    translationY = travelPx * (1f - inT)
+                                    val s = 0.94f + 0.06f * inT
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

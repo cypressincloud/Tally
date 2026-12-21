@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -197,8 +198,10 @@ fun MiuixSettingsScreen(
             when (route) {
                 MiuixSettingsRoute.Root -> key(customBgActive) {
                     var showMultiLedgerHintDialog by remember { mutableStateOf(false) }
+                    var isSearchActive by remember { mutableStateOf(false) }
                     var searchQuery by remember { mutableStateOf("") }
-                    val focusManager = LocalFocusManager.current
+                    var restingSearchTopInWindow by remember { mutableStateOf(0f) }
+                    var searchAnimProgress by remember { mutableStateOf(0f) }
 
                     val searchItems = remember(hideOvertime, minimalist, multiLedgerEnabled) {
                         buildSettingsSearchItems(
@@ -233,6 +236,15 @@ fun MiuixSettingsScreen(
                             .map { it.first }
                     }
 
+                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationY = -44.dp.toPx() * searchAnimProgress
+                                alpha = (1f - searchAnimProgress * 1.25f).coerceIn(0f, 1f)
+                            }
+                    ) {
                     MiuixAdaptiveScaffold(
                         title = "设置",
                         onBack = onBack,
@@ -250,59 +262,18 @@ fun MiuixSettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             item(key = "settings_search_bar") {
-                                MiuixSettingsSearchBar(
-                                    query = searchQuery,
-                                    onQueryChange = { searchQuery = it },
-                                    onClear = {
-                                        searchQuery = ""
-                                        focusManager.clearFocus()
-                                    }
+                                MiuixSettingsSearchBarPlaceholder(
+                                    onActivate = {
+                                        HapticUtils.tap(hostView)
+                                        isSearchActive = true
+                                    },
+                                    onPositionedTopInWindow = { y ->
+                                        if (!isSearchActive) restingSearchTopInWindow = y
+                                    },
+                                    hiddenForSearch = isSearchActive
                                 )
                             }
 
-                            if (searchQuery.isNotBlank()) {
-                                item(key = "settings_search_results") {
-                                    SmallTitle(text = "搜索结果（${filteredResults.size}）")
-                                    if (filteredResults.isEmpty()) {
-                                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Text(
-                                                    text = "未找到相关设置项",
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MiuixTheme.colorScheme.onSurface
-                                                )
-                                                Spacer(modifier = Modifier.height(6.dp))
-                                                Text(
-                                                    text = "试试搜索关键词，如「壁纸」「预算」「防重复」「备份」「极简」",
-                                                    fontSize = 12.5.sp,
-                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                                    textAlign = TextAlign.Center
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                                            filteredResults.forEach { item ->
-                                                SuperArrow(
-                                                    title = item.title,
-                                                    summary = "${item.group} · ${item.summary}",
-                                                    onClick = {
-                                                        HapticUtils.tap(hostView)
-                                                        focusManager.clearFocus()
-                                                        item.onClick()
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
                                 item {
                                     SmallTitle(text = "外观与体验")
                                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
@@ -446,7 +417,6 @@ fun MiuixSettingsScreen(
                                         )
                                     }
                                 }
-                            }
                         }
 
                         WindowDialog(
@@ -645,6 +615,23 @@ fun MiuixSettingsScreen(
                                 )
                             }
                         }
+                    }
+
+                    }
+                    if (isSearchActive) {
+                        MiuixSettingsFocusedSearchOverlay(
+                            restingTopInWindow = restingSearchTopInWindow,
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            results = filteredResults,
+                            onProgressChange = { searchAnimProgress = it },
+                            onDismissFinished = {
+                                searchAnimProgress = 0f
+                                isSearchActive = false
+                                searchQuery = ""
+                            }
+                        )
+                    }
                     }
                 }
 
