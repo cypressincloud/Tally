@@ -5,21 +5,15 @@ import androidx.room.Ignore;
 import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
-// 【优化】添加单列与高频组合索引，大幅提升大数据量下的按时间/类型/资产查询与排序速度
+// 【优化】精简为 6 个高频核心索引（移除被组合索引前缀覆盖或低基数冗余单列索引，降低写入与备份体积开销）
 @Entity(tableName = "transactions",
         indices = {
                 @Index("date"),
-                @Index("type"),
-                @Index("category"),
-                @Index("isSettled"),
                 @Index("recurringRuleId"),
-                @Index("scheduledExecuteTime"),
                 @Index(value = {"isSettled", "date"}, name = "index_transactions_isSettled_date"),
                 @Index(value = {"isSettled", "type", "date"}, name = "index_transactions_isSettled_type_date"),
                 @Index(value = {"assetId", "date"}, name = "index_transactions_assetId_date"),
-                @Index("ledgerId"),
-                @Index(value = {"ledgerId", "date"}, name = "index_transactions_ledgerId_date"),
-                @Index(value = {"reimburseStatus"}, name = "index_transactions_reimburseStatus")
+                @Index(value = {"ledgerId", "date"}, name = "index_transactions_ledgerId_date")
         })
 public class Transaction {
     public static final int REIMBURSE_NONE = 0;

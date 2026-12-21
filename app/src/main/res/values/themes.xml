@@ -23,6 +23,12 @@
 
     <style name="Theme.BudgetApp" parent="Base.Theme.BudgetApp" />
 
+    <style name="Theme.BudgetApp.Launcher" parent="Theme.BudgetApp">
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">#1677FF</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/ic_splash_wallet</item>
+        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="s">@android:color/transparent</item>
+    </style>
+
     <style name="ThemeOverlay.App.DatePicker" parent="ThemeOverlay.Material3.MaterialCalendar">
         <item name="colorPrimary">@color/app_blue</item>
         <item name="colorOnPrimary">#000000</item>

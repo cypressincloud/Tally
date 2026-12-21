@@ -51,7 +51,6 @@ import androidx.activity.OnBackPressedCallback;
 public class MainActivity extends AppCompatActivity {
 
     private FinanceViewModel financeViewModel;
-    private List<Transaction> allTransactions = new ArrayList<>();
     private List<AssetAccount> allAssets = new ArrayList<>();
     private List<com.example.budgetapp.database.LedgerEntity> allLedgers = new ArrayList<>();
     private boolean multiLedgerEnabled = false;
@@ -76,23 +75,33 @@ public class MainActivity extends AppCompatActivity {
             new ActivityResultContracts.CreateDocument("application/zip"),
             uri -> {
                 if (uri != null) {
-                    // 开一个子线程来查询数据库并导出，防止卡顿
-                    new Thread(() -> {
+                    // 复用共享数据库线程池，避免零散 new Thread 与 Activity 泄漏
+                    final android.content.Context appCtx = getApplicationContext();
+                    final List<AssetAccount> assetsSnapshot = allAssets != null ? new ArrayList<>(allAssets) : new ArrayList<>();
+                    com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
                         try {
                             // 查询出全量账单、存钱目标（避免多账本单账本视图下漏导出）
-                            com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
+                            com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(appCtx);
                             List<Transaction> fullTransactions = db.transactionDao().getAllTransactionsSync();
                             List<com.example.budgetapp.database.Goal> allGoals = db.goalDao().getAllGoalsSync();
 
                             // 导出时加上 allGoals 参数
-                            BackupManager.exportToZip(MainActivity.this, uri, fullTransactions, allAssets, allGoals);
+                            BackupManager.exportToZip(appCtx, uri, fullTransactions, assetsSnapshot, allGoals);
 
-                            runOnUiThread(() -> Toast.makeText(MainActivity.this, "导出成功", Toast.LENGTH_SHORT).show());
+                            runOnUiThread(() -> {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    Toast.makeText(MainActivity.this, "导出成功", Toast.LENGTH_SHORT).show();
+                                }
+                            });
                         } catch (Exception e) {
                             e.printStackTrace();
-                            runOnUiThread(() -> Toast.makeText(MainActivity.this, "导出失败: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                            runOnUiThread(() -> {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    Toast.makeText(MainActivity.this, "导出失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                                }
+                            });
                         }
-                    }).start();
+                    });
                 }
             }
     );
@@ -163,16 +172,23 @@ public class MainActivity extends AppCompatActivity {
         attachedMiuixTopBarStyle = ThemeConfig.getMiuixTopBarStyle(this);
         attachedMiuixCustomBgSig = ThemeConfig.getMiuixCustomBgStateSignature(this);
 
+        Intent launchIntent = getIntent();
+        String widgetAction = launchIntent != null
+                ? launchIntent.getStringExtra(com.example.budgetapp.widget.MiuixWidgetEngine.EXTRA_WIDGET_ACTION)
+                : null;
+        boolean isQuickWidgetLaunch = widgetAction != null && !widgetAction.isEmpty();
+        com.example.budgetapp.miuix.MiuixLaunchMaskHelper.installOnColdStart(
+                this,
+                savedInstanceState == null,
+                isQuickWidgetLaunch
+        );
+
         setContentView(R.layout.activity_main);
 
         if (attachedMiuixMode) {
             MiuixViewStyler.applySystemBars(this);
         }
         
-        financeViewModel.getAllTransactions().observe(this, transactions -> {
-            this.allTransactions = transactions;
-        });
-
         financeViewModel.getAllAssets().observe(this, assets -> {
             this.allAssets = assets;
         });
@@ -360,6 +376,20 @@ public class MainActivity extends AppCompatActivity {
         updateRecordTabLedgerLabel();
         maybeLaunchOnboarding();
         handleWidgetTargetTabIntent(getIntent());
+        scheduleIdleTabWarmup();
+    }
+
+    /**
+     * 首页首帧绘制完毕后，趁主线程空闲静默预热明细与统计模块的当前周期缓存，
+     * 让用户首次点击底部「明细 / 统计」Tab 直接命中内存缓存秒出数据。
+     */
+    private void scheduleIdleTabWarmup() {
+        final android.content.Context appCtx = getApplicationContext();
+        android.os.Looper.myQueue().addIdleHandler(() -> {
+            com.example.budgetapp.ui.DetailsPeriodPagerAdapter.warmCurrentPeriodAsync(appCtx);
+            com.example.budgetapp.ui.StatsFragment.warmCurrentPeriodAsync(appCtx);
+            return false; // 仅执行一次
+        });
     }
 
     @Override
@@ -421,15 +451,16 @@ public class MainActivity extends AppCompatActivity {
         if (com.example.budgetapp.miuix.MiuixOnboardingActivity.isCompleted(this)) {
             return;
         }
-        new Thread(() -> {
+        final android.content.Context appCtx = getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
             try {
                 int count = com.example.budgetapp.database.AppDatabase
-                        .getDatabase(getApplicationContext())
+                        .getDatabase(appCtx)
                         .transactionDao()
                         .getTotalCountSync();
                 if (count > 0) {
                     // 老用户升级已有历史数据，静默标记已完成引导，不打扰
-                    com.example.budgetapp.miuix.MiuixOnboardingActivity.markCompleted(getApplicationContext());
+                    com.example.budgetapp.miuix.MiuixOnboardingActivity.markCompleted(appCtx);
                 } else {
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
@@ -440,7 +471,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception e) {
                 e.printStackTrace();
             }
-        }).start();
+        });
     }
 
     private void scheduleCoachMarkCheck() {
@@ -708,14 +739,15 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // 【周期记账】检查并激活到期的周期账单
-        new Thread(() -> {
+        // 【周期记账】检查并激活到期的周期账单（复用共享后台线程池，避免每次 onResume 新建 OS 线程）
+        final android.content.Context appCtx = getApplicationContext();
+        com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
             try {
-                com.example.budgetapp.util.RecurringTransactionManager.activatePendingTransactions(this);
+                com.example.budgetapp.util.RecurringTransactionManager.activatePendingTransactions(appCtx);
             } catch (Exception e) {
                 e.printStackTrace();
             }
-        }).start();
+        });
 
         if (attachedMiuixMode) {
             applyCustomBackground();
