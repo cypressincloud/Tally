@@ -153,7 +153,10 @@ fun MiuixSlidingTabRow(
                         ) {
                             if (index != selectedTabIndex) {
                                 userInteracted = true
-                                com.example.budgetapp.util.HapticUtils.tap(view)
+                                com.example.budgetapp.util.HapticUtils.tap(
+                                    view,
+                                    com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER
+                                )
                                 onTabSelected(index)
                             }
                         },

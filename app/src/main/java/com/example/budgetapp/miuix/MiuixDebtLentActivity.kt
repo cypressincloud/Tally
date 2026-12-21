@@ -376,7 +376,7 @@ private fun DebtLentOverviewScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "暂无${title}记录，点击右上角可快速添加",
+                                text = "暂无${title}记录，点击右上角「+」可快速添加",
                                 fontSize = 14.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

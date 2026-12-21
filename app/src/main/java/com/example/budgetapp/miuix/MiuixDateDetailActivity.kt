@@ -301,7 +301,7 @@ private fun MiuixDateDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "点击 + 按钮添加记录",
+                                text = "点击右上角「+」按钮添加记录",
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )

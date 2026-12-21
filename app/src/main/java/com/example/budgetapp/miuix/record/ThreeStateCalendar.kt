@@ -368,7 +368,6 @@ internal fun ThreeStateCalendar(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
                             clip = true
-                            alpha = dayTransition.calendarGridAlpha
                             shape = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
                                 val corner = calendarCorner * (1f - yearTransition.motionProgress)
                                 RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
@@ -412,7 +411,7 @@ internal fun ThreeStateCalendar(
                         ) {
                             Box(
                                 Modifier.padding(top = handleTop).size(36.dp, handleHeight)
-                                    .graphicsLayer { alpha = yearTransition.drawerAlpha }
+                                    .graphicsLayer { alpha = yearTransition.drawerAlpha * dayTransition.calendarGridAlpha }
                                     .clip(CircleShape)
                                     .background(colors.outline.copy(alpha = 0.5f))
                             )
@@ -511,7 +510,12 @@ internal fun ThreeStateCalendar(
                                 translationY = (yearTransitionGeometry.tileCenter.y - monthCenter.y) * progress
                                 alpha = yearTransition.monthAlpha
                             } else if (dayTransition.isActive) {
+                                val p = dayTransition.progress
                                 alpha = dayTransition.calendarGridAlpha
+                                translationY = -with(density) { 18.dp.toPx() } * p
+                                val sy = 0.95f + 0.05f * (1f - p)
+                                scaleY = sy
+                                transformOrigin = TransformOrigin(0.5f, 0f)
                             }
                         }
                         .then(dragModifier)
@@ -542,11 +546,18 @@ internal fun ThreeStateCalendar(
                 (bounds.maxHeight - anchors.week - footer).coerceAtLeast(0)
             }
             val sheet = measurables[1].measure(bounds.copy(minHeight = sheetHeight, maxHeight = sheetHeight))
-            val calendarGrid = measurables[2].measure(bounds.copy(minHeight = gridHeight, maxHeight = gridHeight))
+            val clippedGridHeight = if (dayTransition.isActive) {
+                (surfaceHeight - footer).coerceIn(0, gridHeight)
+            } else {
+                gridHeight
+            }
+            val calendarGrid = measurables[2].measure(
+                bounds.copy(minHeight = clippedGridHeight, maxHeight = clippedGridHeight)
+            )
             layout(bounds.maxWidth, bounds.maxHeight) {
                 if (surfaceHeight > 0) calendarSurface.placeRelative(0, 0)
                 sheet.placeRelative(0, surfaceHeight)
-                if (dayTransition.calendarGridAlpha > 0.005f) {
+                if (clippedGridHeight > 0 && dayTransition.calendarGridAlpha > 0.005f) {
                     calendarGrid.placeRelative(0, 0)
                 }
             }

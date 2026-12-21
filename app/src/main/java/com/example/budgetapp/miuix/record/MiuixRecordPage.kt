@@ -331,7 +331,7 @@ class MiuixRecordPage(
         val density = LocalDensity.current
         val dayP = dayTransition.progress
         val titleDropPx = with(density) { titleDropDp.toPx() }
-        val topBarBottomCorner = 22.dp * dayP
+        val topBarBottomCorner = 22.dp * dayTransition.topBarCornerFraction
         val expandedHeaderHeight = MiuixModuleTopBarHeight + (titleDropDp + 6.dp) * dayP
         val titleFontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp
         val titleFontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT)
@@ -343,7 +343,7 @@ class MiuixRecordPage(
             Box(
                 Modifier.fillMaxWidth()
                     .graphicsLayer {
-                        clip = dayP > 0.005f
+                        clip = topBarBottomCorner.value > 0.1f
                         shape = RoundedCornerShape(
                             bottomStart = topBarBottomCorner,
                             bottomEnd = topBarBottomCorner
@@ -918,7 +918,6 @@ class MiuixRecordPage(
                     content = {
                         Box(
                             Modifier.fillMaxWidth()
-                                .graphicsLayer { alpha = dayTransition.calendarGridAlpha }
                                 .background(if (!wallpaper) calendarBackground else Color.Transparent)
                         ) {
                             if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
