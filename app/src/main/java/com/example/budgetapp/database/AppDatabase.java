@@ -12,7 +12,7 @@ import java.util.concurrent.Executors;
 
 @Database(entities = {Transaction.class, AssetAccount.class, Goal.class, RecurringRule.class,
         CategoryVector.class, CategoryAnchor.class, LedgerEntity.class,
-        LedgerMemberEntity.class, SplitExpenseEntity.class, PendingOpEntity.class, BigItem.class}, version = 38, exportSchema = true)
+        LedgerMemberEntity.class, SplitExpenseEntity.class, PendingOpEntity.class, BigItem.class}, version = 39, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract TransactionDao transactionDao();
@@ -463,6 +463,19 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    // 【索引瘦身优化】38 -> 39：移除 transactions 表 6 个被组合索引覆盖或低基数冗余单列索引，提升写入/导入速度并缩小库体积
+    static final Migration MIGRATION_38_39 = new Migration(38, 39) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_type`");
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_category`");
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_isSettled`");
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_scheduledExecuteTime`");
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_ledgerId`");
+            database.execSQL("DROP INDEX IF EXISTS `index_transactions_reimburseStatus`");
+        }
+    };
+
     private static void ensureDefaultLedgerRow(@NonNull SupportSQLiteDatabase db) {
         try (android.database.Cursor c = db.query("SELECT COUNT(*) FROM `ledgers`")) {
             if (c.moveToFirst() && c.getInt(0) == 0) {
@@ -515,7 +528,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
                                     MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
                                     MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
-                                    MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38
+                                    MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39
                             )
                             .fallbackToDestructiveMigration()
                             .build();

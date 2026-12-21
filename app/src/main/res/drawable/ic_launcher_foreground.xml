@@ -2,16 +2,17 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="64"
-    android:viewportHeight="64">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
 
+    <!-- 原版白色钱包图标，精确几何居中于 (54.0, 54.0) -->
     <group
-        android:translateX="20"
-        android:translateY="20"
+        android:translateX="41.5"
+        android:translateY="42.0"
         android:pivotX="12.5"
-        android:pivotY="12"
-        android:scaleX="1.25"
-        android:scaleY="1.25">
+        android:pivotY="12.0"
+        android:scaleX="2.15"
+        android:scaleY="2.15">
 
         <path
             android:fillColor="@android:color/white"

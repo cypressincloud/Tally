@@ -137,11 +137,18 @@ public class BudgetFragment extends Fragment {
             viewPager.post(() -> attachScrollListeners(0));
         }
 
-        viewModel.getAllTransactions().observe(getViewLifecycleOwner(), transactions -> {
-            calculateMonthHeader(transactions);
-            goalAdapter.setTransactions(transactions);
-            if (isDetailedEnabled) calculateDetailedBudgets(transactions);
-        });
+        // 仅订阅当月支出区间，避免全表 getAllTransactions() 扫描与反序列化
+        LocalDate nowMonth = LocalDate.now();
+        ZoneId zone = ZoneId.systemDefault();
+        long startOfMonth = nowMonth.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long endOfMonth = nowMonth.withDayOfMonth(nowMonth.lengthOfMonth()).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
+        viewModel.getFilteredTransactions(startOfMonth, endOfMonth, 0, null, null, null, null)
+                .observe(getViewLifecycleOwner(), monthExpenses -> {
+                    currentMonthExpenses = monthExpenses != null ? monthExpenses : new ArrayList<>();
+                    calculateMonthHeader(currentMonthExpenses);
+                    if (isDetailedEnabled) calculateDetailedBudgets(currentMonthExpenses);
+                    goalAdapter.recalculateSurplusAsync();
+                });
 
         viewModel.getAllGoals().observe(getViewLifecycleOwner(), goals -> {
             if (goals != null) goalAdapter.setGoals(goals);
@@ -268,8 +275,10 @@ public class BudgetFragment extends Fragment {
                 .start();
     }
 
+    private List<Transaction> currentMonthExpenses = new ArrayList<>();
+
     /**
-     * 计算详细分类预算的已用进度
+     * 计算详细分类预算的已用进度（单次 O(N) 汇总，避免分类 × 账单双重循环）
      */
     private void calculateDetailedBudgets(List<Transaction> transactions) {
         if (getContext() == null) return;
@@ -281,17 +290,20 @@ public class BudgetFragment extends Fragment {
         // 【修复】将 endOfNow 改为月底，保证逻辑一致
         long endOfMonth = today.withDayOfMonth(today.lengthOfMonth()).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() - 1;
 
+        java.util.Map<String, Double> catSpentMap = new java.util.HashMap<>();
+        if (transactions != null) {
+            for (Transaction t : transactions) {
+                if (t.type == 0 && t.date >= startOfMonth && t.date <= endOfMonth && !t.excludeFromBudget && t.category != null) {
+                    catSpentMap.put(t.category, catSpentMap.getOrDefault(t.category, 0.0) + t.getEffectiveAmount());
+                }
+            }
+        }
+
         List<String> expenseCategories = CategoryManager.getExpenseCategories(requireContext());
         for (String cat : expenseCategories) {
             float limit = prefs.getFloat("budget_cat_" + cat, 0f);
             if (limit > 0) {
-                double spent = 0;
-                for (Transaction t : transactions) {
-                    // 【修改点】：增加 !t.excludeFromBudget 判断
-                    if (t.type == 0 && t.date >= startOfMonth && t.date <= endOfMonth && cat.equals(t.category) && !t.excludeFromBudget) {
-                        spent += t.getEffectiveAmount();
-                    }
-                }
+                double spent = catSpentMap.getOrDefault(cat, 0.0);
                 list.add(new CategoryBudgetModel(cat, limit, spent));
             }
         }
@@ -344,10 +356,8 @@ public class BudgetFragment extends Fragment {
                     newLimit -> {
                         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
                         prefs.edit().putFloat("budget_cat_" + item.name, newLimit).apply();
-                        if (viewModel.getAllTransactions().getValue() != null) {
-                            calculateMonthHeader(viewModel.getAllTransactions().getValue());
-                            calculateDetailedBudgets(viewModel.getAllTransactions().getValue());
-                        }
+                        calculateMonthHeader(currentMonthExpenses);
+                        calculateDetailedBudgets(currentMonthExpenses);
                         Toast.makeText(getContext(), "预算已更新", Toast.LENGTH_SHORT).show();
                     }
             );
@@ -376,10 +386,8 @@ public class BudgetFragment extends Fragment {
                 prefs.edit().putFloat("budget_cat_" + item.name, newLimit).apply();
 
                 // 刷新数据
-                if (viewModel.getAllTransactions().getValue() != null) {
-                    calculateMonthHeader(viewModel.getAllTransactions().getValue());
-                    calculateDetailedBudgets(viewModel.getAllTransactions().getValue());
-                }
+                calculateMonthHeader(currentMonthExpenses);
+                calculateDetailedBudgets(currentMonthExpenses);
 
                 dialog.dismiss();
                 Toast.makeText(getContext(), "预算已更新", Toast.LENGTH_SHORT).show();
@@ -550,11 +558,9 @@ public class BudgetFragment extends Fragment {
                         if (prefs.getLong("budget_start_time", 0) == 0) {
                             prefs.edit().putLong("budget_start_time", System.currentTimeMillis()).apply();
                         }
-                        if (viewModel.getAllTransactions().getValue() != null) {
-                            calculateMonthHeader(viewModel.getAllTransactions().getValue());
-                            if (goalAdapter != null) {
-                                goalAdapter.setTransactions(viewModel.getAllTransactions().getValue());
-                            }
+                        calculateMonthHeader(currentMonthExpenses);
+                        if (goalAdapter != null) {
+                            goalAdapter.recalculateSurplusAsync();
                         }
                     }
             );
@@ -587,11 +593,9 @@ public class BudgetFragment extends Fragment {
                 if (prefs.getLong("budget_start_time", 0) == 0) {
                     prefs.edit().putLong("budget_start_time", System.currentTimeMillis()).apply();
                 }
-                if (viewModel.getAllTransactions().getValue() != null) {
-                    calculateMonthHeader(viewModel.getAllTransactions().getValue());
-                    if (goalAdapter != null) {
-                        goalAdapter.setTransactions(viewModel.getAllTransactions().getValue());
-                    }
+                calculateMonthHeader(currentMonthExpenses);
+                if (goalAdapter != null) {
+                    goalAdapter.recalculateSurplusAsync();
                 }
                 dialog.dismiss();
             } catch (Exception e) {
@@ -774,99 +778,129 @@ public class BudgetFragment extends Fragment {
 
     private class GoalAdapter extends RecyclerView.Adapter<GoalAdapter.GoalViewHolder> {
         private List<Goal> goals = new ArrayList<>();
-        private List<Transaction> allTransactions = new ArrayList<>();
         private java.util.Map<Integer, Double> surplusAllocationMap = new java.util.HashMap<>();
+        private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        private final java.util.concurrent.atomic.AtomicInteger surplusGeneration = new java.util.concurrent.atomic.AtomicInteger(0);
 
         public void setGoals(List<Goal> goals) {
             List<Goal> activeGoals = new ArrayList<>();
             for (Goal g : goals) if (!g.isFinished) activeGoals.add(g);
             this.goals = activeGoals;
-            calculateAndDistributeSurplus();
             notifyDataSetChanged();
+            recalculateSurplusAsync();
         }
 
-        public void setTransactions(List<Transaction> list) {
-            this.allTransactions = list;
-            calculateAndDistributeSurplus();
-            notifyDataSetChanged();
-        }
-
-        private void calculateAndDistributeSurplus() {
-            surplusAllocationMap.clear();
-            if (goals.isEmpty()) return;
-            for (Goal g : goals) surplusAllocationMap.put(g.id, 0.0);
-
-            List<Goal> sortedGoals = new ArrayList<>(goals);
-            sortedGoals.sort((g1, g2) -> {
-                if (g1.isPriority && !g2.isPriority) return -1;
-                if (!g1.isPriority && g2.isPriority) return 1;
-                return Long.compare(g1.createdAt, g2.createdAt);
-            });
-
-            SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-            float defaultBudget = prefs.getFloat("monthly_budget", 0f);
-
-            long earliestGoal = Long.MAX_VALUE;
-            for (Goal g : goals) {
-                if (g.createdAt < earliestGoal) earliestGoal = g.createdAt;
+        /**
+         * 后台线程 O(天数 + 账单数) 增量聚合历史结余并分配到各目标，
+         * 彻底消除主线程 O(天数 × 全表账单) 双重循环与全表 LiveData 依赖。
+         */
+        public void recalculateSurplusAsync() {
+            if (!isAdded() || getContext() == null) return;
+            final List<Goal> goalsSnapshot = new ArrayList<>(this.goals);
+            final int gen = surplusGeneration.incrementAndGet();
+            if (goalsSnapshot.isEmpty()) {
+                surplusAllocationMap.clear();
+                notifyDataSetChanged();
+                return;
             }
-            long startTs = prefs.getLong("budget_start_time", earliestGoal);
-            LocalDate start = java.time.Instant.ofEpochMilli(startTs).atZone(ZoneId.systemDefault()).toLocalDate();
-            start = start.withDayOfMonth(1);
+            final Context appCtx = requireContext().getApplicationContext();
+            com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {
+                try {
+                    java.util.Map<Integer, Double> resultMap = new java.util.HashMap<>();
+                    for (Goal g : goalsSnapshot) resultMap.put(g.id, 0.0);
 
-            LocalDate today = LocalDate.now();
-            if (!start.isBefore(today)) return;
+                    List<Goal> sortedGoals = new ArrayList<>(goalsSnapshot);
+                    sortedGoals.sort((g1, g2) -> {
+                        if (g1.isPriority && !g2.isPriority) return -1;
+                        if (!g1.isPriority && g2.isPriority) return 1;
+                        return Long.compare(g1.createdAt, g2.createdAt);
+                    });
 
-            double pool = 0;
+                    SharedPreferences prefs = appCtx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+                    float defaultBudget = prefs.getFloat("monthly_budget", 0f);
 
-            for (LocalDate d = start; d.isBefore(today); d = d.plusDays(1)) {
-                String key = "budget_" + d.getYear() + "_" + d.getMonthValue();
-                float monthBudget = prefs.getFloat(key, defaultBudget);
-                double dailyBudget = (monthBudget > 0) ? ((double) monthBudget / d.lengthOfMonth()) : 0;
-
-                double expenseToday = 0;
-                long startOfDay = d.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-                long endOfDay = d.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-                for (Transaction t : allTransactions) {
-                    // 【修改点】：增加不计入预算和资产互转的过滤
-                    boolean isTransfer = "资产互转".equals(t.category);
-                    if (t.date >= startOfDay && t.date < endOfDay && t.type == 0 && !isTransfer && !t.excludeFromBudget) {
-                        expenseToday += t.getEffectiveAmount();
+                    long earliestGoal = Long.MAX_VALUE;
+                    for (Goal g : sortedGoals) {
+                        if (g.createdAt < earliestGoal) earliestGoal = g.createdAt;
                     }
-                }
+                    long startTs = prefs.getLong("budget_start_time", earliestGoal);
+                    ZoneId zone = ZoneId.systemDefault();
+                    LocalDate start = java.time.Instant.ofEpochMilli(startTs).atZone(zone).toLocalDate().withDayOfMonth(1);
+                    LocalDate today = LocalDate.now();
 
-                boolean hasActiveGoal = false;
-                for (Goal g : sortedGoals) {
-                    if (g.isFinished) continue;
-                    LocalDate createDate = java.time.Instant.ofEpochMilli(g.createdAt).atZone(ZoneId.systemDefault()).toLocalDate();
-                    if (!d.isBefore(createDate)) {
-                        hasActiveGoal = true;
-                        break;
-                    }
-                }
+                    if (start.isBefore(today)) {
+                        long rangeStart = start.atStartOfDay(zone).toInstant().toEpochMilli();
+                        long rangeEnd = today.atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
+                        long ledgerId = com.example.budgetapp.util.LedgerManager.getEffectiveLedgerId(appCtx);
 
-                if (hasActiveGoal) {
-                    pool += (dailyBudget - expenseToday);
-                    if (pool > 0) {
-                        for (Goal g : sortedGoals) {
-                            if (g.isFinished) continue;
-                            LocalDate createDate = java.time.Instant.ofEpochMilli(g.createdAt).atZone(ZoneId.systemDefault()).toLocalDate();
-                            if (d.isBefore(createDate)) continue;
+                        // 仅按 [start, today) 区间查支出，不拉全表也不拉收入/转账
+                        List<Transaction> rangeExpenses = com.example.budgetapp.database.AppDatabase.getDatabase(appCtx)
+                                .transactionDao()
+                                .getFilteredTransactionsByLedgerSync(rangeStart, rangeEnd, 0, null, null, null, null, ledgerId);
 
-                            double allocated = surplusAllocationMap.get(g.id);
-                            double needed = g.targetAmount - g.savedAmount - allocated;
-                            if (needed > 0) {
-                                double take = Math.min(pool, needed);
-                                surplusAllocationMap.put(g.id, allocated + take);
-                                pool -= take;
+                        // 单次 O(N) 遍历按日聚合预算内支出
+                        java.util.Map<LocalDate, Double> dailyExpenseMap = new java.util.HashMap<>();
+                        if (rangeExpenses != null) {
+                            for (Transaction t : rangeExpenses) {
+                                if (t.type != 0 || t.excludeFromBudget || "资产互转".equals(t.category)) continue;
+                                LocalDate txDay = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate();
+                                dailyExpenseMap.put(txDay, dailyExpenseMap.getOrDefault(txDay, 0.0) + t.getEffectiveAmount());
                             }
-                            if (pool <= 0) break;
+                        }
+
+                        // 预计算每个目标的创建日期，避免在逐日循环内重复创建 Instant/ZonedDateTime
+                        LocalDate[] createDates = new LocalDate[sortedGoals.size()];
+                        for (int i = 0; i < sortedGoals.size(); i++) {
+                            createDates[i] = java.time.Instant.ofEpochMilli(sortedGoals.get(i).createdAt).atZone(zone).toLocalDate();
+                        }
+
+                        double pool = 0;
+                        for (LocalDate d = start; d.isBefore(today); d = d.plusDays(1)) {
+                            String key = "budget_" + d.getYear() + "_" + d.getMonthValue();
+                            float monthBudget = prefs.getFloat(key, defaultBudget);
+                            double dailyBudget = (monthBudget > 0) ? ((double) monthBudget / d.lengthOfMonth()) : 0;
+                            double expenseToday = dailyExpenseMap.getOrDefault(d, 0.0);
+
+                            boolean hasActiveGoal = false;
+                            for (int i = 0; i < sortedGoals.size(); i++) {
+                                if (!sortedGoals.get(i).isFinished && !d.isBefore(createDates[i])) {
+                                    hasActiveGoal = true;
+                                    break;
+                                }
+                            }
+
+                            if (hasActiveGoal) {
+                                pool += (dailyBudget - expenseToday);
+                                if (pool > 0) {
+                                    for (int i = 0; i < sortedGoals.size(); i++) {
+                                        Goal g = sortedGoals.get(i);
+                                        if (g.isFinished || d.isBefore(createDates[i])) continue;
+
+                                        double allocated = resultMap.get(g.id);
+                                        double needed = g.targetAmount - g.savedAmount - allocated;
+                                        if (needed > 0) {
+                                            double take = Math.min(pool, needed);
+                                            resultMap.put(g.id, allocated + take);
+                                            pool -= take;
+                                        }
+                                        if (pool <= 0) break;
+                                    }
+                                }
+                            } else {
+                                pool = 0;
+                            }
                         }
                     }
-                } else {
-                    pool = 0;
+
+                    mainHandler.post(() -> {
+                        if (!isAdded() || gen != surplusGeneration.get()) return;
+                        surplusAllocationMap.clear();
+                        surplusAllocationMap.putAll(resultMap);
+                        notifyDataSetChanged();
+                    });
+                } catch (Exception ignored) {
                 }
-            }
+            });
         }
 
         @NonNull @Override
