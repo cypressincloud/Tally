@@ -60,4 +60,12 @@
         <item name="android:backgroundDimEnabled">true</item>
     </style>
 
+    <style name="Theme.BudgetApp.CardTransform" parent="Theme.BudgetApp">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
 </resources>

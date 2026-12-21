@@ -32,6 +32,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
     private List<Transaction> transactions = new ArrayList<>();
     private Map<Integer, AssetAccount> assetMap = new HashMap<>();
     private OnTransactionClickListener listener;
+    private OnTransactionCardClickListener cardClickListener;
     private OnTransactionClickListener longClickListener;
 
     private final SimpleDateFormat displayFormat = new SimpleDateFormat("MM月dd日 EEEE", Locale.CHINA);
@@ -42,8 +43,16 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         void onTransactionClick(Transaction transaction);
     }
 
+    public interface OnTransactionCardClickListener {
+        void onTransactionCardClick(Transaction transaction, View cardView);
+    }
+
     public void setOnTransactionClickListener(OnTransactionClickListener listener) {
         this.listener = listener;
+    }
+
+    public void setOnTransactionCardClickListener(OnTransactionCardClickListener listener) {
+        this.cardClickListener = listener;
     }
 
     public void setOnTransactionLongClickListener(OnTransactionClickListener listener) {
@@ -317,7 +326,11 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             
             // 设置点击事件
             holder.cardView.setOnClickListener(v -> {
-                if (listener != null) listener.onTransactionClick(current);
+                if (cardClickListener != null) {
+                    cardClickListener.onTransactionCardClick(current, holder.cardView);
+                } else if (listener != null) {
+                    listener.onTransactionClick(current);
+                }
             });
             holder.cardView.setOnLongClickListener(longClickListener == null ? null : v -> {
                 longClickListener.onTransactionClick(current);

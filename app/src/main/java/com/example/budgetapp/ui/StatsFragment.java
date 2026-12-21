@@ -243,6 +243,12 @@ public class StatsFragment extends Fragment {
         TextView tvText = root.findViewById(R.id.tv_monthly_report_banner);
         TextView btnClose = root.findViewById(R.id.btn_dismiss_report_banner);
         if (banner == null || tvText == null || btnClose == null || getContext() == null) return;
+        boolean hideReport = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                .getBoolean("hide_financial_report", false);
+        if (hideReport) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
         int[] target = com.example.budgetapp.util.FinancialReportGenerator.getMonthlyPromptTarget(requireContext());
         if (target == null) {
             banner.setVisibility(View.GONE);
@@ -1859,7 +1865,6 @@ public class StatsFragment extends Fragment {
         chart.setCenterTextColor(primaryTextColor);
         chart.getLegend().setTextColor(primaryTextColor);
 
-        chart.animateY(800);
         chart.invalidate();
     }
 
@@ -2355,6 +2360,11 @@ public class StatsFragment extends Fragment {
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
+        View rootView = getView();
+        if (rootView != null) {
+            com.example.budgetapp.miuix.MiuixViewStyler.syncFinancialReportVisibility(rootView);
+            setupMonthlyReportBanner(rootView);
+        }
         if (statsPagerAdapter != null) {
             statsPagerAdapter.notifyDataSetChanged();
         }
@@ -2664,8 +2674,13 @@ public class StatsFragment extends Fragment {
             row.setFocusable(true);
             row.setOnClickListener(v -> {
                 com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
-                LocalDate d = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
-                showAddOrEditDialog(t, d);
+                if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(v.getContext())) {
+                    com.example.budgetapp.miuix.MiuixRecordEditorActivity.startForEditFromView(
+                            v.getContext(), t.id, v, 14f);
+                } else {
+                    LocalDate d = Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
+                    showAddOrEditDialog(t, d);
+                }
             });
 
             // 排名小圆标

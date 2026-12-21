@@ -1412,14 +1412,18 @@ object MiuixViewStyler {
         if (filterView != null) {
             val isStatsSections = filterView.id == R.id.btn_stats_sections
             if (isStatsSections) {
-                row.addView(
-                    buildPillBtn(
-                        icon = MiuixStatsSectionDialogHelper.FinancialReportIcon,
-                        desc = "财务体检报告",
-                        marginEnd = gapPx,
-                        onClick = { MiuixFinancialReportActivity.start(context) }
-                    )
-                )
+                val hideReport = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("hide_financial_report", false)
+                val reportBtn = buildPillBtn(
+                    icon = MiuixStatsSectionDialogHelper.FinancialReportIcon,
+                    desc = "财务体检报告",
+                    marginEnd = gapPx,
+                    onClick = { MiuixFinancialReportActivity.start(context) }
+                ).apply {
+                    tag = "miuix_financial_report_btn"
+                    visibility = if (hideReport) View.GONE else View.VISIBLE
+                }
+                row.addView(reportBtn)
             }
             row.addView(
                 buildPillBtn(
@@ -1442,6 +1446,15 @@ object MiuixViewStyler {
             )
         }
         return row
+    }
+
+    @JvmStatic
+    fun syncFinancialReportVisibility(root: View?) {
+        if (root == null) return
+        val hideReport = root.context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("hide_financial_report", false)
+        root.findViewWithTag<View>("miuix_financial_report_btn")?.visibility =
+            if (hideReport) View.GONE else View.VISIBLE
     }
 
     private fun createTopBarQuickRecordButton(

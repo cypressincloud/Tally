@@ -71,6 +71,7 @@ import com.example.budgetapp.database.RenewalItem
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.FinanceColors
 import com.example.budgetapp.miuix.MiuixAssetTransferActivity
+import com.example.budgetapp.miuix.MiuixRecordEditorActivity
 import com.example.budgetapp.ui.DetailsAdapter
 import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.HapticUtils
@@ -193,6 +194,7 @@ internal fun ThreeStateCalendar(
     mode: CalendarMode,
     yearTransition: RecordYearTransition,
     yearTransitionGeometry: YearTransitionGeometry,
+    dayTransition: RecordDayDetailTransition,
     onMode: (CalendarMode) -> Unit,
     onPageDate: (LocalDate) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
@@ -203,6 +205,7 @@ internal fun ThreeStateCalendar(
     budgetLoaded: Boolean,
     lunar: Map<LocalDate, String>,
     monthly: RecordCalendarTotals,
+    daily: RecordCalendarTotals,
     filter: Int,
     hideOvertime: Boolean,
     onFilter: (Int) -> Unit,
@@ -281,12 +284,19 @@ internal fun ThreeStateCalendar(
         val onSettled by rememberUpdatedState(onMode)
         val list = rememberLazyListState()
         LaunchedEffect(selectedDate) { list.scrollToItem(0) }
+        LaunchedEffect(dayTransition.stage) {
+            if (dayTransition.stage == DayDetailStage.ENTERING) {
+                motion.interrupt()
+                list.scrollToItem(0)
+            }
+        }
         val inWeek by remember(motion) { derivedStateOf { motion.atWeek } }
-        val connection = remember(motion, scope, list) {
+        val connection = remember(motion, scope, list, dayTransition) {
             object : NestedScrollConnection {
                 private val drag = CalendarDrag()
 
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (dayTransition.isActive) return Offset.Zero
                     if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
                     if (drag.route(motion.atWeek, list.canScrollBackward, available.y) == CalendarDragTarget.CALENDAR) {
                         motion.drag(available.y)
@@ -297,6 +307,7 @@ internal fun ThreeStateCalendar(
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (dayTransition.isActive) return Velocity.Zero
                     if (drag.finish() == CalendarDragTarget.CALENDAR) {
                         motion.settle(scope, onSettled)
                         return Velocity(0f, available.y)
@@ -317,6 +328,7 @@ internal fun ThreeStateCalendar(
         val dragModifier = Modifier.draggable(
             state = dragState,
             orientation = Orientation.Vertical,
+            enabled = !dayTransition.isActive,
             startDragImmediately = motion.isSettling,
             onDragStarted = {
                 motion.interrupt()
@@ -336,6 +348,15 @@ internal fun ThreeStateCalendar(
         val billRows = remember {
             DetailsAdapter().apply {
                 setOnTransactionClickListener { onBill(it) }
+                setOnTransactionCardClickListener { tx, cardView ->
+                    val isTransfer = (tx.type == 2) || ("资产互转" == tx.category)
+                    if (isTransfer) {
+                        onBill(tx)
+                    } else {
+                        HapticUtils.tap(cardView, HapticUtils.Scope.BUTTON_ACTION)
+                        MiuixRecordEditorActivity.startForEditFromView(cardView.context, tx.id, cardView, 16f)
+                    }
+                }
                 setOnTransactionLongClickListener { onBillLongPress(it) }
             }
         }
@@ -347,6 +368,7 @@ internal fun ThreeStateCalendar(
                     Modifier.fillMaxSize()
                         .graphicsLayer {
                             clip = true
+                            alpha = dayTransition.calendarGridAlpha
                             shape = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
                                 val corner = calendarCorner * (1f - yearTransition.motionProgress)
                                 RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
@@ -397,16 +419,23 @@ internal fun ThreeStateCalendar(
                         }
                     }
                 }
+                val dayP = dayTransition.progress
+                val listBottomPadding = bottomClearance * (1f - dayP) + 24.dp * dayP
+                val displayTotals = when {
+                    dayP <= 0.001f -> monthly
+                    dayP >= 0.999f -> daily
+                    else -> monthly.lerpTo(daily, dayP)
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
                         .graphicsLayer { alpha = yearTransition.drawerAlpha }
                         .background(drawerBackground)
                         .nestedScroll(connection),
                     state = list,
-                    contentPadding = PaddingValues(bottom = bottomClearance)
+                    contentPadding = PaddingValues(bottom = listBottomPadding)
                 ) {
                     item(key = "monthly_totals") {
-                        MonthlySummary(monthly, filter, hideOvertime, onFilter, summaryBackground)
+                        MonthlySummary(displayTotals, filter, hideOvertime, onFilter, summaryBackground)
                     }
                     item(key = "lunar_date") {
                         LunarDateCard(selectedDate, summaryBackground)
@@ -481,35 +510,45 @@ internal fun ThreeStateCalendar(
                                 translationX = (yearTransitionGeometry.tileCenter.x - monthCenter.x) * progress
                                 translationY = (yearTransitionGeometry.tileCenter.y - monthCenter.y) * progress
                                 alpha = yearTransition.monthAlpha
+                            } else if (dayTransition.isActive) {
+                                alpha = dayTransition.calendarGridAlpha
                             }
                         }
                         .then(dragModifier)
                 ) {
                     CalendarPager(
                         motion, inWeek, selection, today, gridData, filter,
-                        onPageDate, onSelectDate
+                        dayTransition, onPageDate, onSelectDate
                     )
                 }
             }
         ) { measurables, bounds ->
             val footer = footerHeight.roundToPx()
             val gridHeight = motion.height.roundToInt().coerceAtMost((bounds.maxHeight - footer).coerceAtLeast(0))
-            val height = (gridHeight + footer).coerceAtMost(bounds.maxHeight)
-            val surfaceHeight = if (wallpaper && yearTransition.stage != YearStage.MONTH) {
-                (height + ((bounds.maxHeight - height) * yearTransition.motionProgress).roundToInt())
-                    .coerceAtMost(bounds.maxHeight)
-            } else {
-                height
+            val baseHeight = (gridHeight + footer).coerceAtMost(bounds.maxHeight)
+            val dayP = dayTransition.progress
+            val surfaceHeight = when {
+                dayTransition.isActive -> (baseHeight * (1f - dayP)).roundToInt().coerceAtLeast(0)
+                wallpaper && yearTransition.stage != YearStage.MONTH ->
+                    (baseHeight + ((bounds.maxHeight - baseHeight) * yearTransition.motionProgress).roundToInt())
+                        .coerceAtMost(bounds.maxHeight)
+                else -> baseHeight
             }
             val calendarSurface = measurables[0].measure(bounds.copy(minHeight = surfaceHeight, maxHeight = surfaceHeight))
             // Measure the list at its settled size so drag frames only move it.
-            val sheetHeight = (bounds.maxHeight - anchors.week - footer).coerceAtLeast(0)
+            val sheetHeight = if (dayTransition.isActive) {
+                bounds.maxHeight.coerceAtLeast(0)
+            } else {
+                (bounds.maxHeight - anchors.week - footer).coerceAtLeast(0)
+            }
             val sheet = measurables[1].measure(bounds.copy(minHeight = sheetHeight, maxHeight = sheetHeight))
             val calendarGrid = measurables[2].measure(bounds.copy(minHeight = gridHeight, maxHeight = gridHeight))
             layout(bounds.maxWidth, bounds.maxHeight) {
-                calendarSurface.placeRelative(0, 0)
+                if (surfaceHeight > 0) calendarSurface.placeRelative(0, 0)
                 sheet.placeRelative(0, surfaceHeight)
-                calendarGrid.placeRelative(0, 0)
+                if (dayTransition.calendarGridAlpha > 0.005f) {
+                    calendarGrid.placeRelative(0, 0)
+                }
             }
         }
     }
@@ -731,7 +770,8 @@ private fun MonthlySummary(
                     Text(labels[index], color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
                     Text(
                         values[index], color = valueColors[index], fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
