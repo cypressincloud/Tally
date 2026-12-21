@@ -253,12 +253,28 @@ public class DetailsFragment extends Fragment {
         else rgTimeMode.check(R.id.rb_month);
 
         rgTimeMode.setOnCheckedChangeListener((group, checkedId) -> {
-            if (checkedId == R.id.rb_year) currentMode = 0;
-            else if (checkedId == R.id.rb_month) currentMode = 1;
-            else if (checkedId == R.id.rb_week) currentMode = 2;
+            int newMode = currentMode;
+            if (checkedId == R.id.rb_year) newMode = 0;
+            else if (checkedId == R.id.rb_month) newMode = 1;
+            else if (checkedId == R.id.rb_week) newMode = 2;
+            if (newMode == currentMode && pagerAdapter != null) return;
+            currentMode = newMode;
             prefs.edit().putInt(KEY_TIME_MODE, currentMode).apply();
             updateDateRangeDisplay();
-            processAndDisplayData(0);
+            // 与 MiuixSlidingTabRow 胶囊滑块动画错峰，避免第 0 帧掉帧
+            if (pendingModeSwitchRunnable != null && vpDetailsPages != null) {
+                vpDetailsPages.removeCallbacks(pendingModeSwitchRunnable);
+            }
+            pendingModeSwitchRunnable = () -> {
+                pendingModeSwitchRunnable = null;
+                if (!isAdded()) return;
+                processAndDisplayData(0);
+            };
+            if (vpDetailsPages != null) {
+                vpDetailsPages.postDelayed(pendingModeSwitchRunnable, 120L);
+            } else {
+                pendingModeSwitchRunnable.run();
+            }
         });
 
         btnPrev.setOnClickListener(v -> changeDate(-1, -1));
@@ -280,9 +296,9 @@ public class DetailsFragment extends Fragment {
                     LocalDate date = java.time.Instant.ofEpochMilli(t.date).atZone(ZoneId.systemDefault()).toLocalDate();
                     showAddOrEditDialog(t, date);
                 },
-                (pos, list) -> {
+                (pos, model) -> {
                     if (isAdded() && vpDetailsPages != null && vpDetailsPages.getCurrentItem() == pos) {
-                        updateStatisticsSummary(list);
+                        updateStatisticsSummary(model);
                     }
                 }
         );
@@ -307,7 +323,7 @@ public class DetailsFragment extends Fragment {
                 selectedDate = pagerAdapter.getDateForPosition(position);
                 updateDateRangeDisplay();
 
-                List<Transaction> cached = pagerAdapter.getCachedPageData(position);
+                DetailsPeriodPagerAdapter.DetailsPageModel cached = pagerAdapter.getCachedPageModel(position);
                 if (cached != null) {
                     updateStatisticsSummary(cached);
                 }
@@ -881,7 +897,12 @@ public class DetailsFragment extends Fragment {
             if (list != null && pagerAdapter != null && vpDetailsPages != null && vpDetailsPages.getCurrentItem() == targetPos) {
                 List<Transaction> effectiveList = DetailsPeriodPagerAdapter.FilterSpec.applyExtraFilters(list, reimburseFilter, tagFilter);
                 pagerAdapter.onCurrentPageLiveUpdated(targetPos, effectiveList);
-                updateStatisticsSummary(effectiveList);
+                DetailsPeriodPagerAdapter.DetailsPageModel cached = pagerAdapter.getCachedPageModel(targetPos);
+                if (cached != null) {
+                    updateStatisticsSummary(cached);
+                } else {
+                    updateStatisticsSummary(effectiveList);
+                }
             }
         });
     }
@@ -932,32 +953,24 @@ public class DetailsFragment extends Fragment {
     }
 
     /**
-     * 更新统计信息摘要
+     * 更新统计信息摘要（优先使用后台预聚合模型，主线程 O(1) 渲染）
      */
-    private void updateStatisticsSummary(List<Transaction> transactions) {
-        if (tvStatisticsSummary == null || transactions == null) {
+    private void updateStatisticsSummary(DetailsPeriodPagerAdapter.DetailsPageModel model) {
+        if (tvStatisticsSummary == null || model == null || !isAdded()) {
             return;
         }
+        renderStatisticsSummary(model.billCount, model.totalIncome, model.totalExpense);
+    }
 
-        int count = 0;
-        double totalExpense = 0;
-        double totalIncome = 0;
-
-        for (Transaction t : transactions) {
-            // 排除转账类型（type=2）
-            if (t.type == 2 || "资产互转".equals(t.category)) {
-                continue;
-            }
-            
-            count++; // 只计算非转账账单
-            
-            if (t.type == 0) { // 支出
-                totalExpense += t.getEffectiveAmount();
-            } else if (t.type == 1) { // 收入
-                totalIncome += t.amount;
-            }
+    private void updateStatisticsSummary(List<Transaction> transactions) {
+        if (tvStatisticsSummary == null || transactions == null || !isAdded()) {
+            return;
         }
+        DetailsPeriodPagerAdapter.DetailsPageModel model = DetailsPeriodPagerAdapter.DetailsPageModel.from(transactions);
+        renderStatisticsSummary(model.billCount, model.totalIncome, model.totalExpense);
+    }
 
+    private void renderStatisticsSummary(int count, double totalIncome, double totalExpense) {
         double balance = totalIncome - totalExpense;
 
         // 使用 SpannableStringBuilder 实现不同颜色
@@ -1886,8 +1899,14 @@ public class DetailsFragment extends Fragment {
         }
     }
 
+    private Runnable pendingModeSwitchRunnable;
+
     @Override
     public void onDestroyView() {
+        if (pendingModeSwitchRunnable != null && vpDetailsPages != null) {
+            vpDetailsPages.removeCallbacks(pendingModeSwitchRunnable);
+            pendingModeSwitchRunnable = null;
+        }
         if (pagerAdapter != null) {
             pagerAdapter.shutdown();
         }
@@ -2238,22 +2257,21 @@ public class DetailsFragment extends Fragment {
         dialog.show();
     }
 
+    private androidx.lifecycle.LiveData<List<Transaction>> detailDialogDayLive;
+
     /**
-     * 更新单日详情对话框数据（完全照搬自RecordFragment）
+     * 更新单日详情对话框数据（按单日区间查询，并在切换/重开时移除旧监听防止观察者累积泄漏）
      */
     private void updateDetailDialogData(LocalDate date) {
-        if (currentDetailAdapter == null) return;
-        
-        // 从ViewModel获取所有交易记录
-        viewModel.getAllTransactions().observe(getViewLifecycleOwner(), allTransactions -> {
-            List<Transaction> dayList = new ArrayList<>();
-            if (allTransactions != null) {
-                long start = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-                long end = date.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-                dayList = allTransactions.stream()
-                        .filter(t -> t.date >= start && t.date < end)
-                        .collect(Collectors.toList());
-            }
+        if (currentDetailAdapter == null || viewModel == null || !isAdded()) return;
+        if (detailDialogDayLive != null) {
+            detailDialogDayLive.removeObservers(getViewLifecycleOwner());
+        }
+        long dayStartMs = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long dayEndExclusiveMs = date.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        detailDialogDayLive = viewModel.getFilteredTransactions(dayStartMs, dayEndExclusiveMs - 1L, null, null, null, null, null);
+        detailDialogDayLive.observe(getViewLifecycleOwner(), rangeList -> {
+            List<Transaction> dayList = rangeList != null ? new ArrayList<>(rangeList) : new ArrayList<>();
 
             // 添加自动续费预览
             List<com.example.budgetapp.database.RenewalItem> renewals = assistantConfig.getRenewalList();

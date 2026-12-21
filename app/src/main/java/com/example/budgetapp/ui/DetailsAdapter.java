@@ -20,6 +20,7 @@ import com.example.budgetapp.util.AssetIconHelper;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -61,12 +62,30 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
 
     // 使用 DiffUtil 增量刷新，避免大数据量下 notifyDataSetChanged 整屏重建
     public void setTransactions(List<Transaction> newList) {
+        setTransactions(newList, false);
+    }
+
+    /**
+     * 切换周期/模式时可传 replaceAll=true 直接替换引用并轻量重绑可见项，避免主线程 DiffUtil 卡顿。
+     */
+    public void setTransactions(List<Transaction> newList, boolean replaceAll) {
         final List<Transaction> oldItems = this.transactions;
-        final List<Transaction> nextItems = newList == null ? new ArrayList<>() : new ArrayList<>(newList);
-        if (oldItems.isEmpty() || nextItems.isEmpty() || oldItems.size() > 800 || nextItems.size() > 800) {
+        final List<Transaction> nextItems = newList == null ? Collections.emptyList() : newList;
+        if (oldItems == nextItems) {
+            return;
+        }
+        if (replaceAll || oldItems.isEmpty() || nextItems.isEmpty() || oldItems.size() > 200 || nextItems.size() > 200) {
             this.transactions = nextItems;
             notifyDataSetChanged();
             return;
+        }
+        final String[] oldDays = new String[oldItems.size()];
+        for (int i = 0; i < oldItems.size(); i++) {
+            oldDays[i] = compareFormat.format(new Date(oldItems.get(i).date));
+        }
+        final String[] newDays = new String[nextItems.size()];
+        for (int i = 0; i < nextItems.size(); i++) {
+            newDays[i] = compareFormat.format(new Date(nextItems.get(i).date));
         }
         DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
             @Override
@@ -89,10 +108,10 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
                 Transaction o = oldItems.get(oldPos);
                 Transaction n = nextItems.get(newPos);
                 // 同组首尾位置变化也需要刷新圆角与日期头
-                boolean oTop = (oldPos == 0 || !compareFormat.format(new Date(o.date)).equals(compareFormat.format(new Date(oldItems.get(oldPos - 1).date))));
-                boolean nTop = (newPos == 0 || !compareFormat.format(new Date(n.date)).equals(compareFormat.format(new Date(nextItems.get(newPos - 1).date))));
-                boolean oBot = (oldPos == oldItems.size() - 1 || !compareFormat.format(new Date(o.date)).equals(compareFormat.format(new Date(oldItems.get(oldPos + 1).date))));
-                boolean nBot = (newPos == nextItems.size() - 1 || !compareFormat.format(new Date(n.date)).equals(compareFormat.format(new Date(nextItems.get(newPos + 1).date))));
+                boolean oTop = (oldPos == 0 || !oldDays[oldPos].equals(oldDays[oldPos - 1]));
+                boolean nTop = (newPos == 0 || !newDays[newPos].equals(newDays[newPos - 1]));
+                boolean oBot = (oldPos == oldItems.size() - 1 || !oldDays[oldPos].equals(oldDays[oldPos + 1]));
+                boolean nBot = (newPos == nextItems.size() - 1 || !newDays[newPos].equals(newDays[newPos + 1]));
                 return oTop == nTop && oBot == nBot
                         && o.date == n.date
                         && o.type == n.type
@@ -113,12 +132,27 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         diff.dispatchUpdatesTo(this);
     }
 
+    private int lastAssetHash = 0;
+
     public void setAssets(List<AssetAccount> assets) {
+        int hash = 1;
+        if (assets != null) {
+            for (AssetAccount a : assets) {
+                hash = 31 * hash + a.id;
+                hash = 31 * hash + (a.name != null ? a.name.hashCode() : 0);
+            }
+        }
+        if (hash == lastAssetHash && (!assetMap.isEmpty() || assets == null || assets.isEmpty())) {
+            return;
+        }
+        lastAssetHash = hash;
         assetMap.clear();
         if (assets != null) {
             for (AssetAccount asset : assets) assetMap.put(asset.id, asset);
         }
-        notifyDataSetChanged();
+        if (!transactions.isEmpty()) {
+            notifyDataSetChanged();
+        }
     }
 
     private int dpToPx(Context context, int dp) {
