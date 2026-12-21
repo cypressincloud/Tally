@@ -188,7 +188,7 @@ internal fun MiuixAutoAssetScreen(onBack: () -> Unit) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "暂无关联规则，点击 + 按钮添加",
+                                    text = "暂无关联规则，点击右上角「+」添加",
                                     fontSize = 14.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
@@ -1088,7 +1088,6 @@ internal fun MiuixAutoTrackLogScreen(activity: ComponentActivity, onBack: () -> 
                     tabs = levelLabels,
                     selectedTabIndex = selectedLevelIndex,
                     onTabSelected = { idx ->
-                        com.example.budgetapp.util.HapticUtils.tick(hostView)
                         selectedLevelIndex = idx
                     }
                 )

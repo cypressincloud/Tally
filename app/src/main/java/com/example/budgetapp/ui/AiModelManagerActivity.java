@@ -83,7 +83,7 @@ public class AiModelManagerActivity extends AppCompatActivity {
         
         if (profiles.isEmpty()) {
             TextView tvEmpty = new TextView(this);
-            tvEmpty.setText("暂无配置，点击右下角按钮添加");
+            tvEmpty.setText("暂无配置，点击右上角「+」按钮添加");
             tvEmpty.setTextColor(0xFF888888);
             tvEmpty.setTextSize(14);
             tvEmpty.setPadding(0, 40, 0, 40);

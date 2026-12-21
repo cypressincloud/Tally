@@ -744,7 +744,7 @@ internal fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "暂无续费提醒，点击 + 按钮添加",
+                                    text = "暂无续费提醒，点击右上角「+」添加",
                                     fontSize = 14.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
@@ -985,7 +985,7 @@ internal fun MiuixRecurringTransactionScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "暂无周期记账规则，点击 + 按钮添加",
+                                    text = "暂无周期记账规则，点击右上角「+」添加",
                                     fontSize = 14.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )

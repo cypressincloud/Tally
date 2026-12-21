@@ -167,7 +167,7 @@ internal fun MiuixDefaultPageScreen(onBack: () -> Unit) {
                 MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "明细模块快捷记账按钮",
-                        summary = "在明细页面右下角显示快速记一笔按钮",
+                        summary = "在明细页面顶栏右上角显示快速记一笔按钮",
                         checked = showQuickButton,
                         onCheckedChange = { checked ->
                             showQuickButton = checked

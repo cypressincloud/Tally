@@ -65,9 +65,13 @@ internal class RecordDayDetailTransition {
     val detailActionsAlpha: Float
         get() = smoothstep(0.30f, 0.82f, progress)
 
-    /** 日历网格与星期栏透明度 */
+    /** 日历网格与星期栏内容透明度（随展开自然浮现，避免半程空白或末尾突现） */
     val calendarGridAlpha: Float
-        get() = 1f - smoothstep(0f, 0.44f, progress)
+        get() = 1f - smoothstep(0.06f, 0.70f, progress)
+
+    /** 标题栏自身下圆角接管进度：仅在日历完全收起至底部时无缝接棒 22dp 圆角，消除双圆角断层 */
+    val topBarCornerFraction: Float
+        get() = smoothstep(0.86f, 1.0f, progress)
 
     /** 飞入月份后的后缀（如“日”字或跨年“/”）淡入进度 */
     val daySuffixAlpha: Float
@@ -92,8 +96,8 @@ internal class RecordDayDetailTransition {
         timeline.animateTo(
             targetValue = target,
             animationSpec = spring(
-                dampingRatio = if (entering) 0.90f else 0.94f,
-                stiffness = if (entering) 340f else 420f
+                dampingRatio = if (entering) 0.90f else 0.92f,
+                stiffness = if (entering) 340f else 330f
             )
         )
         stage = if (entering) DayDetailStage.DETAIL else DayDetailStage.CALENDAR

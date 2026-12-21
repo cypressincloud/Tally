@@ -84,7 +84,7 @@ object MiuixCoachMarkHelper {
                 ),
                 CoachStep(
                     "快捷操作提示",
-                    "单击日期查看当日概览，再点一次进入当日详情；长按顶栏右上角「记一笔」按钮可直达 AI 记账助手。"
+                    "单击日期查看当日概览，再点一次进入当日详情；长按顶栏「+」按钮可直达 AI 记账助手。"
                 )
             )
             R.id.nav_details -> KEY_DETAILS to listOf(

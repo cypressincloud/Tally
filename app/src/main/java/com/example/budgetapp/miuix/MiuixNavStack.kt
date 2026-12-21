@@ -321,9 +321,13 @@ internal fun <T> MiuixNavStackHost(
 internal sealed interface MiuixSettingsRoute {
     data object Root : MiuixSettingsRoute
     data object ThemeSettings : MiuixSettingsRoute
+    data object DisplayInteraction : MiuixSettingsRoute
     data object DefaultPage : MiuixSettingsRoute
     data object HapticSettings : MiuixSettingsRoute
+    data object MultiLedgerSettings : MiuixSettingsRoute
+    data object DemoModeSettings : MiuixSettingsRoute
     data object CategorySettings : MiuixSettingsRoute
+    data object TagManagement : MiuixSettingsRoute
     data object BudgetManagement : MiuixSettingsRoute
     data object AutoAsset : MiuixSettingsRoute
     data object AssetCategorySettings : MiuixSettingsRoute

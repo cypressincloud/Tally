@@ -191,6 +191,8 @@ private fun OnboardingRootScreen(
     }
     var minimalistMode by remember { mutableStateOf(prefs.getBoolean("minimalist_mode", false)) }
     var multiLedgerEnabled by remember { mutableStateOf(LedgerManager.isMultiLedgerEnabled(context)) }
+    var showMinimalistConfirmDialog by remember { mutableStateOf(false) }
+    var showMultiLedgerTipDialog by remember { mutableStateOf(false) }
 
     // 第 3 页状态：AI 记账开关
     val initialAi = remember { AiConfig.load(context) }
@@ -356,14 +358,21 @@ private fun OnboardingRootScreen(
                         minimalistMode = minimalistMode,
                         onMinimalistChange = { checked ->
                             HapticUtils.tap(hostView, HapticUtils.Scope.SWITCH_TOGGLE)
-                            minimalistMode = checked
-                            prefs.edit().putBoolean("minimalist_mode", checked).apply()
+                            if (checked) {
+                                showMinimalistConfirmDialog = true
+                            } else {
+                                minimalistMode = false
+                                prefs.edit().putBoolean("minimalist_mode", false).apply()
+                            }
                         },
                         multiLedgerEnabled = multiLedgerEnabled,
                         onMultiLedgerChange = { checked ->
                             HapticUtils.tap(hostView, HapticUtils.Scope.SWITCH_TOGGLE)
                             multiLedgerEnabled = checked
                             LedgerManager.setMultiLedgerEnabled(context, checked)
+                            if (checked) {
+                                showMultiLedgerTipDialog = true
+                            }
                         }
                     )
 
@@ -473,6 +482,79 @@ private fun OnboardingRootScreen(
                         },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.weight(if (pagerState.currentPage > 0) 1.4f else 1f)
+                    )
+                }
+            }
+
+            // 启用极简模式二次确认弹窗：明确告知开启后如何进入设置页
+            WindowDialog(
+                show = showMinimalistConfirmDialog,
+                title = "确认启用极简模式？",
+                summary = "开启后将隐藏记账页右上角的设置按钮，让首页更简洁。",
+                onDismissRequest = { showMinimalistConfirmDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val tipText = parseMarkdownAnnotatedString(
+                        markdown = "以后需要进入设置页面时，请 **长按底部导航栏的「统计」图标** 即可直达设置。",
+                        accentColor = MiuixTheme.colorScheme.primary,
+                        mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = tipText,
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TextButton(
+                            text = "取消",
+                            onClick = { showMinimalistConfirmDialog = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            text = "确认开启",
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            onClick = {
+                                minimalistMode = true
+                                prefs.edit().putBoolean("minimalist_mode", true).apply()
+                                HapticUtils.confirm(hostView)
+                                showMinimalistConfirmDialog = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // 开启多账本提示弹窗：明确告知入口手势
+            WindowDialog(
+                show = showMultiLedgerTipDialog,
+                title = "多账本已开启",
+                summary = "支持普通独立账本与 AA 多人协同账本",
+                onDismissRequest = { showMultiLedgerTipDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val tipText = parseMarkdownAnnotatedString(
+                        markdown = "进入主页后，**长按底部导航栏的「记账」图标** 即可随时切换账本、新建普通账本，或创建 / 加入 AA 多人端到端加密账本。",
+                        accentColor = MiuixTheme.colorScheme.primary,
+                        mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = tipText,
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        color = MiuixTheme.colorScheme.onSurface
+                    )
+                    TextButton(
+                        text = "我知道了",
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        onClick = { showMultiLedgerTipDialog = false },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -936,52 +1018,66 @@ private fun OnboardingPageInteractions(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OnboardingPageHeader(
-            badge = "隐藏交互速查",
+            badge = "功能与手势速查",
             title = "这些地方都能点、能滑、能长按",
-            subtitle = "进入主页后也会有轻量的气泡提示，帮你快速熟悉高效手势。"
+            subtitle = "一页掌握核心交互与进阶功能，进入主页后也会有轻量的气泡引导。"
         )
 
-        InteractionTipCard(
+        InteractionMarkdownCard(
             cardColor = cardColor,
-            section = "记账日历",
-            tips = listOf(
-                "左右跟手滑动：无缝切换月份",
-                "单击日期选中看当日概览，再点一次进入当日详情",
-                "点左上角「X月」进年视图（同样支持左右滑切年），点顶栏右侧日期按钮可快速跳转日期",
-                "点底部「收入 / 支出 / 结余」切换日历格子展示的数字维度",
-                "长按顶栏右上角「记一笔」按钮直达 AI 记账助手"
-            )
+            section = "记账日历 & 当日详情",
+            markdown = """
+                - **三态手势日历**：上下拖拽可在 `周历 / 标准月历 / 拉伸月历` 间丝滑切换，左右跟手滑动切换月份。
+                - **一镜到底当日详情**：单击日期查看概览，**再点一次已选中日期** 即可同页展开当日详情并补记账单或记录加班。
+                - **年视图与快速跳转**：点击左上角 **`X月`** 进入年视图，点击顶栏右侧日期按钮快速跳转指定日期。
+                - **快捷记账与 AI 助手**：点击底部 **`收入 / 支出 / 结余`** 切换日历显示维度；**长按顶栏「+」按钮** 直达 AI 记账助手。
+            """.trimIndent()
         )
 
-        InteractionTipCard(
+        InteractionMarkdownCard(
             cardColor = cardColor,
-            section = "明细与统计",
-            tips = listOf(
-                "左右跟手滑动切换周 / 月 / 年，顶部控制栏保持静止",
-                "上滑收起控制栏后，顶栏标题会自动切换为当前周期时间",
-                "统计页点击饼图扇区可查看该分类账单清单",
-                "点统计页右上角 4 宫格图标可自由开关 8 大统计板块"
-            )
+            section = "明细、统计与体检报告",
+            markdown = """
+                - **跟手切周期**：明细与统计页均支持左右跟手滑动切换 `年 / 月 / 周`，上滑收起控制栏后顶栏自动显示当前周期。
+                - **饼图下钻与板块定制**：点击饼图扇区直接查看该分类消费清单；点击统计页右上角 **4 宫格图标** 自由开关统计板块。
+                - **财务体检报告**：统计页顶栏可生成月度 / 年度财务体检报告，支持左右滑切期与长图分享（可在设置中隐藏）。
+            """.trimIndent()
         )
 
-        InteractionTipCard(
+        InteractionMarkdownCard(
             cardColor = cardColor,
-            section = "资产、预算与多账本",
-            tips = listOf(
-                "长按资产卡片可将其设为默认资产",
-                "点击预算页「月总预算」可直接修改当月预算额度",
-                "开启多账本后，长按底部「记账」图标即可切换账本"
-            )
+            section = "资产、大件与预算",
+            markdown = """
+                - **左右滑切子页**：预算页可左右滑动切换 `详细预算 / 存储目标`，资产页可左右滑动切换 `我的资产 / 我的大件`。
+                - **默认资产与信用详情**：**长按资产卡片** 可设为默认支付账户；**长按负债 / 借出** 卡片进入专属明细与凭证页；点击预算页「月总预算」可直接改额度。
+                - **我的大件**：记一笔时可勾选同步加入大件，自动计算服役中 / 已退役的日均成本。
+            """.trimIndent()
+        )
+
+        InteractionMarkdownCard(
+            cardColor = cardColor,
+            section = "标签、防重、小组件与多账本",
+            markdown = """
+                - **`#场景标签`**：备注中输入 `#川西游` 等标签自动归档，进入 `设置 → 标签管理设置` 可集中新增、重命名与跨分类汇总。
+                - **自动化与防重复**：支持无障碍自定义规则集导入导出，以及跨通道实时防重复保护与历史重复账单清理。
+                - **桌面小组件与多账本**：桌面可添加 `今日可花 / 预算进度 / 收支全景 / 信用还贷` 磨砂小组件；开启多账本后，**长按底部「记账」** 切换账本或创建 AA 协同账本。
+            """.trimIndent()
         )
     }
 }
 
 @Composable
-private fun InteractionTipCard(
+private fun InteractionMarkdownCard(
     cardColor: Color,
     section: String,
-    tips: List<String>
+    markdown: String
 ) {
+    val parsed = parseMarkdownAnnotatedString(
+        markdown = markdown,
+        accentColor = MiuixTheme.colorScheme.primary,
+        mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    )
     OnboardingCard(cardColor) {
         Text(
             text = section,
@@ -990,28 +1086,12 @@ private fun InteractionTipCard(
             color = MiuixTheme.colorScheme.primary
         )
         Spacer(Modifier.height(8.dp))
-        tips.forEachIndexed { idx, tip ->
-            Row(
-                modifier = Modifier.padding(vertical = 3.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Text(
-                    text = "• ",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary
-                )
-                Text(
-                    text = tip,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = MiuixTheme.colorScheme.onSurface
-                )
-            }
-            if (idx == tips.lastIndex) {
-                Spacer(Modifier.height(2.dp))
-            }
-        }
+        Text(
+            text = parsed,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            color = MiuixTheme.colorScheme.onSurface
+        )
     }
 }
 

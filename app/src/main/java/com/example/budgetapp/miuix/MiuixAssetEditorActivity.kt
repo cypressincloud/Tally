@@ -102,6 +102,7 @@ class MiuixAssetEditorActivity : ComponentActivity() {
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
         val editAssetId = intent.getIntExtra(EXTRA_ASSET_ID, -1)
         val initType = intent.getIntExtra(EXTRA_INIT_TYPE, 0)
+        val preloadedAsset = consumePendingEditAsset(editAssetId)
         val sourceBounds = CardSourceBounds.readFromIntent(intent)
         CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
@@ -116,6 +117,7 @@ class MiuixAssetEditorActivity : ComponentActivity() {
                 MiuixAssetEditorScreen(
                     editAssetId = editAssetId,
                     initType = initType,
+                    preloadedAsset = preloadedAsset,
                     viewModel = viewModel,
                     onFinish = { controller.dismiss() }
                 )
@@ -127,8 +129,22 @@ class MiuixAssetEditorActivity : ComponentActivity() {
         const val EXTRA_ASSET_ID = "extra_asset_id"
         const val EXTRA_INIT_TYPE = "extra_init_type"
 
+        @Volatile
+        private var pendingEditAsset: AssetAccount? = null
+
+        private fun consumePendingEditAsset(assetId: Int): AssetAccount? {
+            if (assetId <= 0) return null
+            val candidate = pendingEditAsset
+            if (candidate != null && candidate.id == assetId) {
+                pendingEditAsset = null
+                return candidate
+            }
+            return null
+        }
+
         @JvmStatic
         fun startForNew(context: Context, initType: Int) {
+            pendingEditAsset = null
             val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
                 putExtra(EXTRA_ASSET_ID, -1)
                 putExtra(EXTRA_INIT_TYPE, initType)
@@ -138,6 +154,7 @@ class MiuixAssetEditorActivity : ComponentActivity() {
 
         @JvmStatic
         fun startForEdit(context: Context, assetId: Int) {
+            pendingEditAsset = null
             val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
                 putExtra(EXTRA_ASSET_ID, assetId)
             }
@@ -152,9 +169,31 @@ class MiuixAssetEditorActivity : ComponentActivity() {
             anchorView: android.view.View?,
             cornerRadiusDp: Float = 16f
         ) {
+            pendingEditAsset = null
             val bounds = CardSourceBounds.fromView(anchorView, cornerRadiusDp)
             val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
                 putExtra(EXTRA_ASSET_ID, assetId)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startForEditFromView(
+            context: Context,
+            account: AssetAccount,
+            anchorView: android.view.View?,
+            cornerRadiusDp: Float = 16f
+        ) {
+            pendingEditAsset = account
+            val bounds = CardSourceBounds.fromView(anchorView, cornerRadiusDp)
+            val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
+                putExtra(EXTRA_ASSET_ID, account.id)
+                putExtra(EXTRA_INIT_TYPE, account.type)
                 bounds?.writeToIntent(this)
             }
             context.startActivity(intent)
@@ -219,17 +258,45 @@ private fun sanitizeSignedDecimal(input: String): String {
 private fun MiuixAssetEditorScreen(
     editAssetId: Int,
     initType: Int,
+    preloadedAsset: AssetAccount?,
+    viewModel: FinanceViewModel,
+    onFinish: () -> Unit
+) {
+    val isEdit = editAssetId > 0
+    val allAssets by viewModel.allAssets.observeAsState(emptyList())
+    val existing = remember(allAssets, editAssetId, preloadedAsset) {
+        if (isEdit) allAssets.firstOrNull { it.id == editAssetId } ?: preloadedAsset else null
+    }
+
+    // 编辑模式下若尚未拿到资产对象（无预加载且 LiveData 首帧未回包），先占位等待，
+    // 避免以空字符串与默认“资产”Tab 首帧渲染后再触发输入框提示词上浮与 Tab 滑动。
+    if (isEdit && existing == null) {
+        MiuixAdaptiveScaffold(
+            title = "修改资产",
+            onBack = onFinish
+        ) { _, _ -> }
+        return
+    }
+
+    MiuixAssetEditorForm(
+        isEdit = isEdit,
+        initType = initType,
+        existing = existing,
+        viewModel = viewModel,
+        onFinish = onFinish
+    )
+}
+
+@Composable
+private fun MiuixAssetEditorForm(
+    isEdit: Boolean,
+    initType: Int,
+    existing: AssetAccount?,
     viewModel: FinanceViewModel,
     onFinish: () -> Unit
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
-    val isEdit = editAssetId > 0
-
-    val allAssets by viewModel.allAssets.observeAsState(emptyList())
-    val existing = remember(allAssets, editAssetId) {
-        if (isEdit) allAssets.firstOrNull { it.id == editAssetId } else null
-    }
 
     val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     val isCurrencyEnabled = remember { prefs.getBoolean("enable_currency", false) }
@@ -247,45 +314,134 @@ private fun MiuixAssetEditorScreen(
     val currencyDisplays = remember { CurrencyUtils.CURRENCY_DISPLAY.toList() }
     val currencySymbols = remember { CurrencyUtils.CURRENCY_SYMBOLS.toList() }
 
-    var loadedExisting by remember { mutableStateOf(false) }
-    var selectedTabIndex by remember { mutableIntStateOf(assetTypeToTabIndex(initType)) }
-    var name by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var currencyIndex by remember { mutableIntStateOf(0) }
-    var isIncludedInTotal by remember { mutableStateOf(initType == 0) }
-    var categoryIndex by remember { mutableIntStateOf(0) }
-    var colorIndex by remember { mutableIntStateOf(0) }
-    var customColorHex by remember { mutableStateOf("#3482FF") }
-    var selectedCustomColor by remember { mutableStateOf(Color(0xFF3482FF)) }
-    var svgIcon by remember { mutableStateOf("") }
+    val initialHex = remember(existing?.id) {
+        val raw = existing?.customColorHex?.trim().orEmpty()
+        if (raw.isEmpty()) "#3482FF" else if (raw.startsWith("#")) raw else "#$raw"
+    }
+    val initialColor = remember(initialHex) {
+        try {
+            Color(AndroidColor.parseColor(initialHex))
+        } catch (_: Exception) {
+            Color(0xFF3482FF)
+        }
+    }
+
+    // 首帧即使用已有资产数据初始化全部表单状态，确保类型 Tab 一步到位、输入框提示词静止不跳动
+    var selectedTabIndex by remember(existing?.id) {
+        mutableIntStateOf(assetTypeToTabIndex(existing?.type ?: initType))
+    }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+    var amountText by remember(existing?.id) {
+        mutableStateOf(if (existing != null) String.format(Locale.US, "%.2f", existing.amount) else "")
+    }
+    var currencyIndex by remember(existing?.id) {
+        val sym = existing?.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+        mutableIntStateOf(currencySymbols.indexOf(sym).coerceAtLeast(0))
+    }
+    var isIncludedInTotal by remember(existing?.id) {
+        mutableStateOf(existing?.isIncludedInTotal ?: (initType == 0))
+    }
+    var categoryIndex by remember(existing?.id) {
+        val idx = if (isAssetCategoryEnabled && !existing?.assetCategory.isNullOrEmpty()) {
+            assetCategories.indexOf(existing?.assetCategory).coerceAtLeast(0)
+        } else 0
+        mutableIntStateOf(idx)
+    }
+    var colorIndex by remember(existing?.id) {
+        mutableIntStateOf((existing?.colorType ?: 0).coerceIn(0, colorOptions.lastIndex))
+    }
+    var customColorHex by remember(existing?.id) { mutableStateOf(initialHex) }
+    var selectedCustomColor by remember(existing?.id) { mutableStateOf(initialColor) }
+    var svgIcon by remember(existing?.id) {
+        mutableStateOf(AssetIconHelper.normalizeSvg(existing?.svgIcon))
+    }
     val showIconDialog = remember { mutableStateOf(false) }
     var draftSvgIcon by remember { mutableStateOf("") }
 
     // 理财字段
-    var depositTypeIndex by remember { mutableIntStateOf(0) } // 0: 定期, 1: 活期
-    var interestTypeIndex by remember { mutableIntStateOf(0) } // 0: 单利, 1: 复利
-    var durationText by remember { mutableStateOf("") }
-    var rateText by remember { mutableStateOf("") }
-    var depositDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var depositTypeIndex by remember(existing?.id) {
+        mutableIntStateOf(if (existing?.type == 3 && !existing.isFixedTerm) 1 else 0)
+    }
+    var interestTypeIndex by remember(existing?.id) {
+        mutableIntStateOf(if (existing?.type == 3 && existing.isCompoundInterest) 1 else 0)
+    }
+    var durationText by remember(existing?.id) {
+        mutableStateOf(if (existing?.type == 3 && existing.durationMonths > 0) existing.durationMonths.toString() else "")
+    }
+    var rateText by remember(existing?.id) {
+        mutableStateOf(if (existing?.type == 3 && existing.interestRate > 0.0) existing.interestRate.toString() else "")
+    }
+    var depositDateMillis by remember(existing?.id) {
+        mutableLongStateOf(if (existing?.type == 3 && existing.depositDate > 0L) existing.depositDate else System.currentTimeMillis())
+    }
 
     // 分期字段
-    var totalInstallmentsText by remember { mutableStateOf("") }
-    var installmentAmountText by remember { mutableStateOf("") }
+    var totalInstallmentsText by remember(existing?.id) {
+        mutableStateOf(if (existing?.type == 4 && existing.totalInstallments > 0) existing.totalInstallments.toString() else "")
+    }
+    var installmentAmountText by remember(existing?.id) {
+        mutableStateOf(
+            if (existing?.type == 4 && existing.installmentAmount > 0.0) {
+                String.format(Locale.US, "%.2f", existing.installmentAmount)
+            } else ""
+        )
+    }
 
     // 负债 / 借出 / 分期 可选文字描述与多张图片备注
-    var noteText by remember { mutableStateOf("") }
-    var photoPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var noteText by remember(existing?.id) { mutableStateOf(existing?.noteText ?: "") }
+    var photoPaths by remember(existing?.id) {
+        mutableStateOf(existing?.photoPathsList?.filter { File(it).exists() } ?: emptyList())
+    }
 
     // 负债（type == 1）可选信用账单与还款日设置
-    var creditBillingEnabled by remember { mutableStateOf(false) }
-    var creditLimitText by remember { mutableStateOf("") }
+    val hasCreditConfig = existing?.type == 1 && existing.hasCreditBillingConfig()
+    var creditBillingEnabled by remember(existing?.id) { mutableStateOf(hasCreditConfig) }
+    var creditLimitText by remember(existing?.id) {
+        mutableStateOf(
+            if (hasCreditConfig && existing != null && existing.creditLimit > 0.0) {
+                String.format(Locale.US, "%.2f", existing.creditLimit)
+            } else ""
+        )
+    }
     val dayOfMonthOptions = remember { (1..31).map { if (it >= 29) "每月 ${it} 日（小月取月末）" else "每月 ${it} 日" } }
-    var billingDayIndex by remember { mutableIntStateOf(0) }
-    var repaymentDayType by remember { mutableIntStateOf(CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) }
-    var fixedRepayDayIndex by remember { mutableIntStateOf(9) }
-    var offsetRepayDaysText by remember { mutableStateOf("20") }
-    var repayHighlightHex by remember { mutableStateOf(CreditCardBillingHelper.DEFAULT_HIGHLIGHT_HEX) }
-    var billHighlightHex by remember { mutableStateOf(CreditCardBillingHelper.DEFAULT_BILLING_HIGHLIGHT_HEX) }
+    var billingDayIndex by remember(existing?.id) {
+        mutableIntStateOf(if (hasCreditConfig && existing != null) (existing.billingDay - 1).coerceIn(0, 30) else 0)
+    }
+    var repaymentDayType by remember(existing?.id) {
+        mutableIntStateOf(
+            if (hasCreditConfig && existing?.repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+                CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL
+            } else {
+                CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
+            }
+        )
+    }
+    var fixedRepayDayIndex by remember(existing?.id) {
+        mutableIntStateOf(
+            if (hasCreditConfig && existing != null && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) {
+                (existing.repaymentDayValue - 1).coerceIn(0, 30)
+            } else 9
+        )
+    }
+    var offsetRepayDaysText by remember(existing?.id) {
+        mutableStateOf(
+            if (hasCreditConfig && existing != null && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+                existing.repaymentDayValue.coerceIn(1, 60).toString()
+            } else "20"
+        )
+    }
+    var repayHighlightHex by remember(existing?.id) {
+        mutableStateOf(
+            if (hasCreditConfig && existing != null) CreditCardBillingHelper.resolveRepaymentHighlightHex(existing)
+            else CreditCardBillingHelper.DEFAULT_HIGHLIGHT_HEX
+        )
+    }
+    var billHighlightHex by remember(existing?.id) {
+        mutableStateOf(
+            if (hasCreditConfig && existing != null) CreditCardBillingHelper.resolveBillingHighlightHex(existing)
+            else CreditCardBillingHelper.DEFAULT_BILLING_HIGHLIGHT_HEX
+        )
+    }
 
     val multiPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -305,67 +461,6 @@ private fun MiuixAssetEditorScreen(
     }
 
     val showDeleteDialog = remember { mutableStateOf(false) }
-
-    LaunchedEffect(existing) {
-        if (existing != null && !loadedExisting) {
-            loadedExisting = true
-            selectedTabIndex = assetTypeToTabIndex(existing.type)
-            name = existing.name ?: ""
-            amountText = String.format(Locale.US, "%.2f", existing.amount)
-            val sym = if (!existing.currencySymbol.isNullOrEmpty()) existing.currencySymbol else "¥"
-            currencyIndex = currencySymbols.indexOf(sym).coerceAtLeast(0)
-            isIncludedInTotal = existing.isIncludedInTotal
-            if (isAssetCategoryEnabled && !existing.assetCategory.isNullOrEmpty()) {
-                val idx = assetCategories.indexOf(existing.assetCategory)
-                if (idx >= 0) categoryIndex = idx
-            }
-            colorIndex = existing.colorType.coerceIn(0, colorOptions.lastIndex)
-            val loadedHex = existing.customColorHex?.trim().orEmpty()
-            if (loadedHex.isNotEmpty()) {
-                val normalized = if (loadedHex.startsWith("#")) loadedHex else "#$loadedHex"
-                try {
-                    selectedCustomColor = Color(AndroidColor.parseColor(normalized))
-                    customColorHex = normalized
-                } catch (_: Exception) {
-                    selectedCustomColor = Color(0xFF3482FF)
-                    customColorHex = "#3482FF"
-                }
-            }
-            svgIcon = AssetIconHelper.normalizeSvg(existing.svgIcon)
-            if (existing.type == 1 && existing.hasCreditBillingConfig()) {
-                creditBillingEnabled = true
-                creditLimitText = if (existing.creditLimit > 0.0) String.format(Locale.US, "%.2f", existing.creditLimit) else ""
-                billingDayIndex = (existing.billingDay - 1).coerceIn(0, 30)
-                repaymentDayType = if (existing.repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
-                    CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL
-                } else {
-                    CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
-                }
-                if (repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
-                    offsetRepayDaysText = existing.repaymentDayValue.coerceIn(1, 60).toString()
-                } else {
-                    fixedRepayDayIndex = (existing.repaymentDayValue - 1).coerceIn(0, 30)
-                }
-                repayHighlightHex = CreditCardBillingHelper.resolveRepaymentHighlightHex(existing)
-                billHighlightHex = CreditCardBillingHelper.resolveBillingHighlightHex(existing)
-            }
-            if (existing.type == 3) {
-                depositTypeIndex = if (existing.isFixedTerm) 0 else 1
-                interestTypeIndex = if (existing.isCompoundInterest) 1 else 0
-                durationText = if (existing.durationMonths > 0) existing.durationMonths.toString() else ""
-                rateText = if (existing.interestRate > 0.0) existing.interestRate.toString() else ""
-                if (existing.depositDate > 0L) depositDateMillis = existing.depositDate
-            }
-            if (existing.type == 4) {
-                totalInstallmentsText = if (existing.totalInstallments > 0) existing.totalInstallments.toString() else ""
-                installmentAmountText = if (existing.installmentAmount > 0.0) {
-                    String.format(Locale.US, "%.2f", existing.installmentAmount)
-                } else ""
-            }
-            noteText = existing.noteText ?: ""
-            photoPaths = existing.photoPathsList.filter { File(it).exists() }
-        }
-    }
 
     val currentType = tabIndexToAssetType(selectedTabIndex)
     val typeLabel = typeTabs[selectedTabIndex]

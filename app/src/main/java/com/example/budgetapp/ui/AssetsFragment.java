@@ -1723,7 +1723,7 @@ dialog.dismiss();
                 } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(v.getContext())) {
                     com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
                     com.example.budgetapp.miuix.MiuixAssetEditorActivity.startForEditFromView(
-                            v.getContext(), item.id, v, 16f);
+                            v.getContext(), item, v, 16f);
                 } else {
                     listener.onClick(item);
                 }

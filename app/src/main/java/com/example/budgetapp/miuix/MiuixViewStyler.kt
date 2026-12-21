@@ -1562,10 +1562,7 @@ object MiuixViewStyler {
                         useHostGlassBackground = palette.isCustomBgActive,
                         selectedTabIndex = selectedState.intValue,
                         onTabSelected = { newIndex ->
-                            com.example.budgetapp.util.HapticUtils.tap(
-                                view,
-                                com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER
-                            )
+                            // Haptic already triggered once by MiuixSlidingTabRow
                             selectedState.intValue = newIndex
                             if (viewPager.currentItem != newIndex) {
                                 viewPager.setCurrentItem(newIndex, true)
@@ -1625,7 +1622,7 @@ object MiuixViewStyler {
                         selectedTabIndex = selectedIdx,
                         onTabSelected = { idx ->
                             selectedIdx = idx
-                            com.example.budgetapp.util.HapticUtils.tap(this@apply, com.example.budgetapp.util.HapticUtils.Scope.TAB_FILTER)
+                            // Haptic already triggered once by MiuixSlidingTabRow
                             val targetId = when (idx) {
                                 0 -> R.id.rb_year
                                 2 -> R.id.rb_week

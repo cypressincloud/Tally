@@ -591,7 +591,7 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = "暂无${activeTypeLabel}预设，点击 + 按钮添加",
+                                text = "暂无${activeTypeLabel}预设，点击右上角「+」添加",
                                 fontSize = 14.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
