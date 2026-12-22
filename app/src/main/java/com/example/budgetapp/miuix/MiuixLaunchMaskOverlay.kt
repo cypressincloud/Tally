@@ -29,7 +29,7 @@ import kotlin.math.hypot
  */
 object MiuixLaunchMaskHelper {
     const val PREF_KEY_LAUNCH_ANIM = "launch_mask_anim_enabled"
-    private const val LIGHT_MASK_COLOR = 0xFF1677FF.toInt()
+    private const val LIGHT_MASK_COLOR = 0xFF327FFC.toInt()
     private const val DARK_MASK_COLOR = 0xFF000000.toInt()
 
     @Volatile
