@@ -919,16 +919,23 @@ public class AiChatActivity extends AppCompatActivity {
                 // 直接保存
                 boolean saved = false;
                 if (draft.isTransfer) {
-                    // 转账逻辑
-                    if (draft.fromAssetId > 0 && draft.toAssetId > 0) {
-                        AssetAccount fromAccount = null;
-                        AssetAccount toAccount = null;
-                        for (AssetAccount asset : assets) {
-                            if (asset.id == draft.fromAssetId) fromAccount = asset;
-                            if (asset.id == draft.toAssetId) toAccount = asset;
-                        }
-                        if (fromAccount != null && toAccount != null) {
-                            financeViewModel.transferAsset(fromAccount, toAccount, draft.amount, draft.discount, draft.note);
+                    // 转账逻辑：有优惠且无手续费走 transferAsset（含还款优惠逻辑），否则走统一双向同步入账（保留手续费/截图/时间）
+                    if (draft.fromAssetId > 0 && draft.toAssetId > 0 && draft.fromAssetId != draft.toAssetId) {
+                        if (draft.discount > 0 && draft.transferFee <= 0) {
+                            AssetAccount fromAccount = null;
+                            AssetAccount toAccount = null;
+                            for (AssetAccount asset : assets) {
+                                if (asset.id == draft.fromAssetId) fromAccount = asset;
+                                if (asset.id == draft.toAssetId) toAccount = asset;
+                            }
+                            if (fromAccount != null && toAccount != null) {
+                                financeViewModel.transferAsset(fromAccount, toAccount, draft.amount, draft.discount, draft.note);
+                                saved = true;
+                                savedCount++;
+                            }
+                        } else {
+                            draft.ledgerId = 0L;
+                            financeViewModel.addTransactionWithAssetSync(draft.toTransaction());
                             saved = true;
                             savedCount++;
                         }
@@ -1517,6 +1524,10 @@ public class AiChatActivity extends AppCompatActivity {
         private final RecyclerView rvCategory;
         private final EditText etAmount;
         private final Spinner spAsset;
+        private final View layoutAiTransfer;
+        private final Spinner spTransferFrom;
+        private final Spinner spTransferTo;
+        private final EditText etTransferFee;
         private final EditText etNote;
         private final CheckBox cbExcludeBudget;
 
@@ -1550,6 +1561,10 @@ public class AiChatActivity extends AppCompatActivity {
             rvCategory = root.findViewById(R.id.rv_category);
             etAmount = root.findViewById(R.id.et_amount);
             spAsset = root.findViewById(R.id.sp_asset);
+            layoutAiTransfer = root.findViewById(R.id.layout_ai_transfer);
+            spTransferFrom = root.findViewById(R.id.sp_transfer_from);
+            spTransferTo = root.findViewById(R.id.sp_transfer_to);
+            etTransferFee = root.findViewById(R.id.et_transfer_fee);
             etNote = root.findViewById(R.id.et_note);
             cbExcludeBudget = root.findViewById(R.id.cb_exclude_budget);
 
@@ -1582,10 +1597,18 @@ public class AiChatActivity extends AppCompatActivity {
             // 1. 设置类型单选栏
             if (rgType != null) {
                 rgType.setOnCheckedChangeListener((group, checkedId) -> {
+                    boolean isTransfer = (checkedId == R.id.rb_transfer);
+                    if (rvCategory != null) rvCategory.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
+                    if (spAsset != null) spAsset.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
+                    if (cbExcludeBudget != null) cbExcludeBudget.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
+                    if (layoutAiTransfer != null) layoutAiTransfer.setVisibility(isTransfer ? View.VISIBLE : View.GONE);
+                    if (etNote != null) etNote.setHint(isTransfer ? "转账备注（可选）" : "添加备注");
+                    if (isTransfer) return;
+
                     int type = 0; // 默认支出
                     if (checkedId == R.id.rb_income) type = 1;
-                    else if (checkedId == R.id.rb_liability) type = 2;
-                    else if (checkedId == R.id.rb_lend) type = 3;
+                    else if (checkedId == R.id.rb_liability) type = 3;
+                    else if (checkedId == R.id.rb_lend) type = 4;
                     updateCategoryAdapter(type, currentSelectedCategory, "");
                 });
             }
@@ -1633,6 +1656,18 @@ public class AiChatActivity extends AppCompatActivity {
             assetAdapter.addAll(selectableAssets);
             spAsset.setAdapter(assetAdapter);
             com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
+
+            if (spTransferFrom != null && spTransferTo != null) {
+                com.example.budgetapp.util.AssetSpinnerAdapter fromAdapter = new com.example.budgetapp.util.AssetSpinnerAdapter(AiChatActivity.this);
+                fromAdapter.addAll(assets);
+                spTransferFrom.setAdapter(fromAdapter);
+                com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spTransferFrom);
+
+                com.example.budgetapp.util.AssetSpinnerAdapter toAdapter = new com.example.budgetapp.util.AssetSpinnerAdapter(AiChatActivity.this);
+                toAdapter.addAll(assets);
+                spTransferTo.setAdapter(toAdapter);
+                com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spTransferTo);
+            }
             if (ledgerBinding == null && !model.draft.isTransfer) {
                 ledgerBinding = com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
                         AiChatActivity.this,
@@ -1646,41 +1681,53 @@ public class AiChatActivity extends AppCompatActivity {
         }
 
         private void fillForm(TransactionDraft draft) {
-            // 转账类型特殊处理
-            if (draft.isTransfer) {
-                // 隐藏普通记账的UI元素
-                rgType.setVisibility(View.GONE);
-                rvCategory.setVisibility(View.GONE);
-                spAsset.setVisibility(View.GONE);
-                cbExcludeBudget.setVisibility(View.GONE);
-                
-                // 显示金额和备注
-                etAmount.setText(String.format(Locale.getDefault(), "%.2f", draft.amount));
-                etNote.setText(draft.note == null ? "" : draft.note);
-                etNote.setHint("转账备注（可选）");
-                
-                // TODO: 添加转出/转入资产选择器
-                // 暂时在备注中显示提示
-                if (draft.note == null || draft.note.isEmpty()) {
-                    etNote.setText(draft.fromAsset + " -> " + draft.toAsset);
-                }
-                
-                return;
-            }
-            
-            // 普通记账逻辑
             rgType.setVisibility(View.VISIBLE);
-            rvCategory.setVisibility(View.VISIBLE);
-            spAsset.setVisibility(View.VISIBLE);
-            cbExcludeBudget.setVisibility(View.VISIBLE);
-            etNote.setHint("添加备注");
-            
-            if (draft.type == 1) rgType.check(R.id.rb_income);
-            else rgType.check(R.id.rb_expense);
-
             etAmount.setText(String.format(Locale.getDefault(), "%.2f", draft.amount));
             etNote.setText(draft.note == null ? "" : draft.note);
             cbExcludeBudget.setChecked(draft.excludeFromBudget);
+
+            if (spTransferFrom != null && spTransferTo != null && !assets.isEmpty()) {
+                int fIdx = 0;
+                for (int i = 0; i < assets.size(); i++) {
+                    if (assets.get(i).id == draft.fromAssetId) { fIdx = i; break; }
+                }
+                int tIdx = assets.size() > 1 ? (fIdx == 0 ? 1 : 0) : 0;
+                if (draft.toAssetId > 0) {
+                    for (int i = 0; i < assets.size(); i++) {
+                        if (assets.get(i).id == draft.toAssetId) { tIdx = i; break; }
+                    }
+                }
+                spTransferFrom.setSelection(fIdx, false);
+                spTransferTo.setSelection(tIdx, false);
+            }
+            if (etTransferFee != null) {
+                etTransferFee.setText(draft.transferFee > 0 ? String.format(Locale.getDefault(), "%.2f", draft.transferFee) : "");
+            }
+
+            if (draft.isTransfer || draft.type == 2) {
+                rgType.check(R.id.rb_transfer);
+                rvCategory.setVisibility(View.GONE);
+                spAsset.setVisibility(View.GONE);
+                cbExcludeBudget.setVisibility(View.GONE);
+                if (layoutAiTransfer != null) layoutAiTransfer.setVisibility(View.VISIBLE);
+                etNote.setHint("转账备注（可选）");
+                if ((draft.note == null || draft.note.isEmpty()) && draft.fromAsset != null && draft.toAsset != null) {
+                    etNote.setText(draft.fromAsset + " → " + draft.toAsset);
+                }
+                return;
+            }
+
+            // 普通记账逻辑
+            rvCategory.setVisibility(View.VISIBLE);
+            spAsset.setVisibility(View.VISIBLE);
+            cbExcludeBudget.setVisibility(View.VISIBLE);
+            if (layoutAiTransfer != null) layoutAiTransfer.setVisibility(View.GONE);
+            etNote.setHint("添加备注");
+
+            if (draft.type == 1) rgType.check(R.id.rb_income);
+            else if (draft.type == 3) rgType.check(R.id.rb_liability);
+            else if (draft.type == 4) rgType.check(R.id.rb_lend);
+            else rgType.check(R.id.rb_expense);
 
             currentSelectedCategory = draft.category;
             currentSelectedSubCategory = draft.subCategory;
@@ -1793,11 +1840,14 @@ public class AiChatActivity extends AppCompatActivity {
             
             // 转账类型特殊显示
             if (draft.isTransfer) {
-                tvTitle.setText("转账 " + draft.currencySymbol + String.format(Locale.getDefault(), "%.2f", draft.amount));
+                tvTitle.setText("⇄ 转账 " + draft.currencySymbol + String.format(Locale.getDefault(), "%.2f", draft.amount));
                 
                 StringBuilder detailBuilder = new StringBuilder();
                 detailBuilder.append("转出: ").append(getAssetName(assets, draft.fromAssetId));
                 detailBuilder.append("\n转入: ").append(getAssetName(assets, draft.toAssetId));
+                if (draft.transferFee > 0) {
+                    detailBuilder.append("\n手续费: ").append(draft.currencySymbol).append(String.format(Locale.getDefault(), "%.2f", draft.transferFee));
+                }
                 if (draft.discount > 0) {
                     detailBuilder.append("\n优惠: ").append(draft.currencySymbol).append(String.format(Locale.getDefault(), "%.2f", draft.discount));
                 }
@@ -1861,13 +1911,17 @@ public class AiChatActivity extends AppCompatActivity {
 
             // 判断是否为转账
             if (updatedDraft.isTransfer) {
-                // 转账逻辑：调用 transferAsset
                 if (updatedDraft.fromAssetId <= 0 || updatedDraft.toAssetId <= 0) {
                     Toast.makeText(AiChatActivity.this, "转账需要指定转出和转入资产。", Toast.LENGTH_SHORT).show();
                     model.saved = false;
                     return;
                 }
-                
+                if (updatedDraft.fromAssetId == updatedDraft.toAssetId) {
+                    Toast.makeText(AiChatActivity.this, "转出和转入账户不能相同。", Toast.LENGTH_SHORT).show();
+                    model.saved = false;
+                    return;
+                }
+
                 // 查找转出和转入资产对象
                 AssetAccount fromAccount = null;
                 AssetAccount toAccount = null;
@@ -1879,16 +1933,21 @@ public class AiChatActivity extends AppCompatActivity {
                         toAccount = asset;
                     }
                 }
-                
+
                 if (fromAccount == null || toAccount == null) {
                     Toast.makeText(AiChatActivity.this, "找不到对应的资产账户。", Toast.LENGTH_SHORT).show();
                     model.saved = false;
                     return;
                 }
-                
-                // 执行转账
-                financeViewModel.transferAsset(fromAccount, toAccount, updatedDraft.amount, updatedDraft.discount, updatedDraft.note);
-                Toast.makeText(AiChatActivity.this, "转账已完成。", Toast.LENGTH_SHORT).show();
+
+                if (updatedDraft.discount > 0 && updatedDraft.transferFee <= 0) {
+                    financeViewModel.transferAsset(fromAccount, toAccount, updatedDraft.amount, updatedDraft.discount, updatedDraft.note);
+                } else {
+                    financeViewModel.addTransactionWithAssetSync(updatedDraft.toTransaction());
+                }
+                com.example.budgetapp.util.BookkeepingToastHelper.show(
+                        AiChatActivity.this, "AI对话记账", 2, updatedDraft.amount,
+                        "资产互转", "", updatedDraft.note);
             } else {
                 // 普通记账逻辑：若选中 AA 账本则分流至 AA 快捷入账（默认自己买单 + 全员均摊）
                 boolean isAaSelected = ledgerBinding != null && ledgerBinding.isSelectedAaLedger();
@@ -1949,20 +2008,51 @@ public class AiChatActivity extends AppCompatActivity {
             }
 
             TransactionDraft draft = model.draft;
-            
-            // 转账类型：保持原有的转账信息
-            if (draft.isTransfer) {
+            int checkedId = rgType != null ? rgType.getCheckedRadioButtonId() : -1;
+            boolean isTransferChecked = (checkedId == R.id.rb_transfer);
+
+            if (isTransferChecked) {
+                draft.isTransfer = true;
+                draft.type = 2;
+                draft.category = "资产互转";
+                draft.subCategory = "";
                 draft.amount = amount;
                 draft.note = etNote.getText().toString().trim();
-                // 保持 fromAssetId, toAssetId, discount 等字段不变
+                draft.currencySymbol = getCurrencySymbol();
+                if (draft.date <= 0L) draft.date = System.currentTimeMillis();
+                if (spTransferFrom != null && spTransferTo != null && !assets.isEmpty()) {
+                    int fPos = spTransferFrom.getSelectedItemPosition();
+                    int tPos = spTransferTo.getSelectedItemPosition();
+                    if (fPos >= 0 && fPos < assets.size()) {
+                        draft.fromAssetId = assets.get(fPos).id;
+                        draft.fromAsset = assets.get(fPos).name;
+                        draft.assetId = draft.fromAssetId;
+                    }
+                    if (tPos >= 0 && tPos < assets.size()) {
+                        draft.toAssetId = assets.get(tPos).id;
+                        draft.toAsset = assets.get(tPos).name;
+                    }
+                }
+                if (etTransferFee != null) {
+                    String feeStr = etTransferFee.getText().toString().trim();
+                    if (feeStr.isEmpty()) {
+                        draft.transferFee = 0d;
+                    } else {
+                        try {
+                            draft.transferFee = Math.max(0d, Double.parseDouble(feeStr));
+                        } catch (Exception e) {
+                            Toast.makeText(AiChatActivity.this, "请输入有效手续费。", Toast.LENGTH_SHORT).show();
+                            return null;
+                        }
+                    }
+                }
                 return draft;
             }
 
+            draft.isTransfer = false;
             // 普通记账逻辑
             if (rgType != null) {
-                int checkedId = rgType.getCheckedRadioButtonId();
                 if (checkedId == R.id.rb_income) draft.type = 1;
-                    // 【修复】：原本写的是 2 和 3，实际上 2 是资产互转，负债和借出分别是 3 和 4
                 else if (checkedId == R.id.rb_liability) draft.type = 3;
                 else if (checkedId == R.id.rb_lend) draft.type = 4;
                 else draft.type = 0; // 默认支出

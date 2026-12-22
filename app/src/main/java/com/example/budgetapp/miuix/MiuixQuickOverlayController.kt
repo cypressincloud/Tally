@@ -257,6 +257,30 @@ object MiuixQuickOverlayController {
         }
         cardHero?.background = makeSubCardBg()
         cardCategory?.background = makeSubCardBg()
+        val cardTransfer = floatView.findViewById<View>(R.id.layout_window_transfer)
+        cardTransfer?.background = makeSubCardBg()
+        floatView.findViewById<View>(R.id.view_window_transfer_divider_1)
+            ?.setBackgroundColor(ColorUtils.setAlphaComponent(dividerColor, 130))
+        floatView.findViewById<View>(R.id.view_window_transfer_divider_2)
+            ?.setBackgroundColor(ColorUtils.setAlphaComponent(dividerColor, 130))
+        floatView.findViewById<TextView>(R.id.tv_window_transfer_from_label)?.setTextColor(textSecondary)
+        floatView.findViewById<TextView>(R.id.tv_window_transfer_to_label)?.setTextColor(textSecondary)
+        floatView.findViewById<TextView>(R.id.tv_window_transfer_fee_label)?.setTextColor(textSecondary)
+        floatView.findViewById<View>(R.id.sp_window_transfer_from)?.background = null
+        floatView.findViewById<View>(R.id.sp_window_transfer_to)?.background = null
+        floatView.findViewById<EditText>(R.id.et_window_transfer_fee)?.apply {
+            background = null
+            setTextColor(textPrimary)
+            setHintTextColor(ColorUtils.setAlphaComponent(textSecondary, 135))
+        }
+        floatView.findViewById<TextView>(R.id.btn_window_transfer_swap)?.apply {
+            setTextColor(primaryColor)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(ColorUtils.setAlphaComponent(primaryColor, if (palette?.isDark == true) 38 else 26))
+            }
+        }
         heroDivider?.setBackgroundColor(ColorUtils.setAlphaComponent(dividerColor, 130))
         subCatDivider?.setBackgroundColor(ColorUtils.setAlphaComponent(dividerColor, 120))
 

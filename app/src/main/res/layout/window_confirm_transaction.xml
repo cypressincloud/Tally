@@ -100,58 +100,73 @@
                             android:id="@+id/rb_window_expense"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginEnd="3dp"
+                            android:layout_marginEnd="2dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_type_selector"
                             android:button="@null"
                             android:gravity="center"
                             android:text="支出"
                             android:textColor="@color/text_type_selector"
-                            android:textSize="13.5sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <RadioButton
                             android:id="@+id/rb_window_income"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginStart="3dp"
-                            android:layout_marginEnd="3dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginEnd="2dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_type_selector"
                             android:button="@null"
                             android:gravity="center"
                             android:text="收入"
                             android:textColor="@color/text_type_selector"
-                            android:textSize="13.5sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <RadioButton
                             android:id="@+id/rb_window_liability"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginStart="3dp"
-                            android:layout_marginEnd="3dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginEnd="2dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_type_selector"
                             android:button="@null"
                             android:gravity="center"
                             android:text="负债"
                             android:textColor="@color/text_type_selector"
-                            android:textSize="13.5sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <RadioButton
                             android:id="@+id/rb_window_loan"
                             android:layout_width="0dp"
                             android:layout_height="36dp"
-                            android:layout_marginStart="3dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginEnd="2dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_type_selector"
                             android:button="@null"
                             android:gravity="center"
                             android:text="借出"
                             android:textColor="@color/text_type_selector"
-                            android:textSize="13.5sp"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <RadioButton
+                            android:id="@+id/rb_window_transfer"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_type_selector"
+                            android:button="@null"
+                            android:gravity="center"
+                            android:text="转账"
+                            android:textColor="@color/text_type_selector"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
                     </RadioGroup>
 
@@ -467,6 +482,144 @@
                             android:textColorHint="?android:attr/textColorHint"
                             android:textSize="14sp"
                             android:visibility="gone" />
+                    </LinearLayout>
+
+                    <!-- 3.5 转账专属卡片（选择「转账」时显示，与上方 Hero Card 同款 Miuix 子卡片样式） -->
+                    <LinearLayout
+                        android:id="@+id/layout_window_transfer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:background="@drawable/bg_input_field"
+                        android:orientation="vertical"
+                        android:paddingStart="14dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="2dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="44dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:id="@+id/tv_window_transfer_from_label"
+                                        android:layout_width="46dp"
+                                        android:layout_height="wrap_content"
+                                        android:text="转出"
+                                        android:textColor="?android:attr/textColorSecondary"
+                                        android:textSize="13sp" />
+
+                                    <Spinner
+                                        android:id="@+id/sp_window_transfer_from"
+                                        android:layout_width="0dp"
+                                        android:layout_height="match_parent"
+                                        android:layout_weight="1"
+                                        android:background="@null"
+                                        android:dropDownHeight="160dp"
+                                        android:paddingStart="0dp"
+                                        android:paddingEnd="4dp"
+                                        android:popupBackground="@drawable/bg_input_field"
+                                        android:spinnerMode="dropdown" />
+                                </LinearLayout>
+
+                                <View
+                                    android:id="@+id/view_window_transfer_divider_1"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="0.5dp"
+                                    android:background="#22888888" />
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="44dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:id="@+id/tv_window_transfer_to_label"
+                                        android:layout_width="46dp"
+                                        android:layout_height="wrap_content"
+                                        android:text="转入"
+                                        android:textColor="?android:attr/textColorSecondary"
+                                        android:textSize="13sp" />
+
+                                    <Spinner
+                                        android:id="@+id/sp_window_transfer_to"
+                                        android:layout_width="0dp"
+                                        android:layout_height="match_parent"
+                                        android:layout_weight="1"
+                                        android:background="@null"
+                                        android:dropDownHeight="160dp"
+                                        android:paddingStart="0dp"
+                                        android:paddingEnd="4dp"
+                                        android:popupBackground="@drawable/bg_input_field"
+                                        android:spinnerMode="dropdown" />
+                                </LinearLayout>
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/btn_window_transfer_swap"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_input_field"
+                                android:contentDescription="互换转出与转入"
+                                android:gravity="center"
+                                android:text="⇄"
+                                android:textColor="@color/app_blue"
+                                android:textSize="17sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <View
+                            android:id="@+id/view_window_transfer_divider_2"
+                            android:layout_width="match_parent"
+                            android:layout_height="0.5dp"
+                            android:background="#22888888" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tv_window_transfer_fee_label"
+                                android:layout_width="46dp"
+                                android:layout_height="wrap_content"
+                                android:text="手续费"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:textSize="13sp" />
+
+                            <com.example.budgetapp.ui.CustomHighlightEditText
+                                android:id="@+id/et_window_transfer_fee"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:background="@null"
+                                android:hint="0.00（可选）"
+                                android:inputType="numberDecimal"
+                                android:paddingStart="4dp"
+                                android:paddingEnd="4dp"
+                                android:singleLine="true"
+                                android:textColor="?android:attr/textColorPrimary"
+                                android:textColorHint="?android:attr/textColorHint"
+                                android:textSize="14sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- 4. 账本 + 资产 合并为水平同一行（40dp） -->

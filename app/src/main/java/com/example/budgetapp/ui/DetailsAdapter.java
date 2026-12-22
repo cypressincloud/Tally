@@ -374,7 +374,7 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         }
 
         if (current.type == 2) {
-            holder.tvAmount.setText(displayAmount);
+            holder.tvAmount.setText("⇄ " + displayAmount);
         } else if (current.type == 1) {
             holder.tvAmount.setText("+" + displayAmount);
         } else {
@@ -397,11 +397,23 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
             reimburseBadgeColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
         }
 
+        String transferFeeBadge = (current.type == 2 && current.transferFee > 0.004)
+                ? String.format(Locale.CHINA, "手续费 %s%.2f", showCurrency ? symbol : "", current.transferFee)
+                : null;
         java.util.List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(current.tags);
-        if (!TextUtils.isEmpty(current.subCategory) || reimburseBadge != null || !tagList.isEmpty()) {
+        if (!TextUtils.isEmpty(current.subCategory) || reimburseBadge != null || transferFeeBadge != null || !tagList.isEmpty()) {
             android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder();
             if (!TextUtils.isEmpty(current.subCategory)) {
                 ssb.append(current.subCategory);
+            }
+            if (transferFeeBadge != null) {
+                if (ssb.length() > 0) ssb.append(" · ");
+                int start = ssb.length();
+                ssb.append(transferFeeBadge);
+                if (!isUnsettled) {
+                    int feeColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
+                    ssb.setSpan(new android.text.style.ForegroundColorSpan(feeColor), start, ssb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             }
             if (!tagList.isEmpty()) {
                 int tagColor = com.example.budgetapp.miuix.MiuixViewStyler.resolveColor(context, R.color.app_blue);
@@ -456,6 +468,12 @@ public class DetailsAdapter extends RecyclerView.Adapter<DetailsAdapter.ViewHold
         }
 
         String assetName = assetAccount == null ? null : assetAccount.name;
+        AssetAccount targetAssetAccount = (current.type == 2 && current.targetAssetId > 0)
+                ? assetMap.get(current.targetAssetId)
+                : null;
+        if (assetName != null && targetAssetAccount != null && targetAssetAccount.name != null) {
+            assetName = assetName + " → " + targetAssetAccount.name;
+        }
         boolean hasRemarkOrPhoto = !TextUtils.isEmpty(current.remark) || !TextUtils.isEmpty(current.photoPath);
         int statusColor = hasRemarkOrPhoto ? context.getColor(R.color.expense_green) : context.getColor(R.color.income_red);
 

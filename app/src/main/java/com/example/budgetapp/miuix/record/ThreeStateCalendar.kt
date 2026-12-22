@@ -349,13 +349,8 @@ internal fun ThreeStateCalendar(
             DetailsAdapter().apply {
                 setOnTransactionClickListener { onBill(it) }
                 setOnTransactionCardClickListener { tx, cardView ->
-                    val isTransfer = (tx.type == 2) || ("资产互转" == tx.category)
-                    if (isTransfer) {
-                        onBill(tx)
-                    } else {
-                        HapticUtils.tap(cardView, HapticUtils.Scope.BUTTON_ACTION)
-                        MiuixRecordEditorActivity.startForEditFromView(cardView.context, tx.id, cardView, 16f)
-                    }
+                    HapticUtils.tap(cardView, HapticUtils.Scope.BUTTON_ACTION)
+                    MiuixRecordEditorActivity.startForEditFromView(cardView.context, tx.id, cardView, 16f)
                 }
                 setOnTransactionLongClickListener { onBillLongPress(it) }
             }

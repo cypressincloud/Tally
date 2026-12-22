@@ -136,8 +136,17 @@ public class FinanceViewModel extends AndroidViewModel {
                 if (transaction.assetId != 0) {
                     AssetAccount asset = assetDao.getAssetByIdSync(transaction.assetId);
                     if (asset != null) {
-                        applyAssetBalance(asset, transaction); // 调用已有的加减逻辑
+                        applyAssetBalance(asset, transaction); // 调用已有的加减逻辑（含 type==2 转出+手续费）
                         assetDao.update(asset);
+                    }
+                }
+
+                // 1b. 若为转账（type == 2）且关联了转入账户，同步更新转入账户余额
+                if (transaction.type == 2 && transaction.targetAssetId != 0 && transaction.targetAssetId != transaction.assetId) {
+                    AssetAccount targetAsset = assetDao.getAssetByIdSync(transaction.targetAssetId);
+                    if (targetAsset != null) {
+                        applyTransferTargetBalance(targetAsset, transaction);
+                        assetDao.update(targetAsset);
                     }
                 }
 
@@ -284,6 +293,33 @@ public class FinanceViewModel extends AndroidViewModel {
                     }
                 }
 
+                // 1b. 处理转账（type == 2）转入账户（targetAssetId）的变更
+                int oldTargetId = (oldTx.type == 2) ? oldTx.targetAssetId : 0;
+                int newTargetId = (newTx.type == 2) ? newTx.targetAssetId : 0;
+                if (oldTargetId == newTargetId && oldTargetId != 0) {
+                    AssetAccount targetAsset = assetDao.getAssetByIdSync(oldTargetId);
+                    if (targetAsset != null) {
+                        revertTransferTargetBalance(targetAsset, oldTx);
+                        applyTransferTargetBalance(targetAsset, newTx);
+                        assetDao.update(targetAsset);
+                    }
+                } else {
+                    if (oldTargetId != 0 && oldTargetId != oldTx.assetId) {
+                        AssetAccount oldTarget = assetDao.getAssetByIdSync(oldTargetId);
+                        if (oldTarget != null) {
+                            revertTransferTargetBalance(oldTarget, oldTx);
+                            assetDao.update(oldTarget);
+                        }
+                    }
+                    if (newTargetId != 0 && newTargetId != newTx.assetId) {
+                        AssetAccount newTarget = assetDao.getAssetByIdSync(newTargetId);
+                        if (newTarget != null) {
+                            applyTransferTargetBalance(newTarget, newTx);
+                            assetDao.update(newTarget);
+                        }
+                    }
+                }
+
                 // 2. 处理对方资产（负债/借出对象）的变更
                 // a) 撤回旧交易对负债/借出账户的影响
                 if (oldTx.type == 3 || oldTx.type == 4) {
@@ -393,37 +429,54 @@ public class FinanceViewModel extends AndroidViewModel {
         return (a == null ? "" : a).equals(b == null ? "" : b);
     }
 
-    // 【增强】撤回账单对己方资产的影响 (兼容 0支出, 1收入, 3负债, 4借出)
+    // 【增强】撤回账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
     private void revertAssetBalance(AssetAccount asset, Transaction tx) {
+        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
         if (asset.type == 0) {
-            // 普通资产账户：撤回支出(0)和借出(4)余额增加，撤回收入(1)和负债借入(3)余额减少
-            if (tx.type == 0 || tx.type == 4) asset.amount += tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
         } else if (asset.type == 1) {
-            // 负债账户(信用卡)：撤回支出(0)和借出(4)负债减少，撤回收入(1)和负债借入(3)负债增加
-            if (tx.type == 0 || tx.type == 4) asset.amount -= tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
         } else if (asset.type == 2) {
-            // 借出账户：撤回支出(0)和借出(4)借出减少，撤回收入(1)和负债借入(3)借出增加（撤回还款）
-            if (tx.type == 0 || tx.type == 4) asset.amount -= tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
         }
     }
 
-    // 【增强】应用账单对己方资产的影响 (兼容 0支出, 1收入, 3负债, 4借出)
+    // 【增强】应用账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
     private void applyAssetBalance(AssetAccount asset, Transaction tx) {
+        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
         if (asset.type == 0) {
-            // 普通资产账户：支出(0)和借出(4)余额减少，收入(1)和负债借入(3)余额增加
-            if (tx.type == 0 || tx.type == 4) asset.amount -= tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
         } else if (asset.type == 1) {
-            // 负债账户(信用卡)：支出(0)和借出(4)负债增加，收入(1)和负债借入(3)负债减少（还债）
-            if (tx.type == 0 || tx.type == 4) asset.amount += tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
         } else if (asset.type == 2) {
-            // 借出账户：支出(0)和借出(4)借出增加，收入(1)和负债借入(3)借出减少（对方还钱）
-            if (tx.type == 0 || tx.type == 4) asset.amount += tx.amount;
+            if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
             else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+        }
+    }
+
+    // 【转账】应用转账对转入账户的影响（普通资产增加，负债/借出减少，例如储蓄卡还信用卡/花呗）
+    private void applyTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
+        if (targetAsset == null || tx == null || tx.type != 2) return;
+        if (targetAsset.type == 0) {
+            targetAsset.amount += tx.amount;
+        } else if (targetAsset.type == 1 || targetAsset.type == 2) {
+            targetAsset.amount -= tx.amount;
+            if (targetAsset.amount < 0) targetAsset.amount = 0;
+        }
+    }
+
+    // 【转账】撤回转账对转入账户的影响
+    private void revertTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
+        if (targetAsset == null || tx == null || tx.type != 2) return;
+        if (targetAsset.type == 0) {
+            targetAsset.amount -= tx.amount;
+        } else if (targetAsset.type == 1 || targetAsset.type == 2) {
+            targetAsset.amount += tx.amount;
         }
     }
 
@@ -504,20 +557,17 @@ public class FinanceViewModel extends AndroidViewModel {
                 if (targetAssetId != 0) {
                     AssetAccount asset = assetDao.getAssetByIdSync(targetAssetId);
                     if (asset != null) {
-                        if (asset.type == 0) {
-                            // 普通资产账户：撤回支出(0)或借出(4)余额增加，撤回收入(1)或负债借入(3)余额减少
-                            if (transaction.type == 0 || transaction.type == 4) asset.amount += transaction.amount;
-                            else if (transaction.type == 1 || transaction.type == 3) asset.amount -= transaction.amount;
-                        } else if (asset.type == 1) {
-                            // 负债账户(信用卡)：撤回支出(0)/借出(4)负债减少，撤回收入(1)/借入(3)负债增加
-                            if (transaction.type == 0 || transaction.type == 4) asset.amount -= transaction.amount;
-                            else if (transaction.type == 1 || transaction.type == 3) asset.amount += transaction.amount;
-                        } else if (asset.type == 2) {
-                            // 借出账户：撤回支出(0)/借出(4)借出减少，撤回收入(1)/借入(3)借出增加（撤回还款）
-                            if (transaction.type == 0 || transaction.type == 4) asset.amount -= transaction.amount;
-                            else if (transaction.type == 1 || transaction.type == 3) asset.amount += transaction.amount;
-                        }
+                        revertAssetBalance(asset, transaction);
                         assetDao.update(asset);
+                    }
+                }
+
+                // 2a. 若为转账（type == 2）且关联了转入账户，撤回时同步回滚转入账户余额
+                if (transaction.type == 2 && transaction.targetAssetId != 0 && transaction.targetAssetId != targetAssetId) {
+                    AssetAccount transferTarget = assetDao.getAssetByIdSync(transaction.targetAssetId);
+                    if (transferTarget != null) {
+                        revertTransferTargetBalance(transferTarget, transaction);
+                        assetDao.update(transferTarget);
                     }
                 }
 
@@ -853,6 +903,7 @@ public class FinanceViewModel extends AndroidViewModel {
                     transaction.note = noteContent + (note.isEmpty() ? "" : " | 备注: " + note);
                     transaction.date = System.currentTimeMillis();
                     transaction.assetId = fromAccount.id;
+                    transaction.targetAssetId = toAccount.id;
 
                     com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
                 transactionDao.insert(transaction);
@@ -899,6 +950,7 @@ public class FinanceViewModel extends AndroidViewModel {
             transaction.note = noteContent + (note.isEmpty() ? "" : " | 备注: " + note);
             transaction.date = System.currentTimeMillis();
             transaction.assetId = fromAccount.id; // 关联转出账户
+            transaction.targetAssetId = toAccount.id; // 关联转入账户
 
             transactionDao.insert(transaction);
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());

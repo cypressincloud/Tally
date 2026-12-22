@@ -597,6 +597,7 @@ private fun MiuixA11yRuleEditorScreen(
     var amountSel by remember { mutableStateOf(initialRule.amountSelector) }
     var remarkSel by remember { mutableStateOf(initialRule.remarkSelector) }
     var assetSel by remember { mutableStateOf(initialRule.assetSelector) }
+    var targetAssetSel by remember { mutableStateOf(initialRule.targetAssetSelector) }
     var timeSel by remember { mutableStateOf(initialRule.timeSelector) }
 
     // 沙盒试跑选中的快照
@@ -626,6 +627,7 @@ private fun MiuixA11yRuleEditorScreen(
             amountSelector = amountSel,
             remarkSelector = remarkSel,
             assetSelector = assetSel,
+            targetAssetSelector = targetAssetSel,
             timeSelector = timeSel,
             fixedCategory = fixedCategory.trim(),
             triggerMode = triggerMode,
@@ -715,8 +717,8 @@ private fun MiuixA11yRuleEditorScreen(
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperDropdown(
                             title = "交易类型",
-                            items = listOf("支出", "收入", "自动判断"),
-                            selectedIndex = txTypeMode.coerceIn(0, 2),
+                            items = listOf("支出", "收入", "自动判断", "转账"),
+                            selectedIndex = txTypeMode.coerceIn(0, 3),
                             onSelectedIndexChange = { txTypeMode = it }
                         )
                         SuperDropdown(
@@ -781,13 +783,26 @@ private fun MiuixA11yRuleEditorScreen(
                 }
 
                 item {
+                    val isTransferRelated = (txTypeMode == A11yRule.TX_TYPE_TRANSFER || txTypeMode == A11yRule.TX_TYPE_AUTO)
                     FieldSelectorEditorCard(
-                        fieldLabel = "资产 / 支付方式（可选）",
+                        fieldLabel = if (isTransferRelated) "转出账户 / 支付方式（可选）" else "资产 / 支付方式（可选）",
                         selector = assetSel,
                         onChange = { assetSel = it },
                         canPickFromSnapshot = activeSnapshot != null,
                         onPickNode = { nodePickerTarget = "asset" }
                     )
+                }
+
+                if (txTypeMode == A11yRule.TX_TYPE_TRANSFER || txTypeMode == A11yRule.TX_TYPE_AUTO) {
+                    item {
+                        FieldSelectorEditorCard(
+                            fieldLabel = "转入账户（转账可选）",
+                            selector = targetAssetSel,
+                            onChange = { targetAssetSel = it },
+                            canPickFromSnapshot = activeSnapshot != null,
+                            onPickNode = { nodePickerTarget = "targetAsset" }
+                        )
+                    }
                 }
 
                 item {
@@ -863,8 +878,13 @@ private fun MiuixA11yRuleEditorScreen(
                                         )
                                         val r = testRes.result
                                         if (r != null) {
+                                            val typeLabel = when (r.txType) {
+                                                1 -> "收入"
+                                                2 -> "转账"
+                                                else -> "支出"
+                                            }
                                             Text(
-                                                text = "类型：${if (r.txType == 1) "收入" else "支出"}   金额：${String.format(Locale.CHINA, "%.2f", r.amount)}",
+                                                text = "类型：$typeLabel   金额：${String.format(Locale.CHINA, "%.2f", r.amount)}",
                                                 fontSize = 12.5.sp,
                                                 color = MiuixTheme.colorScheme.onSurface
                                             )
@@ -873,11 +893,23 @@ private fun MiuixA11yRuleEditorScreen(
                                                 fontSize = 12.sp,
                                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             )
+                                            val assetLine = if (r.txType == 2 || r.targetAssetText.isNotBlank()) {
+                                                "转出：${r.assetText.ifBlank { "（未提取）" }}  →  转入：${r.targetAssetText.ifBlank { "（未提取）" }}"
+                                            } else {
+                                                "资产：${r.assetText.ifBlank { "（未提取）" }}   时间：${r.timeRaw.ifBlank { "当前时间" }}"
+                                            }
                                             Text(
-                                                text = "资产：${r.assetText.ifBlank { "（未提取）" }}   时间：${r.timeRaw.ifBlank { "当前时间" }}",
+                                                text = assetLine,
                                                 fontSize = 12.sp,
                                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             )
+                                            if (r.txType == 2 || r.targetAssetText.isNotBlank()) {
+                                                Text(
+                                                    text = "时间：${r.timeRaw.ifBlank { "当前时间" }}",
+                                                    fontSize = 12.sp,
+                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -998,6 +1030,7 @@ private fun MiuixA11yRuleEditorScreen(
                                 "amount" -> amountSel
                                 "remark" -> remarkSel
                                 "asset" -> assetSel
+                                "targetAsset" -> targetAssetSel
                                 "time" -> timeSel
                                 else -> FieldSelector()
                             }
@@ -1032,6 +1065,7 @@ private fun MiuixA11yRuleEditorScreen(
                                     "amount" -> amountSel = picked
                                     "remark" -> remarkSel = picked
                                     "asset" -> assetSel = picked
+                                    "targetAsset" -> targetAssetSel = picked
                                     "time" -> timeSel = picked
                                 }
                             }
@@ -1251,8 +1285,8 @@ private fun A11yRuleTutorialScreen(onBack: () -> Unit) {
                     title = "交易类型与触发方式",
                     markdown = """
                         ### 一、交易类型判定
-                        - **支出 / 收入**：固定按所选方向入账。
-                        - **自动判断**：提取的原始金额以 `+` 开头，或页面命中收入关键词（默认 `收款 / 退款 / 已存入 / 转入 / 收到`）时判为 **收入**，否则判为 **支出**。
+                        - **支出 / 收入 / 转账**：固定按所选方向入账。选择 **转账** 时，资产字段作为「转出账户」，并可额外配置 **转入账户（转账可选）** 字段，自动实现双向资产同步（不计入收支统计）。
+                        - **自动判断**：提取的原始金额以 `+` 开头或命中收入关键词（默认 `收款 / 退款 / 已存入 / 转入 / 收到`）判为 **收入**；页面命中转账关键词（默认 `提现 / 充值 / 还款 / 转入余额宝 / 转出到 / 转入零钱通 / 零钱通转出`）判为 **转账**；否则判为 **支出**。
 
                         ### 二、触发方式说明
                         - **`跟随全局`**：遵循「记账助手设置」中的静默开关（关则弹窗确认，开则后台静默入库）。

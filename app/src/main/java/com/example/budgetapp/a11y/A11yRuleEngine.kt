@@ -23,6 +23,7 @@ object A11yRuleEngine {
         val txType: Int,
         val remark: String,
         val assetText: String,
+        val targetAssetText: String = "",
         val timeMillis: Long,
         val timeRaw: String,
         val fixedCategory: String
@@ -148,6 +149,7 @@ object A11yRuleEngine {
         }
         if (rule.remarkSelector.isConfigured()) score += 5
         if (rule.assetSelector.isConfigured()) score += 5
+        if (rule.targetAssetSelector.isConfigured()) score += 5
         if (rule.timeSelector.isConfigured()) score += 5
         return score
     }
@@ -200,22 +202,31 @@ object A11yRuleEngine {
             )
         }
 
-        // 2. 判断交易类型（支出 / 收入）
+        // 2. 判断交易类型（支出=0 / 收入=1 / 转账=2）
         val txType = when (rule.txTypeMode) {
             A11yRule.TX_TYPE_INCOME -> 1
+            A11yRule.TX_TYPE_TRANSFER -> 2
             A11yRule.TX_TYPE_AUTO -> {
+                val fullHasTransferKw = rule.transferKeywords.any { kw ->
+                    kw.isNotBlank() && fullText.contains(kw, ignoreCase = true)
+                }
                 val rawHasPlus = rawAmount.trim().startsWith("+")
                 val fullHasIncomeKw = rule.incomeKeywords.any { kw ->
                     kw.isNotBlank() && fullText.contains(kw, ignoreCase = true)
                 }
-                if (rawHasPlus || fullHasIncomeKw) 1 else 0
+                when {
+                    fullHasTransferKw -> 2
+                    rawHasPlus || fullHasIncomeKw -> 1
+                    else -> 0
+                }
             }
             else -> 0
         }
 
-        // 3. 提取可选字段：备注、资产、时间
+        // 3. 提取可选字段：备注、转出/支付资产、转入资产、时间
         val remark = extractField(snapshot.nodes, fullText, rule.remarkSelector).trim()
         val assetText = extractField(snapshot.nodes, fullText, rule.assetSelector).trim()
+        val targetAssetText = extractField(snapshot.nodes, fullText, rule.targetAssetSelector).trim()
         val timeRaw = extractField(snapshot.nodes, fullText, rule.timeSelector).trim()
         val timeMillis = parseTimeMillis(timeRaw) ?: snapshot.timestamp
 
@@ -228,6 +239,7 @@ object A11yRuleEngine {
                 txType = txType,
                 remark = remark,
                 assetText = assetText,
+                targetAssetText = targetAssetText,
                 timeMillis = timeMillis,
                 timeRaw = timeRaw,
                 fixedCategory = rule.fixedCategory

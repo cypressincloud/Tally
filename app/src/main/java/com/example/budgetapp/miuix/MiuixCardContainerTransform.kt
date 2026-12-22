@@ -299,6 +299,25 @@ fun MiuixCardExpandContainer(
         val snapshotImageBitmap = remember(sourceBounds.snapshotKey) {
             CardSnapshotStore.get(sourceBounds.snapshotKey)?.asImageBitmap()
         }
+        val blurredGlassBitmap = remember(context, isCustomBg) {
+            if (!isCustomBg) {
+                null
+            } else {
+                MiuixWallpaperGlass.getBlurredWallpaper(context)
+                    ?.takeIf { !it.isRecycled }
+                    ?.asImageBitmap()
+            }
+        }
+        val glassTintColor = remember(context, isCustomBg, cardSurface) {
+            if (!isCustomBg) {
+                Color.Transparent
+            } else {
+                val palette = MiuixViewStyler.resolvePalette(context)
+                Color(palette.cardSurface).copy(
+                    alpha = (MiuixWallpaperGlass.NAV_GLASS_TINT_ALPHA / 255f).coerceIn(0.18f, 0.72f)
+                )
+            }
+        }
         DisposableEffect(sourceBounds.snapshotKey) {
             onDispose {
                 CardSnapshotStore.remove(sourceBounds.snapshotKey)
@@ -324,7 +343,9 @@ fun MiuixCardExpandContainer(
         val startCornerRadiusPx = remember(sourceBounds.cornerRadiusDp, density) {
             with(density) { sourceBounds.cornerRadiusDp.coerceAtLeast(16f).dp.toPx() }
         }
-        val snapshotExtraLiftPx = remember(density) { with(density) { 24.dp.toPx() } }
+        val snapshotExtraLiftPx = remember(density, isCustomBg) {
+            with(density) { (if (isCustomBg) 10.dp else 24.dp).toPx() }
+        }
         val sourceWidthDp = remember(sourceBounds.width, density) {
             with(density) { sourceBounds.width.toDp() }
         }
@@ -382,19 +403,29 @@ fun MiuixCardExpandContainer(
             }
 
             // 原来数据（被点击卡片快照）交叉淡出曲线：
-            // 展开时随容器顶边上滑并从 1 -> 0 柔和消隐；收回时反向淡入并滑回原卡片位置。
-            val snapT = (p / 0.42f).coerceIn(0f, 1f)
+            // 在自定义壁纸模式下采用紧凑淡出区间（0 -> 0.24），避免与编辑页内容长时间交叠产生文字重影。
+            val snapSpan = if (isCustomBg) 0.24f else 0.38f
+            val snapT = (p / snapSpan).coerceIn(0f, 1f)
             val snapshotAlpha = if (snapshotImageBitmap != null) {
                 1f - snapT * snapT * (3f - 2f * snapT)
             } else {
                 0f
             }
 
-            // 目标页内容交叉淡入曲线：与原来数据在 0.08~0.42 区间平滑交叠过渡
-            val contentStart = if (isCustomBg) 0.06f else 0.12f
+            // 目标页内容交叉淡入曲线：在旧快照即将消隐时再平滑浮现，杜绝双层文字重影
+            val contentStart = if (isCustomBg) 0.18f else 0.12f
             val contentSpan = if (isCustomBg) 0.28f else 0.32f
             val contentT = ((p - contentStart) / contentSpan).coerceIn(0f, 1f)
             val contentAlpha = contentT * contentT * (3f - 2f * contentT)
+
+            // 自定义壁纸模式下的真实毛玻璃过渡层：
+            // 使用与列表卡片完全一致的“高斯模糊壁纸 + 磨砂玻璃着彩”材质（随 contentAlpha 互补淡出），
+            // 既与被点击的毛玻璃卡片材质 1:1 统一，又能自然遮蔽底层静止卡片，杜绝重影与塑料白块感。
+            val glassBridgeAlpha = if (isCustomBg && isAnimating) {
+                (1f - contentAlpha).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
 
             val portalModifier = Modifier
                 .fillMaxSize()
@@ -407,6 +438,28 @@ fun MiuixCardExpandContainer(
                 }
 
             Box(modifier = portalModifier) {
+                if (isCustomBg && glassBridgeAlpha > 0.005f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = glassBridgeAlpha }
+                    ) {
+                        if (blurredGlassBitmap != null) {
+                            Image(
+                                bitmap = blurredGlassBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(glassTintColor)
+                        )
+                    }
+                }
+
                 // 目标编辑页内容层（自定义壁纸模式下像素锁定在窗口 (0, 0)）
                 Box(
                     modifier = Modifier
@@ -421,7 +474,7 @@ fun MiuixCardExpandContainer(
                 // 原来数据层：锚定在展开容器顶部，随容器上滑并叠加轻微上浮位移同时降低透明度
                 if (snapshotImageBitmap != null && snapshotAlpha > 0.005f) {
                     val snapX = curLeft + (curW - sourceBounds.width) * 0.5f
-                    val snapY = curTop - snapshotExtraLiftPx * p
+                    val snapY = curTop - snapshotExtraLiftPx * snapT
                     Image(
                         bitmap = snapshotImageBitmap,
                         contentDescription = null,

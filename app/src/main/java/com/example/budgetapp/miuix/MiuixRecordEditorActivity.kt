@@ -243,8 +243,9 @@ private fun MiuixRecordEditorScreen(
 
     // Form states
     var initializedFromExisting by remember { mutableStateOf(false) }
-    var typeTabIndex by remember { mutableIntStateOf(0) } // 0=支出, 1=收入, 2=负债, 3=借出
+    var typeTabIndex by remember { mutableIntStateOf(0) } // 0=支出, 1=收入, 2=负债, 3=借出, 4=转账
     var amountText by remember { mutableStateOf("") }
+    var transferFeeText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(expenseCategories.firstOrNull() ?: "餐饮") }
     var selectedSubCategory by remember { mutableStateOf("") }
     var customCategoryText by remember { mutableStateOf("") }
@@ -266,6 +267,7 @@ private fun MiuixRecordEditorScreen(
         mutableStateOf(prefs.getString("default_currency_symbol", "¥") ?: "¥")
     }
     var selectedAssetIndex by remember { mutableIntStateOf(0) }
+    var selectedTargetAssetIndex by remember { mutableIntStateOf(0) }
     var selectedLedgerId by remember { mutableLongStateOf(com.example.budgetapp.util.LedgerManager.DEFAULT_LEDGER_ID) }
     var ledgerInitialized by remember { mutableStateOf(false) }
     val selectedLedgerEntity = remember(selectableLedgers, selectedLedgerId) {
@@ -327,11 +329,19 @@ private fun MiuixRecordEditorScreen(
 
         typeTabIndex = when (tx.type) {
             1 -> 1
+            2 -> 4
             3 -> 2
             4 -> 3
             else -> 0
         }
         amountText = String.format(Locale.US, "%.2f", tx.amount)
+        transferFeeText = if (tx.type == 2 && tx.transferFee > 0.004) {
+            String.format(Locale.US, "%.2f", tx.transferFee)
+        } else ""
+        if (tx.type == 2 && tx.targetAssetId > 0) {
+            val tIdx = selectableAssets.indexOfFirst { it.id == tx.targetAssetId }
+            if (tIdx >= 0) selectedTargetAssetIndex = tIdx
+        }
         timestampMillis = tx.date
         remarkText = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
         photoPath = tx.photoPath ?: ""
@@ -388,9 +398,11 @@ private fun MiuixRecordEditorScreen(
             1 -> 1
             2 -> 3
             3 -> 4
+            4 -> 2
             else -> 0
         }
         val finalCategory = when (txType) {
+            2 -> "资产互转"
             3 -> "借入"
             4 -> "借出"
             else -> {
@@ -418,6 +430,16 @@ private fun MiuixRecordEditorScreen(
         val assetId = if (isAssetEnabled && selectedAssetIndex in selectableAssets.indices) {
             selectableAssets[selectedAssetIndex].id
         } else 0
+        val targetAssetId = if (txType == 2 && isAssetEnabled && selectedTargetAssetIndex in selectableAssets.indices) {
+            selectableAssets[selectedTargetAssetIndex].id
+        } else 0
+        if (txType == 2 && assetId > 0 && targetAssetId == assetId) {
+            Toast.makeText(context, "转出账户与转入账户不能相同", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val transferFee = if (txType == 2) {
+            (transferFeeText.trim().toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)
+        } else 0.0
 
         // AA 账本快捷入账分流：默认自己买单 + 全员均摊，不写入个人 transactions 与资产余额
         val liveTargetLedger = selectableLedgers.firstOrNull { it.id == selectedLedgerId }
@@ -464,7 +486,21 @@ private fun MiuixRecordEditorScreen(
             return
         }
 
-        val noteText = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(timestampMillis))
+        val noteText = if (txType == 2) {
+            val fromName = selectableAssets.firstOrNull { it.id == assetId }?.takeIf { it.id > 0 }?.name
+            val toName = selectableAssets.firstOrNull { it.id == targetAssetId }?.takeIf { it.id > 0 }?.name
+            val route = when {
+                fromName != null && toName != null -> "$fromName -> $toName"
+                fromName != null -> "$fromName 转出"
+                toName != null -> "转入 $toName"
+                else -> "资产互转"
+            }
+            val feePart = if (transferFee > 0.004) String.format(Locale.CHINA, " (手续费 %.2f)", transferFee) else ""
+            val userRemark = remarkText.trim()
+            if (userRemark.isNotEmpty()) "$route$feePart | 备注: $userRemark" else "$route$feePart"
+        } else {
+            SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(timestampMillis))
+        }
         val newTx = Transaction(
             timestampMillis,
             txType,
@@ -474,6 +510,8 @@ private fun MiuixRecordEditorScreen(
             remarkText.trim()
         ).apply {
             this.assetId = assetId
+            this.targetAssetId = targetAssetId
+            this.transferFee = transferFee
             this.currencySymbol = currencySymbol
             this.subCategory = if (txType == 0 || txType == 1) selectedSubCategory else ""
             this.targetObject = finalTarget
@@ -646,7 +684,7 @@ private fun MiuixRecordEditorScreen(
             // 1. Type Segmented Selector
             item {
                 MiuixSlidingTabRow(
-                    tabs = listOf("支出", "收入", "负债", "借出"),
+                    tabs = listOf("支出", "收入", "负债", "借出", "转账"),
                     selectedTabIndex = typeTabIndex,
                     onTabSelected = { newIdx ->
                         typeTabIndex = newIdx
@@ -1059,6 +1097,71 @@ private fun MiuixRecordEditorScreen(
                         }
                     }
                 }
+            } else if (typeTabIndex == 4) {
+                item {
+                    val dividerColor = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (isAssetEnabled && selectableAssets.isNotEmpty()) {
+                                SuperDropdown(
+                                    title = "转出账户",
+                                    items = selectableAssets.map { it.name },
+                                    selectedIndex = selectedAssetIndex.coerceIn(0, selectableAssets.lastIndex),
+                                    onSelectedIndexChange = { selectedAssetIndex = it }
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = dividerColor
+                                )
+                                SuperDropdown(
+                                    title = "转入账户",
+                                    items = selectableAssets.map { it.name },
+                                    selectedIndex = selectedTargetAssetIndex.coerceIn(0, selectableAssets.lastIndex),
+                                    onSelectedIndexChange = { selectedTargetAssetIndex = it }
+                                )
+                                if (selectedAssetIndex > 0 || selectedTargetAssetIndex > 0) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Text(
+                                            text = "⇄ 互换转出 / 转入",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MiuixTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    com.example.budgetapp.util.HapticUtils.tap(hostView)
+                                                    val tmp = selectedAssetIndex
+                                                    selectedAssetIndex = selectedTargetAssetIndex
+                                                    selectedTargetAssetIndex = tmp
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    thickness = 0.5.dp,
+                                    color = dividerColor
+                                )
+                            }
+                            Box(modifier = Modifier.padding(14.dp)) {
+                                MiuixGlassTextField(
+                                    value = transferFeeText,
+                                    onValueChange = { transferFeeText = sanitizeDecimalAmount(it) },
+                                    label = "手续费（可选，如提现费，从转出账户额外扣除）",
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
                 item {
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
@@ -1142,7 +1245,7 @@ private fun MiuixRecordEditorScreen(
                             )
                         }
                     }
-                    if (!isAaLedgerSelected && isAssetEnabled && selectableAssets.isNotEmpty()) {
+                    if (typeTabIndex != 4 && !isAaLedgerSelected && isAssetEnabled && selectableAssets.isNotEmpty()) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,

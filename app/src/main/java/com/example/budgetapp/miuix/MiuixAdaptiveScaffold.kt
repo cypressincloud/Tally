@@ -600,7 +600,7 @@ fun MiuixAdaptiveScaffold(
     listState: LazyListState = rememberLazyListState(),
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
-    customBackdrop: (@Composable () -> Unit)? = null,
+    customBackdrop: (@Composable (Float) -> Unit)? = null,
     hideExpandedLargeTitle: Boolean = false,
     content: @Composable (PaddingValues, LazyListState) -> Unit
 ) {
@@ -741,7 +741,7 @@ fun MiuixAdaptiveScaffold(
                         .hazeSource(state = hazeState)
                 ) {
                     if (customBackdrop != null) {
-                        customBackdrop()
+                        customBackdrop(scrollProgress)
                     } else if (isCustomBg) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
