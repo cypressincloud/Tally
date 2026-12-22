@@ -26,14 +26,16 @@ public class TransactionDraft {
     public int fromAssetId; // 转出资产ID
     public int toAssetId; // 转入资产ID
     public double discount; // 优惠金额（如还款优惠）
+    public double transferFee; // 转账手续费（可选）
 
     public Transaction toTransaction() {
         Transaction transaction = new Transaction();
         transaction.date = date;
-        transaction.type = type;
+        boolean transferMode = isTransfer || type == 2;
+        transaction.type = transferMode ? 2 : type;
         transaction.amount = amount;
-        transaction.category = category;
-        transaction.subCategory = subCategory;
+        transaction.category = transferMode ? "资产互转" : category;
+        transaction.subCategory = transferMode ? "" : subCategory;
 
         // 1. 格式化当前时间为 "MM-dd HH:mm " (注意末尾有一个空格)
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm ", Locale.getDefault());
@@ -46,7 +48,15 @@ public class TransactionDraft {
         // 3. remark 字段留空
         transaction.remark = "";
 
-        transaction.assetId = assetId;
+        if (transferMode) {
+            transaction.assetId = fromAssetId > 0 ? fromAssetId : assetId;
+            transaction.targetAssetId = toAssetId;
+            transaction.transferFee = Math.max(0d, transferFee);
+        } else {
+            transaction.assetId = assetId;
+            transaction.targetAssetId = 0;
+            transaction.transferFee = 0d;
+        }
         transaction.currencySymbol = currencySymbol;
         transaction.excludeFromBudget = excludeFromBudget;
         transaction.photoPath = photoPath == null ? "" : photoPath;

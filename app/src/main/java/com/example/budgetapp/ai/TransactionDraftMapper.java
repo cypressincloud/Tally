@@ -20,9 +20,8 @@ public class TransactionDraftMapper {
         TransactionDraft draft = new TransactionDraft();
         
         // 检查是否为转账
-        draft.isTransfer = object.optBoolean("isTransfer", false);
-        
         draft.type = normalizeType(object.opt("type"));
+        draft.isTransfer = object.optBoolean("isTransfer", false) || draft.type == 2;
         draft.amount = Math.max(0d, object.optDouble("amount", 0d));
         draft.note = firstNonEmpty(
                 object.optString("note", ""),
@@ -61,14 +60,17 @@ public class TransactionDraftMapper {
             draft.fromAsset = firstNonEmpty(
                     object.optString("fromAsset", ""),
                     object.optString("sourceAsset", ""),
+                    object.optString("from_account", ""),
                     object.optString("from", "")
             );
             draft.toAsset = firstNonEmpty(
                     object.optString("toAsset", ""),
                     object.optString("destinationAsset", ""),
+                    object.optString("to_account", ""),
                     object.optString("to", "")
             );
             draft.discount = Math.max(0d, object.optDouble("discount", 0d));
+            draft.transferFee = Math.max(0d, firstPositiveDouble(object, "transferFee", "transfer_fee", "fee", "serviceFee"));
             
             // 解析转出和转入资产ID
             draft.fromAssetId = resolveAssetId(context, draft.fromAsset, "");
@@ -84,8 +86,8 @@ public class TransactionDraftMapper {
                 draft.note = draft.fromAsset + " -> " + draft.toAsset;
             }
             
-            // 转账不关联单一资产账户
-            draft.assetId = 0;
+            // 同步写入转出资产 ID，便于统一持久化
+            draft.assetId = draft.fromAssetId;
         } else {
             // 普通记账逻辑
             String rawCategory = firstNonEmpty(
@@ -293,10 +295,28 @@ public class TransactionDraftMapper {
 
     private static int normalizeType(Object typeValue) {
         if (typeValue instanceof Number) {
-            return ((Number) typeValue).intValue() == 1 ? 1 : 0;
+            int v = ((Number) typeValue).intValue();
+            if (v == 1) return 1;
+            if (v == 2) return 2;
+            return 0;
         }
         String text = normalize(String.valueOf(typeValue));
+        if (text.contains("转账") || text.contains("互转") || text.contains("transfer")) {
+            return 2;
+        }
         return (text.contains("收入") || text.contains("income") || text.contains("进账")) ? 1 : 0;
+    }
+
+    private static double firstPositiveDouble(JSONObject object, String... keys) {
+        for (String key : keys) {
+            if (object.has(key)) {
+                double val = object.optDouble(key, 0d);
+                if (!Double.isNaN(val) && val > 0d) {
+                    return val;
+                }
+            }
+        }
+        return 0d;
     }
 
     private static String normalize(String value) {

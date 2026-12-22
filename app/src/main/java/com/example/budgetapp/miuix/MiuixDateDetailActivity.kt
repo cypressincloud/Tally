@@ -313,6 +313,7 @@ private fun MiuixDateDetailScreen(
                             MiuixTransactionListRow(
                                 tx = tx,
                                 asset = assetMap[tx.assetId],
+                                targetAsset = if (tx.type == 2 && tx.targetAssetId > 0) assetMap[tx.targetAssetId] else null,
                                 ledgerName = if (showLedgerBadge) ledgerNameMap[tx.ledgerId] else null,
                                 incomeColor = incomeColor,
                                 expenseColor = expenseColor,
@@ -321,12 +322,7 @@ private fun MiuixDateDetailScreen(
                                         Toast.makeText(context, "待扣费账单：到达日期后将自动执行", Toast.LENGTH_SHORT).show()
                                         return@MiuixTransactionListRow
                                     }
-                                    val isTransfer = tx.type == 2 || "资产互转" == tx.category
-                                    if (isTransfer) {
-                                        deletingTransfer = tx
-                                    } else {
-                                        MiuixRecordEditorActivity.startForEditFromBounds(context, tx.id, bounds)
-                                    }
+                                    MiuixRecordEditorActivity.startForEditFromBounds(context, tx.id, bounds)
                                 }
                             )
                             if (index < dayTransactions.lastIndex) {
@@ -496,6 +492,7 @@ private fun SummaryStatColumn(
 private fun MiuixTransactionListRow(
     tx: Transaction,
     asset: AssetAccount?,
+    targetAsset: AssetAccount? = null,
     ledgerName: String? = null,
     incomeColor: Color,
     expenseColor: Color,
@@ -526,7 +523,7 @@ private fun MiuixTransactionListRow(
         else -> expenseColor
     }
     val amountPrefix = when {
-        isTransfer -> ""
+        isTransfer -> "⇄ "
         tx.type == 1 || tx.type == 3 -> "+"
         else -> "-"
     }
@@ -596,6 +593,19 @@ private fun MiuixTransactionListRow(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
+                }
+                if (isTransfer && tx.transferFee > 0.004) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = String.format(Locale.CHINA, "手续费 %s%.2f", symbol, tx.transferFee),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
                 }
                 if (tx.type == 0 && tx.reimburseStatus == Transaction.REIMBURSE_PENDING) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -704,7 +714,7 @@ private fun MiuixTransactionListRow(
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     Text(
-                        text = asset.name,
+                        text = if (isTransfer && targetAsset != null) "${asset.name} → ${targetAsset.name}" else asset.name,
                         fontSize = 11.sp,
                         fontWeight = if (asset.colorType != 0) FontWeight.Medium else FontWeight.Normal,
                         color = assetColor

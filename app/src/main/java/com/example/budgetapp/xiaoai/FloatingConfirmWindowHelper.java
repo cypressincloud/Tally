@@ -258,10 +258,38 @@ public final class FloatingConfirmWindowHelper {
             });
             rvCategory.setAdapter(categoryAdapter);
 
-            rgType.check(isIncome ? R.id.rb_window_income : R.id.rb_window_expense);
-            etCategory.setVisibility("自定义".equals(initCat) ? View.VISIBLE : View.GONE);
+            View cardCategory = floatView.findViewById(R.id.card_window_category);
+            View layoutLedgerAssetRow = floatView.findViewById(R.id.layout_ledger_asset_row);
+            View layoutTransfer = floatView.findViewById(R.id.layout_window_transfer);
+            Spinner spTransferFrom = floatView.findViewById(R.id.sp_window_transfer_from);
+            Spinner spTransferTo = floatView.findViewById(R.id.sp_window_transfer_to);
+            TextView btnTransferSwap = floatView.findViewById(R.id.btn_window_transfer_swap);
+            EditText etTransferFee = floatView.findViewById(R.id.et_window_transfer_fee);
+            final List<AssetAccount> transferAssets = new ArrayList<>();
+
+            boolean isInitialTransfer = draft.isTransfer || draft.type == 2;
+            rgType.check(isInitialTransfer ? R.id.rb_window_transfer : (isIncome ? R.id.rb_window_income : R.id.rb_window_expense));
+            if (isInitialTransfer) {
+                if (cardCategory != null) cardCategory.setVisibility(View.GONE);
+                if (layoutLedgerAssetRow != null) layoutLedgerAssetRow.setVisibility(View.GONE);
+                if (layoutTransfer != null) layoutTransfer.setVisibility(View.VISIBLE);
+                if (etTransferFee != null && draft.transferFee > 0) {
+                    etTransferFee.setText(String.format(Locale.CHINA, "%.2f", draft.transferFee));
+                }
+            }
+            etCategory.setVisibility(!isInitialTransfer && "自定义".equals(initCat) ? View.VISIBLE : View.GONE);
 
             rgType.setOnCheckedChangeListener((group, checkedId) -> {
+                boolean isTransfer = (checkedId == R.id.rb_window_transfer);
+                if (cardCategory != null) cardCategory.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
+                if (layoutLedgerAssetRow != null) layoutLedgerAssetRow.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
+                if (layoutTransfer != null) layoutTransfer.setVisibility(isTransfer ? View.VISIBLE : View.GONE);
+                if (isTransfer) {
+                    selectedCategory[0] = "资产互转";
+                    selectedSubCategory[0] = null;
+                    updateCategoryHint.run();
+                    return;
+                }
                 if (checkedId == R.id.rb_window_income) {
                     rvCategory.setVisibility(View.VISIBLE);
                     etTarget.setVisibility(View.GONE);
@@ -311,24 +339,59 @@ public final class FloatingConfirmWindowHelper {
             // 预填资产列表 & 多账本轻量选择器（若 draft 指定了 AA 接管账本则直接预选，允许自由切换）
             AssistantConfig config = new AssistantConfig(appCtx);
             final List<AssetAccount> loadedAssets = new ArrayList<>();
-            if (config.isAssetsEnabled() && spAsset != null) {
+            final AssetSpinnerAdapter transferFromAdapter = spTransferFrom != null ? new AssetSpinnerAdapter(themeCtx) : null;
+            final AssetSpinnerAdapter transferToAdapter = spTransferTo != null ? new AssetSpinnerAdapter(themeCtx) : null;
+            if (spTransferFrom != null && transferFromAdapter != null) {
+                spTransferFrom.setAdapter(transferFromAdapter);
+                AssetSpinnerAdapter.limitDropDownHeight(spTransferFrom);
+            }
+            if (spTransferTo != null && transferToAdapter != null) {
+                spTransferTo.setAdapter(transferToAdapter);
+                AssetSpinnerAdapter.limitDropDownHeight(spTransferTo);
+            }
+            if (btnTransferSwap != null && spTransferFrom != null && spTransferTo != null) {
+                btnTransferSwap.setOnClickListener(v -> {
+                    HapticUtils.tap(v);
+                    int f = spTransferFrom.getSelectedItemPosition();
+                    int t = spTransferTo.getSelectedItemPosition();
+                    if (f >= 0 && t >= 0) {
+                        spTransferFrom.setSelection(t);
+                        spTransferTo.setSelection(f);
+                    }
+                });
+            }
+
+            final AssetSpinnerAdapter spinnerAdapter = (config.isAssetsEnabled() && spAsset != null) ? new AssetSpinnerAdapter(themeCtx) : null;
+            if (spinnerAdapter != null) {
                 spAsset.setVisibility(View.VISIBLE);
-                AssetSpinnerAdapter spinnerAdapter = new AssetSpinnerAdapter(themeCtx);
                 spAsset.setAdapter(spinnerAdapter);
                 AssetSpinnerAdapter.limitDropDownHeight(spAsset);
+            } else if (spAsset != null) {
+                spAsset.setVisibility(View.GONE);
+            }
 
-                AppDatabase.databaseWriteExecutor.execute(() -> {
-                    List<AssetAccount> assets = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(0);
-                    List<AssetAccount> liabilities = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(1);
-                    loadedAssets.clear();
-                    AssetAccount none = new AssetAccount("不关联资产", 0, 0);
-                    none.id = 0;
-                    loadedAssets.add(none);
-                    if (assets != null) loadedAssets.addAll(assets);
-                    if (liabilities != null) loadedAssets.addAll(liabilities);
+            AppDatabase.databaseWriteExecutor.execute(() -> {
+                List<AssetAccount> assets = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(0);
+                List<AssetAccount> liabilities = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(1);
+                loadedAssets.clear();
+                AssetAccount none = new AssetAccount("不关联资产", 0, 0);
+                none.id = 0;
+                loadedAssets.add(none);
+                transferAssets.clear();
+                if (assets != null) {
+                    loadedAssets.addAll(assets);
+                    transferAssets.addAll(assets);
+                }
+                if (liabilities != null) {
+                    loadedAssets.addAll(liabilities);
+                    transferAssets.addAll(liabilities);
+                }
 
-                    int targetAssetId = draft.assetId > 0 ? draft.assetId : config.getDefaultAssetId();
-                    MAIN_HANDLER.post(() -> {
+                int targetAssetId = draft.assetId > 0 ? draft.assetId : config.getDefaultAssetId();
+                int initFromId = draft.fromAssetId > 0 ? draft.fromAssetId : targetAssetId;
+                int initToId = draft.toAssetId;
+                MAIN_HANDLER.post(() -> {
+                    if (spinnerAdapter != null) {
                         spinnerAdapter.clear();
                         spinnerAdapter.addAll(loadedAssets);
                         spinnerAdapter.notifyDataSetChanged();
@@ -340,11 +403,31 @@ public final class FloatingConfirmWindowHelper {
                                 }
                             }
                         }
-                    });
+                    }
+                    if (transferFromAdapter != null && transferToAdapter != null) {
+                        transferFromAdapter.clear();
+                        transferFromAdapter.addAll(transferAssets);
+                        transferFromAdapter.notifyDataSetChanged();
+                        transferToAdapter.clear();
+                        transferToAdapter.addAll(transferAssets);
+                        transferToAdapter.notifyDataSetChanged();
+                        if (!transferAssets.isEmpty()) {
+                            int fIdx = 0;
+                            for (int i = 0; i < transferAssets.size(); i++) {
+                                if (transferAssets.get(i).id == initFromId) { fIdx = i; break; }
+                            }
+                            int tIdx = transferAssets.size() > 1 ? (fIdx == 0 ? 1 : 0) : 0;
+                            if (initToId > 0) {
+                                for (int i = 0; i < transferAssets.size(); i++) {
+                                    if (transferAssets.get(i).id == initToId) { tIdx = i; break; }
+                                }
+                            }
+                            spTransferFrom.setSelection(fIdx);
+                            spTransferTo.setSelection(tIdx);
+                        }
+                    }
                 });
-            } else if (spAsset != null) {
-                spAsset.setVisibility(View.GONE);
-            }
+            });
 
             final com.example.budgetapp.util.LedgerSpinnerHelper.Binding ledgerBinding =
                     com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
@@ -396,7 +479,51 @@ public final class FloatingConfirmWindowHelper {
                 int finalType = 0;
                 String finalCat = selectedCategory[0];
                 String targetObj = "";
-                if (checkedId == R.id.rb_window_income) {
+                int selectedAssetId = 0;
+                int transferTargetId = 0;
+                double transferFeeVal = 0.0;
+                String finalRemark = etRemark != null ? etRemark.getText().toString().trim() : "";
+
+                if (checkedId == R.id.rb_window_transfer) {
+                    finalType = 2;
+                    finalCat = "资产互转";
+                    if (transferAssets.size() < 2) {
+                        HapticUtils.reject(v);
+                        Toast.makeText(appCtx, "请先在资产页添加至少两个账户", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    int fPos = spTransferFrom != null ? spTransferFrom.getSelectedItemPosition() : -1;
+                    int tPos = spTransferTo != null ? spTransferTo.getSelectedItemPosition() : -1;
+                    if (fPos < 0 || fPos >= transferAssets.size() || tPos < 0 || tPos >= transferAssets.size()) {
+                        HapticUtils.reject(v);
+                        Toast.makeText(appCtx, "请选择转出和转入账户", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AssetAccount fromAcc = transferAssets.get(fPos);
+                    AssetAccount toAcc = transferAssets.get(tPos);
+                    if (fromAcc.id == toAcc.id) {
+                        HapticUtils.reject(v);
+                        Toast.makeText(appCtx, "转出和转入账户不能相同", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    selectedAssetId = fromAcc.id;
+                    transferTargetId = toAcc.id;
+                    if (etTransferFee != null) {
+                        String feeStr = etTransferFee.getText().toString().trim();
+                        if (!feeStr.isEmpty()) {
+                            try {
+                                transferFeeVal = Math.max(0.0, Double.parseDouble(feeStr));
+                            } catch (Exception ignored) {
+                                HapticUtils.reject(v);
+                                Toast.makeText(appCtx, "手续费格式不正确", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                        }
+                    }
+                    if (finalRemark.isEmpty()) {
+                        finalRemark = fromAcc.name + " → " + toAcc.name;
+                    }
+                } else if (checkedId == R.id.rb_window_income) {
                     finalType = 1;
                 } else if (checkedId == R.id.rb_window_liability) {
                     finalType = 1;
@@ -407,13 +534,12 @@ public final class FloatingConfirmWindowHelper {
                     finalCat = "借出";
                     targetObj = etTarget.getText().toString().trim();
                 }
-                if ("自定义".equals(finalCat)) {
+                if (finalType != 2 && "自定义".equals(finalCat)) {
                     String custom = etCategory.getText().toString().trim();
                     finalCat = custom.isEmpty() ? "其他" : custom;
                 }
 
-                int selectedAssetId = 0;
-                if (config.isAssetsEnabled() && spAsset != null && spAsset.getSelectedItemPosition() >= 0
+                if (finalType != 2 && config.isAssetsEnabled() && spAsset != null && spAsset.getSelectedItemPosition() >= 0
                         && spAsset.getSelectedItemPosition() < loadedAssets.size()) {
                     selectedAssetId = loadedAssets.get(spAsset.getSelectedItemPosition()).id;
                 }
@@ -421,17 +547,19 @@ public final class FloatingConfirmWindowHelper {
                         ? btnCurrency.getText().toString()
                         : "¥";
                 String finalNote = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
-                String finalRemark = etRemark != null ? etRemark.getText().toString().trim() : "";
                 final long finalTxTime = selectedTime[0];
-                String finalSub = selectedSubCategory[0] != null ? selectedSubCategory[0] : "";
+                String finalSub = (finalType == 2 || selectedSubCategory[0] == null) ? "" : selectedSubCategory[0];
 
                 final int txType = finalType;
                 final String txCat = finalCat;
                 final int assetId = selectedAssetId;
+                final int transferTargetIdFinal = transferTargetId;
+                final double transferFeeFinal = transferFeeVal;
+                final String finalRemarkCopy = finalRemark;
                 final String targetObjectFinal = targetObj;
-                final boolean excludeBudgetFinal = isExcluded[0];
-                final long selectedLedgerIdFinal = ledgerBinding.getSelectedLedgerId();
-                final boolean isAaTargetFinal = ledgerBinding.isSelectedAaLedger();
+                final boolean excludeBudgetFinal = finalType != 2 && isExcluded[0];
+                final long selectedLedgerIdFinal = finalType == 2 ? 0L : ledgerBinding.getSelectedLedgerId();
+                final boolean isAaTargetFinal = finalType != 2 && ledgerBinding.isSelectedAaLedger();
 
                 if (isAaTargetFinal && txType != 0) {
                     HapticUtils.reject(v);
@@ -449,7 +577,7 @@ public final class FloatingConfirmWindowHelper {
                                         txCat,
                                         finalSub,
                                         finalNote,
-                                        finalRemark,
+                                        finalRemarkCopy,
                                         finalTxTime
                                 );
                         if (res != null) {
@@ -470,8 +598,10 @@ public final class FloatingConfirmWindowHelper {
                     tx.category = txCat;
                     tx.subCategory = finalSub;
                     tx.note = finalNote;
-                    tx.remark = finalRemark;
+                    tx.remark = finalRemarkCopy;
                     tx.assetId = assetId;
+                    tx.targetAssetId = txType == 2 ? transferTargetIdFinal : 0;
+                    tx.transferFee = txType == 2 ? Math.max(0.0, transferFeeFinal) : 0.0;
                     tx.currencySymbol = finalSymbol;
                     tx.excludeFromBudget = excludeBudgetFinal;
                     tx.targetObject = targetObjectFinal;
@@ -481,7 +611,27 @@ public final class FloatingConfirmWindowHelper {
                             : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(appCtx);
 
                     db.transactionDao().insert(tx);
-                    if (assetId > 0) {
+                    if (txType == 2) {
+                        if (assetId > 0) {
+                            AssetAccount fromAcc = db.assetAccountDao().getAssetByIdSync(assetId);
+                            if (fromAcc != null) {
+                                double outDelta = finalAmount + Math.max(0.0, transferFeeFinal);
+                                if (fromAcc.type == 0) fromAcc.amount -= outDelta;
+                                else if (fromAcc.type == 1 || fromAcc.type == 2) fromAcc.amount += outDelta;
+                                fromAcc.updateTime = System.currentTimeMillis();
+                                db.assetAccountDao().update(fromAcc);
+                            }
+                        }
+                        if (transferTargetIdFinal > 0 && transferTargetIdFinal != assetId) {
+                            AssetAccount toAcc = db.assetAccountDao().getAssetByIdSync(transferTargetIdFinal);
+                            if (toAcc != null) {
+                                if (toAcc.type == 0) toAcc.amount += finalAmount;
+                                else if (toAcc.type == 1 || toAcc.type == 2) toAcc.amount = Math.max(0.0, toAcc.amount - finalAmount);
+                                toAcc.updateTime = System.currentTimeMillis();
+                                db.assetAccountDao().update(toAcc);
+                            }
+                        }
+                    } else if (assetId > 0) {
                         AssetAccount acc = db.assetAccountDao().getAssetByIdSync(assetId);
                         if (acc != null) {
                             if (txType == 1) acc.amount += finalAmount;
@@ -496,7 +646,7 @@ public final class FloatingConfirmWindowHelper {
                 HapticUtils.confirm(v);
                 if (!isAaTargetFinal) {
                     com.example.budgetapp.util.BookkeepingToastHelper.show(
-                            appCtx, "AI记账", txType, finalAmount, txCat, finalSub, finalRemark);
+                            appCtx, "AI记账", txType, finalAmount, txCat, finalSub, finalRemarkCopy);
                 }
                 dismissAndNext.run();
             });

@@ -79,12 +79,14 @@ data class A11yRule(
     val activityContains: String = "",
     val mustContainTexts: List<String> = emptyList(),
     val mustNotContainTexts: List<String> = emptyList(),
-    /** 0 = 支出, 1 = 收入, 2 = 自动判断 */
+    /** 0 = 支出, 1 = 收入, 2 = 自动判断, 3 = 转账 */
     val txTypeMode: Int = 0,
     val incomeKeywords: List<String> = listOf("收款", "退款", "已存入", "转入", "收到"),
+    val transferKeywords: List<String> = DEFAULT_TRANSFER_KEYWORDS,
     val amountSelector: FieldSelector = FieldSelector(FieldSelector.MODE_REGEX, "[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)"),
     val remarkSelector: FieldSelector = FieldSelector(),
     val assetSelector: FieldSelector = FieldSelector(),
+    val targetAssetSelector: FieldSelector = FieldSelector(),
     val timeSelector: FieldSelector = FieldSelector(),
     val fixedCategory: String = "",
     /** 0 = 跟随全局, 1 = 强制弹窗确认, 2 = 强制静默入库 */
@@ -103,9 +105,11 @@ data class A11yRule(
         put("mustNotContainTexts", JSONArray(mustNotContainTexts))
         put("txTypeMode", txTypeMode)
         put("incomeKeywords", JSONArray(incomeKeywords))
+        put("transferKeywords", JSONArray(transferKeywords))
         put("amountSelector", amountSelector.toJson())
         put("remarkSelector", remarkSelector.toJson())
         put("assetSelector", assetSelector.toJson())
+        put("targetAssetSelector", targetAssetSelector.toJson())
         put("timeSelector", timeSelector.toJson())
         put("fixedCategory", fixedCategory)
         put("triggerMode", triggerMode)
@@ -116,6 +120,12 @@ data class A11yRule(
         const val TX_TYPE_EXPENSE = 0
         const val TX_TYPE_INCOME = 1
         const val TX_TYPE_AUTO = 2
+        const val TX_TYPE_TRANSFER = 3
+
+        val DEFAULT_TRANSFER_KEYWORDS = listOf(
+            "零钱提现", "零钱充值", "信用卡还款", "还花呗", "还白条",
+            "余额宝转入", "余额宝转出", "转入零钱通", "零钱通转出", "本人银行卡"
+        )
 
         const val TRIGGER_FOLLOW_GLOBAL = 0
         const val TRIGGER_FORCE_POPUP = 1
@@ -136,9 +146,13 @@ data class A11yRule(
                 incomeKeywords = jsonArrayToStrings(obj.optJSONArray("incomeKeywords")).ifEmpty {
                     listOf("收款", "退款", "已存入", "转入", "收到")
                 },
+                transferKeywords = jsonArrayToStrings(obj.optJSONArray("transferKeywords")).ifEmpty {
+                    DEFAULT_TRANSFER_KEYWORDS
+                },
                 amountSelector = FieldSelector.fromJson(obj.optJSONObject("amountSelector")),
                 remarkSelector = FieldSelector.fromJson(obj.optJSONObject("remarkSelector")),
                 assetSelector = FieldSelector.fromJson(obj.optJSONObject("assetSelector")),
+                targetAssetSelector = FieldSelector.fromJson(obj.optJSONObject("targetAssetSelector")),
                 timeSelector = FieldSelector.fromJson(obj.optJSONObject("timeSelector")),
                 fixedCategory = obj.optString("fixedCategory", "").trim(),
                 triggerMode = obj.optInt("triggerMode", 0),

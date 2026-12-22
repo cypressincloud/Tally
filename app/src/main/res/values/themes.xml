@@ -24,7 +24,7 @@
     <style name="Theme.BudgetApp" parent="Base.Theme.BudgetApp" />
 
     <style name="Theme.BudgetApp.Launcher" parent="Theme.BudgetApp">
-        <item name="android:windowSplashScreenBackground" tools:targetApi="s">#1677FF</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/app_blue</item>
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/ic_splash_wallet</item>
         <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="s">@android:color/transparent</item>
     </style>
@@ -72,6 +72,14 @@
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="Theme.BudgetApp.QsCollapse" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
     </style>
 
 </resources>

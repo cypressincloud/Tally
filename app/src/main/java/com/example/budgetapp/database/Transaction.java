@@ -80,6 +80,14 @@ public class Transaction {
     @androidx.room.ColumnInfo(defaultValue = "")
     public String tags = "";
 
+    // 【转账】转入账户 ID（仅 type == 2 转账使用，0 表示未关联转入账户；assetId 表示转出账户）
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    public int targetAssetId = 0;
+
+    // 【转账】可选手续费（如提现手续费；转出账户扣 amount + transferFee，转入账户入 amount）
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double transferFee = 0.0;
+
     public boolean hasTags() {
         return tags != null && !tags.trim().isEmpty();
     }

@@ -373,6 +373,25 @@
             </intent-filter>
         </service>
 
+        <activity
+            android:name=".service.ScreenshotCollapseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.example.budgetapp.qs_collapse"
+            android:theme="@style/Theme.BudgetApp.QsCollapse" />
+
+        <service
+            android:name=".service.ScreenshotAiTileService"
+            android:icon="@drawable/ic_qs_screenshot_ai"
+            android:label="截屏记账"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name="com.google.android.accessibility.selecttospeak.SelectToSpeakService"
             android:exported="true"
