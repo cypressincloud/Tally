@@ -85,6 +85,9 @@ public class ScreenshotAiTileService extends TileService {
             return;
         }
 
+        // 0. 提前异步预热视觉 API 域名的 TCP/TLS 连接，把握手耗时隐藏在控制中心收起动画中
+        com.example.budgetapp.ai.AiAccountingClient.prewarmVisionConnection(getApplicationContext());
+
         // 1. 通过 startActivityAndCollapse 启动透明无动画中转页，由 SystemUI 强制收起控制中心（含澎湃 OS 控制中心）
         Intent collapseIntent = new Intent(this, ScreenshotCollapseActivity.class);
         collapseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);

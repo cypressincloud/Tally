@@ -587,6 +587,19 @@ private fun MiuixAssistantManagerScreen(
                                 VectorConfig.setEnabled(context, it)
                             }
                         )
+                        if (vectorEnabled) {
+                            var presetSeedEnabled by remember { mutableStateOf(VectorConfig.isPresetSeedEnabled(context)) }
+                            SuperSwitch(
+                                title = "内置中文消费预训练库",
+                                summary = "冷启动自动识别国内常见品牌与账单；优先级始终低于本机账单，修改历史账单会强纠正",
+                                checked = presetSeedEnabled,
+                                onCheckedChange = {
+                                    presetSeedEnabled = it
+                                    VectorConfig.setPresetSeedEnabled(context, it)
+                                    com.example.budgetapp.vector.CategoryVectorStore.get(context).invalidateAll()
+                                }
+                            )
+                        }
                         SuperArrow(
                             title = "向量学习与样本管理",
                             onClick = { context.startActivity(Intent(context, VectorLearningActivity::class.java)) }

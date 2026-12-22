@@ -88,6 +88,7 @@ import kotlin.math.roundToInt
 
 internal val MiuixModuleTopBarHeight = 56.dp
 internal val MiuixModuleTopBarContentOffset = 4.dp
+internal val MiuixModuleTitleOpticalOffsetY = 3.dp
 internal val MiuixModuleTitleStartPadding = 24.dp
 internal val MiuixModuleContentTopSpacing = 16.dp
 internal val MiuixTopBarActionSize = 42.dp
@@ -2141,13 +2142,25 @@ object MiuixViewStyler {
                     setColor(palette.cardSurface)
                 }
             }
+            val actionIconBgColor = ColorUtils.setAlphaComponent(
+                palette.onSurface,
+                if (palette.isDark) 24 else 12
+            )
             bottomBar.findViewById<ImageButton>(R.id.btn_voice_input)?.let { btn ->
                 btn.setImageResource(R.drawable.ic_miuix_mic)
                 btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+                btn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(actionIconBgColor)
+                }
             }
             bottomBar.findViewById<ImageButton>(R.id.btn_image_input)?.let { btn ->
                 btn.setImageResource(R.drawable.ic_miuix_image)
                 btn.imageTintList = ColorStateList.valueOf(palette.onSurface)
+                btn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(actionIconBgColor)
+                }
             }
             bottomBar.findViewById<EditText>(R.id.et_chat_input)?.let { et ->
                 if (et.hint.isNullOrEmpty()) {
@@ -2317,7 +2330,8 @@ object MiuixViewStyler {
         title.setPaddingRelative(start, title.paddingTop, title.paddingEnd, title.paddingBottom)
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 19f else MIUIX_MODULE_TITLE_SIZE_SP.toFloat())
         title.typeface = miuixTypeface(if (compact) 500 else MIUIX_MODULE_TITLE_WEIGHT)
-        title.translationY = moduleTopBarContentOffsetPx(title.context).toFloat()
+        title.translationY = moduleTopBarContentOffsetPx(title.context) +
+            dpToPx(title.context, MiuixModuleTitleOpticalOffsetY.value)
     }
 
     /**

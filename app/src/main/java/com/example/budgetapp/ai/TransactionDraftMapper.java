@@ -28,6 +28,12 @@ public class TransactionDraftMapper {
                 object.optString("remark", ""),
                 object.optString("description", "")
         );
+        draft.targetObject = firstNonEmpty(
+                object.optString("targetObject", ""),
+                object.optString("target", ""),
+                object.optString("person", "")
+        );
+        draft.tags = parseTagsField(object, draft.note);
 
         // === 修改时间解析逻辑开始 ===
         long parsedDate = System.currentTimeMillis(); // 默认当前时间
@@ -88,6 +94,22 @@ public class TransactionDraftMapper {
             
             // 同步写入转出资产 ID，便于统一持久化
             draft.assetId = draft.fromAssetId;
+        } else if (draft.type == 3 || draft.type == 4) {
+            // 借入(3) / 借出(4)
+            draft.category = (draft.type == 3) ? "借入" : "借出";
+            draft.subCategory = "";
+            String rawAsset = firstNonEmpty(
+                    object.optString("asset", ""),
+                    object.optString("assetName", ""),
+                    object.optString("account", ""),
+                    object.optString("paymentAccount", "")
+            );
+            draft.assetId = resolveAssetId(context, rawAsset, draft.note);
+            if (draft.targetObject.isEmpty() && !draft.note.isEmpty()) {
+                draft.targetObject = draft.note;
+            } else if (draft.note.isEmpty() && !draft.targetObject.isEmpty()) {
+                draft.note = draft.targetObject;
+            }
         } else {
             // 普通记账逻辑
             String rawCategory = firstNonEmpty(
@@ -296,15 +318,36 @@ public class TransactionDraftMapper {
     private static int normalizeType(Object typeValue) {
         if (typeValue instanceof Number) {
             int v = ((Number) typeValue).intValue();
-            if (v == 1) return 1;
-            if (v == 2) return 2;
+            if (v >= 0 && v <= 4) return v;
             return 0;
         }
         String text = normalize(String.valueOf(typeValue));
         if (text.contains("转账") || text.contains("互转") || text.contains("transfer")) {
             return 2;
         }
+        if (text.contains("借入") || text.contains("负债") || text.contains("borrow") || text.contains("liability")) {
+            return 3;
+        }
+        if (text.contains("借出") || text.contains("出借") || text.contains("lend") || text.contains("loan")) {
+            return 4;
+        }
         return (text.contains("收入") || text.contains("income") || text.contains("进账")) ? 1 : 0;
+    }
+
+    private static String parseTagsField(JSONObject object, String note) {
+        List<String> explicit = new ArrayList<>();
+        Object rawTags = object.opt("tags");
+        if (rawTags instanceof org.json.JSONArray) {
+            org.json.JSONArray arr = (org.json.JSONArray) rawTags;
+            for (int i = 0; i < arr.length(); i++) {
+                String t = arr.optString(i, "").trim();
+                if (!t.isEmpty()) explicit.add(t);
+            }
+        } else if (rawTags instanceof String) {
+            explicit.addAll(com.example.budgetapp.util.TagManager.parseTags((String) rawTags));
+        }
+        List<String> merged = com.example.budgetapp.util.TagManager.mergeTagsWithRemark(explicit, note);
+        return com.example.budgetapp.util.TagManager.encodeTags(merged);
     }
 
     private static double firstPositiveDouble(JSONObject object, String... keys) {

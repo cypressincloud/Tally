@@ -18,6 +18,8 @@ public class TransactionDraft {
     public boolean excludeFromBudget;
     public String photoPath; // 截图保存路径
     public long ledgerId = 0L; // 所属账本ID（0表示按路由规则默认分配）
+    public String targetObject = ""; // 负债/借出对象
+    public String tags = ""; // 逗号分隔标准化场景标签（不含 '#'）
     
     // 转账相关字段
     public boolean isTransfer; // 是否为转账
@@ -34,8 +36,19 @@ public class TransactionDraft {
         boolean transferMode = isTransfer || type == 2;
         transaction.type = transferMode ? 2 : type;
         transaction.amount = amount;
-        transaction.category = transferMode ? "资产互转" : category;
-        transaction.subCategory = transferMode ? "" : subCategory;
+        if (transferMode) {
+            transaction.category = "资产互转";
+            transaction.subCategory = "";
+        } else if (type == 3) {
+            transaction.category = "借入";
+            transaction.subCategory = "";
+        } else if (type == 4) {
+            transaction.category = "借出";
+            transaction.subCategory = "";
+        } else {
+            transaction.category = category;
+            transaction.subCategory = subCategory;
+        }
 
         // 1. 格式化当前时间为 "MM-dd HH:mm " (注意末尾有一个空格)
         SimpleDateFormat sdf = new SimpleDateFormat("MM-dd HH:mm ", Locale.getDefault());
@@ -60,7 +73,8 @@ public class TransactionDraft {
         transaction.currencySymbol = currencySymbol;
         transaction.excludeFromBudget = excludeFromBudget;
         transaction.photoPath = photoPath == null ? "" : photoPath;
-        transaction.targetObject = "";
+        transaction.targetObject = targetObject == null ? "" : targetObject.trim();
+        transaction.tags = tags == null ? "" : tags.trim();
         if (ledgerId > 0L) {
             transaction.ledgerId = ledgerId;
         }

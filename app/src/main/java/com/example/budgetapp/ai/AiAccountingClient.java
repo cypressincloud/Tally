@@ -29,6 +29,56 @@ public class AiAccountingClient {
     private static final int CONNECT_TIMEOUT_MS = 20000;
     private static final int READ_TIMEOUT_MS = 30000;
 
+    // 单例 OkHttpClient：HTTP/2 + 连接池复用，消除重复 DNS/TCP/TLS 握手耗时
+    private static final okhttp3.OkHttpClient HTTP_CLIENT = new okhttp3.OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .writeTimeout(CONNECT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .connectionPool(new okhttp3.ConnectionPool(5, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .build();
+    private static final okhttp3.MediaType MEDIA_TYPE_JSON =
+            okhttp3.MediaType.get("application/json; charset=utf-8");
+
+    // 记录不支持思考关闭参数的中转端点，首次 400/422 后自动降级并记忆，避免重复重试
+    private static final java.util.Set<String> UNSUPPORTED_THINKING_ENDPOINTS =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+    /**
+     * 异步预热视觉 API 域名的 DNS + TCP + TLS 连接（如控制中心收起动画期间调用），
+     * 把握手耗时隐藏在动画窗口内。
+     */
+    public static void prewarmVisionConnection(Context context) {
+        if (context == null) return;
+        try {
+            AiConfig cfg = AiConfig.load(context.getApplicationContext());
+            if (!cfg.enabled) return;
+            String baseUrl = cfg.isVisionReady()
+                    ? cfg.getEffectiveVisionBaseUrl()
+                    : (cfg.isTextReady() ? cfg.getEffectiveTextBaseUrl() : "");
+            if (baseUrl == null || baseUrl.trim().isEmpty()) return;
+            String raw = baseUrl.trim();
+            if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
+                raw = "https://" + raw;
+            }
+            URI uri = new URI(raw);
+            String origin = uri.getScheme() + "://" + uri.getHost()
+                    + (uri.getPort() > 0 ? (":" + uri.getPort()) : "") + "/";
+            okhttp3.Request req = new okhttp3.Request.Builder().url(origin).head().build();
+            HTTP_CLIENT.newCall(req).enqueue(new okhttp3.Callback() {
+                @Override
+                public void onFailure(okhttp3.Call call, IOException e) {
+                    // 静默忽略预热失败
+                }
+
+                @Override
+                public void onResponse(okhttp3.Call call, okhttp3.Response response) {
+                    response.close();
+                }
+            });
+        } catch (Throwable ignored) {}
+    }
+
     private AiConfig config;
 
     public static class TestResult {
@@ -53,11 +103,12 @@ public class AiAccountingClient {
     public List<TransactionDraft> parseText(Context context, String text) throws Exception {
         ensureTextReady();
         String safeText = AiPrivacySanitizer.sanitizeForCloudAi(text);
+        boolean isOcrPrompt = text != null && text.contains("OCR 文字如下");
         String reply = chatWithEndpoint(
                 config.textModel,
                 config.getEffectiveTextBaseUrl(),
                 config.getEffectiveTextApiKey(),
-                buildSystemPrompt(context),
+                buildSystemPrompt(context, isOcrPrompt),
                 new JSONObject().put("role", "user").put("content", safeText)
         );
         return parseDrafts(context, reply);
@@ -93,14 +144,15 @@ public class AiAccountingClient {
         ensureTextReady();
         String safeQuestion = AiPrivacySanitizer.sanitizeForCloudAi(question);
         String safeLedgerContext = AiPrivacySanitizer.sanitizeForCloudAi(ledgerContext);
-        String systemPrompt = "你是 柏芸记账 个人记账与查账助手。请严格依据下面提供的【本机账本真实数据】回答用户的查账、统计、预算与资产问题。\n"
+        String systemPrompt = "你是「柏芸记账」个人财务与查账助手。严格依据下方【本机账本真实数据】回答用户问题。\n"
                 + "规则：\n"
-                + "1. 严禁编造数据中不存在的账单、金额或日期；若数据中没有相关记录，请如实说明。\n"
-                + "2. 输出采用清晰易读的轻量 Markdown 结构：\n"
-                + "   - 开头先用 1 句话给出核心结论（关键金额或百分比用 **加粗**）。\n"
-                + "   - 分点展开时，每个要点用「### 1. 简短标题」开头，要点之间空一行；每个要点下用 1~2 条简短「- 」说明（每条尽量 1~2 句话，不要写大段文字）。\n"
-                + "   - 重要金额、占比、日期用 **加粗** 突出；如有优化建议，集中在最后的「### 建议」中给出 1~2 条具体可执行的做法。\n"
-                + "3. 整体精炼克制（一般控制在 150~350 字），不要输出 JSON 代码块或宽表格。\n\n"
+                + "1. 严禁编造数据中不存在的账单、金额、分类或日期；数据不足时直接说明。\n"
+                + "2. 口径约定：资产互转/信用卡还款（type=2）属于账户内部资金流转，不计入真实消费支出。\n"
+                + "3. 输出采用清晰克制的轻量 Markdown：\n"
+                + "   - 首行用 1 句话直给核心结论，关键金额、涨跌幅、占比用 **加粗** 标出。\n"
+                + "   - 分点展开用「### 1. 简短标题」，每点下 1~2 条「- 」短句并尽量引用具体数字对比，不写空话或大段文字。\n"
+                + "   - 如需建议，收敛在末尾「### 建议」中给出 1~2 条可执行动作。\n"
+                + "4. 整体控制在 150~320 字，不输出 JSON 代码块或宽表格。\n\n"
                 + safeLedgerContext;
 
         JSONArray messages = new JSONArray();
@@ -146,7 +198,7 @@ public class AiAccountingClient {
             content.put(new JSONObject().put("type", "text").put("text", safePrompt));
             JSONObject imageUrl = new JSONObject();
             imageUrl.put("url", "data:" + mimeType + ";base64," + base64);
-            imageUrl.put("detail", "high");
+            imageUrl.put("detail", "auto");
             content.put(new JSONObject().put("type", "image_url").put("image_url", imageUrl));
         }
 
@@ -154,8 +206,9 @@ public class AiAccountingClient {
                 config.visionModel,
                 config.getEffectiveVisionBaseUrl(),
                 config.getEffectiveVisionApiKey(),
-                buildSystemPrompt(context),
-                new JSONObject().put("role", "user").put("content", content)
+                buildSystemPrompt(context, true),
+                new JSONObject().put("role", "user").put("content", content),
+                600
         );
         return parseDrafts(context, reply);
     }
@@ -290,13 +343,6 @@ public class AiAccountingClient {
     }
 
     private String chatWithEndpoint(String model, String baseUrl, String apiKey, String systemPrompt, JSONObject userMessage, int maxTokens) throws Exception {
-        HttpURLConnection connection = openConnectionWithEndpoint(resolveUrlWithBase(baseUrl, "/chat/completions"), apiKey, true);
-        if (maxTokens > 0) {
-            connection.setConnectTimeout(6000);
-            connection.setReadTimeout(12000);
-        }
-        connection.setDoOutput(true);
-
         JSONObject payload = new JSONObject();
         payload.put("model", model);
         payload.put("temperature", 0.1);
@@ -308,18 +354,74 @@ public class AiAccountingClient {
         messages.put(userMessage);
         payload.put("messages", messages);
 
-        byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-        connection.getOutputStream().write(bytes);
-        connection.getOutputStream().flush();
-        connection.getOutputStream().close();
+        String url = resolveUrlWithBase(baseUrl, "/chat/completions");
+        return executeChatJsonRequest(url, apiKey, model, payload, true, maxTokens > 0 && maxTokens <= 256);
+    }
 
-        int responseCode = connection.getResponseCode();
-        String response = readResponse(connection, responseCode);
-        if (responseCode < 200 || responseCode >= 300) {
-            throw new IOException(buildHttpError(responseCode, response));
+    private String chatMessagesWithEndpoint(String model, String baseUrl, String apiKey, JSONArray messages) throws Exception {
+        JSONObject payload = new JSONObject();
+        payload.put("model", model);
+        payload.put("temperature", 0.2);
+        payload.put("messages", messages);
+
+        String url = resolveUrlWithBase(baseUrl, "/chat/completions");
+        return executeChatJsonRequest(url, apiKey, model, payload, true, false);
+    }
+
+    /**
+     * 通过单例 OkHttpClient 发送 Chat Completions JSON 请求：
+     * - 默认注入关闭深度思考参数（Gemini: reasoning_effort="none"，Qwen/豆包/DeepSeek: enable_thinking=false）；
+     * - 若中转端点返回 400/422 拒绝未知字段，自动剥离该字段即时重试并缓存该端点特征。
+     */
+    private String executeChatJsonRequest(
+            String url,
+            String apiKey,
+            String model,
+            JSONObject payload,
+            boolean disableThinking,
+            boolean shortTimeout
+    ) throws Exception {
+        String endpointKey = url + "|" + (model == null ? "" : model.trim().toLowerCase(Locale.ROOT));
+        boolean injectedThinkingParam = false;
+        if (disableThinking && !UNSUPPORTED_THINKING_ENDPOINTS.contains(endpointKey)) {
+            injectedThinkingParam = applyNoThinkingParam(payload, model);
         }
 
-        JSONObject root = new JSONObject(response);
+        okhttp3.OkHttpClient client = shortTimeout
+                ? HTTP_CLIENT.newBuilder()
+                        .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+                        .build()
+                : HTTP_CLIENT;
+
+        okhttp3.Response response = postJson(client, url, apiKey, payload);
+        int responseCode;
+        String responseBody;
+        try {
+            responseCode = response.code();
+            responseBody = response.body() != null ? response.body().string() : "";
+        } finally {
+            response.close();
+        }
+
+        if (injectedThinkingParam && (responseCode == 400 || responseCode == 422)) {
+            UNSUPPORTED_THINKING_ENDPOINTS.add(endpointKey);
+            payload.remove("reasoning_effort");
+            payload.remove("enable_thinking");
+            okhttp3.Response retryResp = postJson(client, url, apiKey, payload);
+            try {
+                responseCode = retryResp.code();
+                responseBody = retryResp.body() != null ? retryResp.body().string() : "";
+            } finally {
+                retryResp.close();
+            }
+        }
+
+        if (responseCode < 200 || responseCode >= 300) {
+            throw new IOException(buildHttpError(responseCode, responseBody));
+        }
+
+        JSONObject root = new JSONObject(responseBody);
         JSONArray choices = root.optJSONArray("choices");
         if (choices == null || choices.length() == 0) {
             throw new IOException("AI 接口返回成功，但没有 choices。");
@@ -331,36 +433,29 @@ public class AiAccountingClient {
         return flattenContent(message.opt("content"));
     }
 
-    private String chatMessagesWithEndpoint(String model, String baseUrl, String apiKey, JSONArray messages) throws Exception {
-        HttpURLConnection connection = openConnectionWithEndpoint(resolveUrlWithBase(baseUrl, "/chat/completions"), apiKey, true);
-        connection.setDoOutput(true);
+    private static okhttp3.Response postJson(okhttp3.OkHttpClient client, String url, String apiKey, JSONObject payload) throws IOException {
+        okhttp3.RequestBody body = okhttp3.RequestBody.create(payload.toString(), MEDIA_TYPE_JSON);
+        okhttp3.Request request = new okhttp3.Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer " + apiKey.trim())
+                .post(body)
+                .build();
+        return client.newCall(request).execute();
+    }
 
-        JSONObject payload = new JSONObject();
-        payload.put("model", model);
-        payload.put("temperature", 0.2);
-        payload.put("messages", messages);
-
-        byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-        connection.getOutputStream().write(bytes);
-        connection.getOutputStream().flush();
-        connection.getOutputStream().close();
-
-        int responseCode = connection.getResponseCode();
-        String response = readResponse(connection, responseCode);
-        if (responseCode < 200 || responseCode >= 300) {
-            throw new IOException(buildHttpError(responseCode, response));
+    private static boolean applyNoThinkingParam(JSONObject payload, String model) {
+        try {
+            String m = model == null ? "" : model.trim().toLowerCase(Locale.ROOT);
+            if (m.contains("qwen") || m.contains("doubao") || m.contains("deepseek") || m.contains("glm")) {
+                payload.put("enable_thinking", false);
+                return true;
+            }
+            // Gemini 2.5/3.x Flash/Flash-Lite 及 OpenAI 兼容端点默认通过 reasoning_effort="none" 关闭思考
+            payload.put("reasoning_effort", "none");
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
-
-        JSONObject root = new JSONObject(response);
-        JSONArray choices = root.optJSONArray("choices");
-        if (choices == null || choices.length() == 0) {
-            throw new IOException("AI 接口返回成功，但没有 choices。");
-        }
-        JSONObject message = choices.getJSONObject(0).optJSONObject("message");
-        if (message == null) {
-            throw new IOException("AI 接口返回成功，但缺少 message。");
-        }
-        return flattenContent(message.opt("content"));
     }
 
     private String probeVision(String prompt, byte[] imageBytes, String mimeType) throws Exception {
@@ -498,52 +593,74 @@ public class AiAccountingClient {
     }
 
     public String buildSystemPrompt(Context context) {
+        return buildSystemPrompt(context, false);
+    }
+
+    public String buildSystemPrompt(Context context, boolean includeVisionRules) {
         StringBuilder builder = new StringBuilder();
-        
-        // Part 1: 静态规则（用户可编辑部分）
-        String staticPrompt;
-        if (PromptManager.hasCustomPrompt(context)) {
-            // 使用自定义提示词
-            staticPrompt = PromptManager.getCustomPrompt(context);
+
+        // Part 1: 静态规则（尊重用户自定义提示词；默认使用精简高信噪比模板）
+        boolean hasCustom = PromptManager.hasCustomPrompt(context);
+        if (hasCustom) {
+            builder.append(PromptManager.getCustomPrompt(context));
         } else {
-            // 使用默认静态模板
-            staticPrompt = PromptTemplate.buildEditableTemplate();
+            builder.append(PromptTemplate.buildEditableTemplate());
         }
-        builder.append(staticPrompt);
-        
-        // Part 2: 动态内容（自动生成，对所有提示词都添加）
+        if (includeVisionRules) {
+            builder.append(PromptTemplate.buildVisionExtraRules());
+        }
+
+        // Part 2: 动态上下文（含星期几，便于相对日期推算）
+        java.util.Date now = new java.util.Date();
         java.text.SimpleDateFormat sdf =
                 new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
-        String currentTime = sdf.format(new java.util.Date());
+        java.text.SimpleDateFormat weekFmt =
+                new java.text.SimpleDateFormat("EEEE", Locale.CHINA);
+        String currentTime = sdf.format(now);
+        String currentWeekday = weekFmt.format(now);
 
-        // 添加当前时间
-        builder.append("\n\n当前系统时间是：").append(currentTime).append("。");
+        builder.append("\n\n当前系统时间：").append(currentTime).append(" ").append(currentWeekday);
 
-        // 添加分类信息
-        builder.append("\n\n支出分类与二级分类：");
-        appendCategories(builder, buildPromptCategories(context, false), context);
+        // 分类信息：视觉/OCR 识图且开启本地向量分类时，仅传一级分类紧凑列表作兜底（省 ~60% 输入 Token）
+        boolean offloadCatToVector = includeVisionRules && com.example.budgetapp.vector.VectorConfig.isEnabled(context);
+        if (offloadCatToVector) {
+            builder.append("\n\n支出分类（仅兜底，本地向量会自动细分二级，subCategory 可留空）：")
+                    .append(buildPromptCategories(context, false).toString());
+            builder.append("\n收入分类：")
+                    .append(buildPromptCategories(context, true).toString());
+        } else {
+            builder.append("\n\n支出分类：");
+            appendCategories(builder, buildPromptCategories(context, false), context);
 
-        builder.append("\n\n收入分类与二级分类：");
-        appendCategories(builder, buildPromptCategories(context, true), context);
+            builder.append("\n\n收入分类：");
+            appendCategories(builder, buildPromptCategories(context, true), context);
 
-        // 若启用了标准「预设分类」，附加 7 条极简消歧边界规则
-        if (CategoryManager.isPresetCategoryEnabled(context)) {
-            builder.append(com.example.budgetapp.util.CategoryPresetDefinitions.buildAiDisambiguationRules());
+            // 若启用了标准「预设分类」，附加 7 条极简消歧边界规则
+            if (CategoryManager.isPresetCategoryEnabled(context)) {
+                builder.append(com.example.budgetapp.util.CategoryPresetDefinitions.buildAiDisambiguationRules());
+            }
         }
 
-        // 添加资产账户信息
+        // 资产账户信息
         builder.append("\n\n可用资产账户：");
         appendAssets(builder, context);
 
-        // 添加 JSON 示例
-        builder.append("\n\n只返回 JSON 数组。示例：");
+        // 常用场景标签（有数据时才注入，零多余开销）
+        List<String> recentTags = com.example.budgetapp.util.TagManager.getRecentTags(context);
+        if (recentTags != null && !recentTags.isEmpty()) {
+            int limit = Math.min(recentTags.size(), 12);
+            builder.append("\n\n常用场景标签（仅命中时填入 tags）：").append(recentTags.subList(0, limit).toString());
+        }
+
+        // Few-shot 合法 JSON 示例（覆盖支出 + 转账含手续费，无多余转义符）
+        builder.append("\n\n严格只返回 JSON 数组，示例：");
         builder.append("[");
-        builder.append("{\"type\":0,\"amount\":5.00,\"category\":\"购物\",\"subCategory\":\"便利店\",\"note\":\"美宜佳\",\"asset\":\"\",\"time\":\"")
-                .append(currentTime)
-                .append("\"},");
         builder.append("{\"type\":0,\"amount\":19.90,\"category\":\"餐饮\",\"subCategory\":\"快餐\",\"note\":\"麦当劳\",\"asset\":\"\",\"time\":\"")
                 .append(currentTime)
-                .append("\"}");
+                .append("\"},");
+        builder.append("{\"type\":2,\"amount\":500.00,\"category\":\"资产互转\",\"subCategory\":\"\",\"note\":\"微信零钱 -> 招商银行\",\"asset\":\"\",\"time\":\"")
+                .append(currentTime)
+                .append("\",\"isTransfer\":true,\"fromAsset\":\"微信零钱\",\"toAsset\":\"招商银行\",\"discount\":0,\"transferFee\":0.50}");
         builder.append("]");
 
         return builder.toString();
@@ -551,13 +668,14 @@ public class AiAccountingClient {
 
 
     private void appendCategories(StringBuilder builder, List<String> categories, Context context) {
+        boolean subEnabled = CategoryManager.isSubCategoryEnabled(context);
         for (String category : categories) {
-            builder.append("\n- ").append(category).append(": ");
-            List<String> subCategories = CategoryManager.getSubCategories(context, category);
-            if (subCategories == null || subCategories.isEmpty()) {
-                builder.append("[]");
-            } else {
-                builder.append(subCategories.toString());
+            builder.append("\n- ").append(category);
+            if (subEnabled) {
+                List<String> subCategories = CategoryManager.getSubCategories(context, category);
+                if (subCategories != null && !subCategories.isEmpty()) {
+                    builder.append(": ").append(subCategories.toString());
+                }
             }
         }
     }

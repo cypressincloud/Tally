@@ -31,8 +31,10 @@ public final class CategoryVectorStore {
     private final CategoryVectorDao dao;
     private final CategoryAnchorDaoAccessor anchorDao;
 
-    /** 两种 type 各一份索引 */
+    /** 两种 type 各一份本机用户索引（第一优先级） */
     private final Index[] indexes = new Index[2];
+    /** 两种 type 各一份内置只读预训练索引（第二优先级，不写入 Room、不进入备份） */
+    private final Index[] seedIndexes = new Index[2];
     private final Map<String, float[]> anchorCache = new HashMap<>();
 
     private CategoryVectorStore(Context ctx) {
@@ -132,9 +134,155 @@ public final class CategoryVectorStore {
     public void invalidateAll() {
         indexes[0] = null;
         indexes[1] = null;
+        seedIndexes[0] = null;
+        seedIndexes[1] = null;
         synchronized (anchorCache) {
             anchorCache.clear();
         }
+    }
+
+    /**
+     * 读取内置中文消费预训练向量索引（只读冷数据，仅在用户开启预训练开关且本机库未命中时作为第二优先级兜底）。
+     */
+    public Index seedIndex(Context ctx, int type) {
+        if (type != 0 && type != 1) return new Index();
+        if (!VectorConfig.isPresetSeedEnabled(ctx)) return new Index();
+        Index idx = seedIndexes[type];
+        if (idx != null) return idx;
+        synchronized (this) {
+            idx = seedIndexes[type];
+            if (idx != null) return idx;
+            loadSeedIndexes(ctx);
+            return seedIndexes[type] != null ? seedIndexes[type] : new Index();
+        }
+    }
+
+    private void loadSeedIndexes(Context ctx) {
+        long t0 = System.currentTimeMillis();
+        Index empty0 = new Index();
+        Index empty1 = new Index();
+        try (java.io.InputStream raw = ctx.getAssets().open(VectorConfig.PRESET_SEED_ASSET);
+             java.io.BufferedInputStream bis = new java.io.BufferedInputStream(raw, 65536)) {
+            byte[] magic = new byte[4];
+            if (readFully(bis, magic) < 4
+                    || magic[0] != 'B' || magic[1] != 'G' || magic[2] != 'S' || magic[3] != 'D') {
+                Log.w(TAG, "invalid preset seed pack magic");
+                seedIndexes[0] = empty0;
+                seedIndexes[1] = empty1;
+                return;
+            }
+            int version = readU16LE(bis);
+            int dim = readU16LE(bis);
+            int strCount = readU16LE(bis);
+            if (version != 1 || dim <= 0 || strCount <= 0) {
+                seedIndexes[0] = empty0;
+                seedIndexes[1] = empty1;
+                return;
+            }
+            String[] strings = new String[strCount];
+            for (int i = 0; i < strCount; i++) {
+                int len = readU16LE(bis);
+                byte[] sb = new byte[len];
+                readFully(bis, sb);
+                strings[i] = new String(sb, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            int totalRecords = readU32LE(bis);
+            int vecBytesLen = dim * 2;
+
+            // 动态按用户当前启用的分类白名单过滤，避免预测出用户已删除的分类
+            java.util.Set<String> validExp = new java.util.HashSet<>();
+            List<String> expList = CategoryManager.getExpenseCategories(ctx);
+            if (expList != null) validExp.addAll(expList);
+            java.util.Set<String> validInc = new java.util.HashSet<>();
+            List<String> incList = CategoryManager.getIncomeCategories(ctx);
+            if (incList != null) validInc.addAll(incList);
+
+            List<byte[]> vecs0 = new ArrayList<>();
+            List<String> cats0 = new ArrayList<>();
+            List<String> subs0 = new ArrayList<>();
+            List<byte[]> vecs1 = new ArrayList<>();
+            List<String> cats1 = new ArrayList<>();
+            List<String> subs1 = new ArrayList<>();
+
+            for (int i = 0; i < totalRecords; i++) {
+                int recType = bis.read();
+                if (recType < 0) break;
+                int catIdx = readU16LE(bis);
+                int subIdx = readU16LE(bis);
+                byte[] vec = new byte[vecBytesLen];
+                if (readFully(bis, vec) < vecBytesLen) break;
+
+                if (catIdx >= strCount || subIdx >= strCount) continue;
+                String cat = strings[catIdx];
+                String sub = strings[subIdx];
+                if (recType == 0 && validExp.contains(cat)) {
+                    vecs0.add(vec);
+                    cats0.add(cat);
+                    subs0.add(sub);
+                } else if (recType == 1 && validInc.contains(cat)) {
+                    vecs1.add(vec);
+                    cats1.add(cat);
+                    subs1.add(sub);
+                }
+            }
+
+            seedIndexes[0] = buildSeedIndex(vecs0, cats0, subs0);
+            seedIndexes[1] = buildSeedIndex(vecs1, cats1, subs1);
+            Log.i(TAG, "preset seed index loaded: exp=" + seedIndexes[0].size
+                    + " inc=" + seedIndexes[1].size
+                    + " in " + (System.currentTimeMillis() - t0) + "ms");
+        } catch (Throwable t) {
+            Log.w(TAG, "loadSeedIndexes failed (fallback to local only)", t);
+            seedIndexes[0] = empty0;
+            seedIndexes[1] = empty1;
+        }
+    }
+
+    private static Index buildSeedIndex(List<byte[]> vecs, List<String> cats, List<String> subs) {
+        int n = vecs.size();
+        Index idx = new Index();
+        idx.size = n;
+        idx.ids = new int[n];
+        idx.vectors = new byte[n][];
+        idx.cats = new String[n];
+        idx.subs = new String[n];
+        idx.weights = new float[n];
+        idx.hits = new int[n];
+        for (int i = 0; i < n; i++) {
+            idx.ids[i] = -(i + 1); // 负数 ID 标识只读预训练样本
+            idx.vectors[i] = vecs.get(i);
+            idx.cats[i] = cats.get(i);
+            idx.subs[i] = subs.get(i);
+            idx.weights[i] = 0.80f;
+            idx.hits[i] = 0;
+        }
+        return idx;
+    }
+
+    private static int readFully(java.io.InputStream is, byte[] buf) throws java.io.IOException {
+        int off = 0;
+        while (off < buf.length) {
+            int r = is.read(buf, off, buf.length - off);
+            if (r < 0) break;
+            off += r;
+        }
+        return off;
+    }
+
+    private static int readU16LE(java.io.InputStream is) throws java.io.IOException {
+        int b0 = is.read();
+        int b1 = is.read();
+        if (b0 < 0 || b1 < 0) throw new java.io.EOFException();
+        return (b0 & 0xFF) | ((b1 & 0xFF) << 8);
+    }
+
+    private static int readU32LE(java.io.InputStream is) throws java.io.IOException {
+        int b0 = is.read();
+        int b1 = is.read();
+        int b2 = is.read();
+        int b3 = is.read();
+        if ((b0 | b1 | b2 | b3) < 0) throw new java.io.EOFException();
+        return (b0 & 0xFF) | ((b1 & 0xFF) << 8) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 24);
     }
 
     // ==================== 写入 ====================

@@ -62,6 +62,14 @@ public interface CategoryVectorDao {
             "lastHitAt = :time WHERE id = :id")
     void relabelSubOnly(int id, String sub, double weight, int source, long time);
 
+    @Query("UPDATE category_vectors SET hitCount = CASE WHEN hitCount < :minHits THEN :minHits ELSE hitCount + 1 END, " +
+            "weight = :weight, source = :source, lastHitAt = :time WHERE id = :id")
+    void boostStrongCorrection(int id, double weight, int source, int minHits, long time);
+
+    @Query("DELETE FROM category_vectors WHERE textHash = :hash AND type = :type " +
+            "AND NOT (category = :keepCategory AND subCategory = :keepSub)")
+    void deleteConflictingByHash(String hash, int type, String keepCategory, String keepSub);
+
     @Query("DELETE FROM category_vectors WHERE id = :id")
     void deleteById(int id);
 

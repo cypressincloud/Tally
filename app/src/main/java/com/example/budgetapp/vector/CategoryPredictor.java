@@ -27,6 +27,17 @@ public final class CategoryPredictor {
     /** "自定义" 是 UI 占位分类，不作为预测目标 */
     private static final String PLACEHOLDER = "自定义";
 
+    /** 宽泛无语义支付渠道词：第二优先级预训练库遇到时直接拒识（宁空不猜） */
+    private static final java.util.Set<String> BROAD_NOISE_FOR_SEED = new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    "微信支付", "支付宝", "个人转账", "微信转账", "支付宝转账", "扫二维码付款",
+                    "二维码收款", "群收款", "淘宝订单", "京东订单", "拼多多订单", "美团订单",
+                    "淘宝购物", "京东购物", "拼多多购物", "消费支出", "商品付款", "商户收款",
+                    "在线支付", "快捷支付", "银联消费", "云闪付消费", "生活缴费", "零钱支付",
+                    "花呗付款", "白条支付", "信用卡消费", "扫码支付", "扫码付款", "收款码"
+            )
+    );
+
     public static final class Prediction {
         public String category;
         public String subCategory;
@@ -34,11 +45,17 @@ public final class CategoryPredictor {
         public float subScore;
         /** 0=向量 1=兜底 */
         public int source;
+        /** true=命中第二优先级内置预训练种子库；false=命中第一优先级用户本机学习库 */
+        public boolean fromSeedFallback;
+        /** 一级命中分类下的最高原始余弦相似度（用于调用方精细判断置信度） */
+        public float rawSim;
 
         @Override
         public String toString() {
             return category + (subCategory == null || subCategory.isEmpty() ? "" : " > " + subCategory)
-                    + " (" + String.format("%.3f", score) + "/" + String.format("%.3f", subScore) + ")";
+                    + (fromSeedFallback ? " [seed]" : " [local]")
+                    + " (" + String.format("%.3f", score) + "/" + String.format("%.3f", subScore)
+                    + ", sim=" + String.format("%.3f", rawSim) + ")";
         }
     }
 
@@ -93,14 +110,32 @@ public final class CategoryPredictor {
             }
 
             CategoryVectorStore store = CategoryVectorStore.get(ctx);
-            CategoryVectorStore.Index idx = store.index(ctx, type);
-            if (idx.size == 0) return null;
-
             List<String> cats = (type == 1)
                     ? CategoryManager.getIncomeCategories(ctx)
                     : CategoryManager.getExpenseCategories(ctx);
 
-            return decide(ctx, store, idx, q, type, cats);
+            // ========== 第一优先级：用户本机向量库（绝对优先，命中即刻返回） ==========
+            CategoryVectorStore.Index localIdx = store.index(ctx, type);
+            if (localIdx.size > 0) {
+                Prediction localPred = decide(ctx, store, localIdx, q, type, cats, false);
+                if (localPred != null) {
+                    return localPred;
+                }
+            }
+
+            // ========== 第二优先级：可选内置预训练轻量分类头（仅冷启动/本机未命中时兜底） ==========
+            if (VectorConfig.isPresetSeedEnabled(ctx) && !BROAD_NOISE_FOR_SEED.contains(core)) {
+                PresetHeadClassifier head = PresetHeadClassifier.get(ctx);
+                if (head.isReady(type)) {
+                    return head.predict(ctx, q, type, cats);
+                }
+                // 兼容回退：若未内置分类头权重文件，则回退到旧版种子向量库
+                CategoryVectorStore.Index seedIdx = store.seedIndex(ctx, type);
+                if (seedIdx.size > 0) {
+                    return decide(ctx, store, seedIdx, q, type, cats, true);
+                }
+            }
+            return null;
         } catch (Throwable e) {
             Log.e(TAG, "predict failed", e);
             return null;
@@ -109,20 +144,24 @@ public final class CategoryPredictor {
 
     private static Prediction decide(Context ctx, CategoryVectorStore store,
                                      CategoryVectorStore.Index idx, float[] q,
-                                     int type, List<String> cats) {
+                                     int type, List<String> cats, boolean isSeedFallback) {
         float alpha = VectorConfig.alpha(ctx);
         float gamma = VectorConfig.gamma(ctx);
-        float tHigh = VectorConfig.high(ctx);
-        float tLow = VectorConfig.low(ctx);
+        // 第二优先级预训练种子库门槛收紧，避免单字重叠（如“热狗→狗零食”“好丽友→丽人”）误判
+        float tHigh = VectorConfig.high(ctx) + (isSeedFallback ? 0.08f : 0f);
+        float tLow = VectorConfig.low(ctx) + (isSeedFallback ? 0.08f : 0f);
 
         // ---------- 1. 细分类样本分 ----------
         Map<String, Float> pairScore = new HashMap<>();   // key: cat|sub
         Map<String, Integer> pairCount = new HashMap<>();
+        Map<String, Float> parentRawSim = new HashMap<>(); // key: cat -> 最高原始余弦相似度
         for (int i = 0; i < idx.size; i++) {
             String cat = idx.cats[i];
             String sub = idx.subs[i];
             float sim = CategoryVectorStore.dot(idx.vectors[i], q);
             if (sim < 0) sim = 0;
+            Float oldSim = parentRawSim.get(cat);
+            if (oldSim == null || sim > oldSim) parentRawSim.put(cat, sim);
             double pop = 1.0 + 0.1 * Math.log(1.0 + Math.max(0, idx.hits[i]));
             float s = (float) (sim * sim * idx.weights[i] * pop);
             String key = cat + "|" + sub;
@@ -163,9 +202,14 @@ public final class CategoryPredictor {
                 float anchorScore = dotNormalized(anchor, q);
                 if (anchorScore < 0) anchorScore = 0;
                 if (samplePart <= 0f) {
-                    // 该分类一条样本都没有 → 纯锚点零样本分类。
-                    // 不能套用 γ 加权，否则 0.25×anchor 会被直接打到阈值以下。
-                    score = anchorScore * 0.9f;
+                    // 预训练种子兜底禁止纯锚点零样本硬猜；仅本机库保留该行为
+                    if (isSeedFallback) {
+                        score = 0f;
+                    } else {
+                        // 该分类一条样本都没有 → 纯锚点零样本分类。
+                        // 不能套用 γ 加权，否则 0.25×anchor 会被直接打到阈值以下。
+                        score = anchorScore * 0.9f;
+                    }
                 } else {
                     score = gamma * anchorScore + (1 - gamma) * samplePart;
                 }
@@ -186,9 +230,14 @@ public final class CategoryPredictor {
 
         if (bestCat == null || bestCatScore <= 0) return null;
 
+        float bestRawSim = parentRawSim.containsKey(bestCat) ? parentRawSim.get(bestCat) : 0f;
+
         // ---------- 3. 一级阈值判定 ----------
         boolean catAccepted;
-        if (bestCatScore >= tHigh) {
+        if (isSeedFallback && bestRawSim < 0.68f) {
+            // 预训练兜底要求原始余弦相似度 >= 0.68，过滤“单字蹭分”误伤
+            catAccepted = false;
+        } else if (bestCatScore >= tHigh) {
             catAccepted = true;
         } else if (bestCatScore >= tLow && (bestCatScore - Math.max(0, secondCatScore)) >= 0.05f) {
             catAccepted = true;
@@ -197,7 +246,8 @@ public final class CategoryPredictor {
         }
 
         if (!catAccepted) {
-            Log.d(TAG, "reject: best=" + bestCat + " " + bestCatScore + " second=" + secondCat + " " + secondCatScore);
+            Log.d(TAG, "reject(" + (isSeedFallback ? "seed" : "local") + "): best=" + bestCat
+                    + " " + bestCatScore + " rawSim=" + bestRawSim + " second=" + secondCat + " " + secondCatScore);
             return null;
         }
 
@@ -205,6 +255,8 @@ public final class CategoryPredictor {
         p.category = bestCat;
         p.score = bestCatScore;
         p.source = 0;
+        p.fromSeedFallback = isSeedFallback;
+        p.rawSim = bestRawSim;
 
         // ---------- 4. 二级判定 ----------
         p.subCategory = "";

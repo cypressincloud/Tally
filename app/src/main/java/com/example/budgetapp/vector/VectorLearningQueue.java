@@ -143,6 +143,11 @@ public final class VectorLearningQueue {
                 }
                 String sub = subCategory == null ? "" : subCategory;
                 String hash = CategoryVectorStore.sha1(core);
+                long now = System.currentTimeMillis();
+                double strongWeight = VectorConfig.weightForSource(CategoryVector.SOURCE_MANUAL_FIX);
+
+                // 【强纠正】先清除本机库中同文本 hash 但指向旧分类的冲突样本，避免旧弱样本与新纠正打架
+                db.categoryVectorDao().deleteConflictingByHash(hash, type, category, sub);
 
                 if (olds != null && !olds.isEmpty()) {
                     CategoryVector v = olds.get(0);
@@ -151,34 +156,40 @@ public final class VectorLearningQueue {
                         float[] vec = BgeEmbedder.get(ctx).embedSync(core);
                         if (vec == null) return;
                         db.categoryVectorDao().relabel(v.id, category, sub,
-                                VectorConfig.weightForSource(CategoryVector.SOURCE_MANUAL_FIX),
-                                CategoryVector.SOURCE_MANUAL_FIX, VectorCodec.encode(vec),
-                                System.currentTimeMillis());
+                                strongWeight, CategoryVector.SOURCE_MANUAL_FIX,
+                                VectorCodec.encode(vec), now);
+                        db.categoryVectorDao().boostStrongCorrection(v.id, strongWeight,
+                                CategoryVector.SOURCE_MANUAL_FIX, 3, now);
                     } else if (labelChanged) {
-                        // 只改标签：不重算 embedding（FR-6.2b）
-                        db.categoryVectorDao().relabelSubOnly(v.id, sub,
-                                VectorConfig.weightForSource(CategoryVector.SOURCE_MANUAL_FIX),
-                                CategoryVector.SOURCE_MANUAL_FIX, System.currentTimeMillis());
-                        // 一级也可能变了，单独处理
+                        // 只改标签：不重算 embedding（FR-6.2b），直接提升为强纠正高权重样本
                         if (!eq(v.category, category)) {
                             db.categoryVectorDao().relabel(v.id, category, sub,
-                                    VectorConfig.weightForSource(CategoryVector.SOURCE_MANUAL_FIX),
-                                    CategoryVector.SOURCE_MANUAL_FIX, v.vector, System.currentTimeMillis());
+                                    strongWeight, CategoryVector.SOURCE_MANUAL_FIX, v.vector, now);
+                        } else {
+                            db.categoryVectorDao().relabelSubOnly(v.id, sub,
+                                    strongWeight, CategoryVector.SOURCE_MANUAL_FIX, now);
                         }
+                        db.categoryVectorDao().boostStrongCorrection(v.id, strongWeight,
+                                CategoryVector.SOURCE_MANUAL_FIX, 3, now);
                     }
-                    // 其余情况（标签没变）不处理
                     CategoryVectorStore.get(ctx).invalidate(type);
                 } else {
-                    // 原本没有样本 → 新增一条
-                    float[] vec = BgeEmbedder.get(ctx).embedSync(core);
-                    if (vec == null) return;
-                    CategoryVector nv = new CategoryVector(hash, note, core, type, category, sub,
-                            VectorCodec.encode(vec),
-                            VectorConfig.weightForSource(CategoryVector.SOURCE_MANUAL_FIX),
-                            CategoryVector.SOURCE_MANUAL_FIX, VectorConfig.modelVersion(ctx),
-                            System.currentTimeMillis());
-                    nv.transactionId = transactionId;
-                    CategoryVectorStore.get(ctx).addOrMerge(ctx, nv);
+                    // 原本没有本机样本（例如该笔账单由内置预训练库命中或历史账单）→ 直接写入高权重强纠正样本，彻底压制预训练默认分类
+                    CategoryVector exist = db.categoryVectorDao().find(hash, type, category, sub);
+                    if (exist != null) {
+                        db.categoryVectorDao().boostStrongCorrection(exist.id, strongWeight,
+                                CategoryVector.SOURCE_MANUAL_FIX, 3, now);
+                        CategoryVectorStore.get(ctx).invalidate(type);
+                    } else {
+                        float[] vec = BgeEmbedder.get(ctx).embedSync(core);
+                        if (vec == null) return;
+                        CategoryVector nv = new CategoryVector(hash, note, core, type, category, sub,
+                                VectorCodec.encode(vec), strongWeight,
+                                CategoryVector.SOURCE_MANUAL_FIX, VectorConfig.modelVersion(ctx), now);
+                        nv.transactionId = transactionId;
+                        nv.hitCount = 3;
+                        CategoryVectorStore.get(ctx).addOrMerge(ctx, nv);
+                    }
                 }
             } catch (Throwable e) {
                 Log.w(TAG, "relabel failed", e);
