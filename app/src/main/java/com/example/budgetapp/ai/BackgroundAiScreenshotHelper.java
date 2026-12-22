@@ -51,13 +51,13 @@ public final class BackgroundAiScreenshotHelper {
         WORKER.execute(() -> {
             Bitmap scaledBitmap = null;
             try {
-                scaledBitmap = scaleBitmap(rawBitmap, 1200);
+                scaledBitmap = prepareVisionScreenshot(rawBitmap);
                 if (scaledBitmap != rawBitmap && !rawBitmap.isRecycled()) {
                     rawBitmap.recycle();
                 }
 
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, out);
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 75, out);
                 byte[] jpegBytes = out.toByteArray();
 
                 // 写入私有缓存目录（不污染系统相册）
@@ -231,6 +231,15 @@ public final class BackgroundAiScreenshotHelper {
         }
     }
 
+    /**
+     * 针对手机支付/账单截图的极速预处理：
+     * 保留完整画面不做裁剪，仅等比缩放至长边 960px，文字保持锐利的同时显著缩小上传体积与视觉 Token 消耗。
+     */
+    public static Bitmap prepareVisionScreenshot(Bitmap source) {
+        if (source == null) return null;
+        return scaleBitmap(source, 960);
+    }
+
     private static Bitmap scaleBitmap(Bitmap source, int maxEdge) {
         int width = source.getWidth();
         int height = source.getHeight();
@@ -269,6 +278,13 @@ public final class BackgroundAiScreenshotHelper {
 
                 String aiCat = draft.category;
                 String aiSub = draft.subCategory;
+                // Tier 1（用户本机账单/强纠正）绝对优先；Tier 2（内置预训练种子）仅在 AI 未给具体分类或极高置信度（rawSim >= 0.78）时覆盖
+                boolean aiHasConcreteCategory = aiCat != null && !aiCat.isEmpty()
+                        && validParents.contains(aiCat)
+                        && !"杂项".equals(aiCat) && !"其他".equals(aiCat) && !"待分类".equals(aiCat);
+                if (pred.fromSeedFallback && aiHasConcreteCategory && pred.rawSim < 0.78f) {
+                    continue;
+                }
                 draft.category = pred.category;
                 if (subEnabled) {
                     List<String> validSubs = CategoryManager.getSubCategories(appCtx, pred.category);

@@ -87,6 +87,7 @@ import com.example.budgetapp.miuix.MiuixAaLedgerActivity
 import com.example.budgetapp.miuix.MiuixDatePickerHelper
 import com.example.budgetapp.miuix.MiuixModuleContentTopSpacing
 import com.example.budgetapp.miuix.MiuixModuleTopBarContentOffset
+import com.example.budgetapp.miuix.MiuixModuleTitleOpticalOffsetY
 import com.example.budgetapp.miuix.MiuixModuleTopBarHeight
 import com.example.budgetapp.miuix.MiuixModuleTitleStartPadding
 import com.example.budgetapp.miuix.MiuixRecordEditorActivity
@@ -362,7 +363,7 @@ class MiuixRecordPage(
                     Modifier.fillMaxWidth()
                         .height(MiuixModuleTopBarHeight)
                         .offset(y = MiuixModuleTopBarContentOffset)
-                        .padding(start = 12.dp, end = MiuixTopBarActionEdgePadding),
+                        .padding(start = 16.dp, end = MiuixTopBarActionEdgePadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -534,8 +535,9 @@ class MiuixRecordPage(
                         .offset {
                             IntOffset(
                                 x = 0,
-                                y = with(density) { MiuixModuleTopBarContentOffset.roundToPx() } +
-                                    (titleDropPx * dayP).roundToInt()
+                                y = with(density) {
+                                    (MiuixModuleTopBarContentOffset + MiuixModuleTitleOpticalOffsetY).roundToPx()
+                                } + (titleDropPx * dayP).roundToInt()
                             )
                         }
                         .padding(start = MiuixModuleTitleStartPadding, end = MiuixTopBarActionEdgePadding),

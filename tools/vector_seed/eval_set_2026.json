@@ -1,0 +1,1194 @@
+{
+  "positive": [
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "霸王茶姬万达广场店"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "瑞幸咖啡科技园店"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "库迪咖啡生椰拿铁"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "蜜雪冰城柠檬水"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "星巴克企业管理中国"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "咖啡饮品",
+      "text": "茶百道杨枝甘露"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "外卖",
+      "text": "美团外卖-黄焖鸡"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "外卖",
+      "text": "上海拉扎斯饿了么订单"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "外卖",
+      "text": "拼好饭中午点餐"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "早餐",
+      "text": "楼下包子铺买豆浆油条"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "早餐",
+      "text": "巴比馒头鲜肉包"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "午餐",
+      "text": "老乡鸡中式快餐"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "午餐",
+      "text": "公司负一楼食堂打饭"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "午餐",
+      "text": "米村拌饭石锅拌饭"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "午餐",
+      "text": "塔斯汀中国汉堡"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "晚餐",
+      "text": "海底捞火锅晚饭"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "晚餐",
+      "text": "小菜园新徽菜"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "晚餐",
+      "text": "太二老坛子酸菜鱼"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "夜宵",
+      "text": "木屋烧烤撸串"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "夜宵",
+      "text": "半夜点小龙虾宵夜"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "聚餐",
+      "text": "和大学同学聚餐AA"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "零食很忙买小零食"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "百果园买阳光玫瑰葡萄"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "鲍师傅肉松小贝"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "买菜生鲜",
+      "text": "盒马鲜生买菜做饭"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "买菜生鲜",
+      "text": "叮咚买菜买西红柿鸡蛋"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "买菜生鲜",
+      "text": "朴朴超市生鲜排骨"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "烟酒茶",
+      "text": "楼下烟酒店买一条中华"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "烟酒茶",
+      "text": "歪马送酒买精酿啤酒"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "公交地铁",
+      "text": "广州地铁乘车码扣费"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "公交地铁",
+      "text": "上海大都会地铁出行"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "公交地铁",
+      "text": "深圳通扫码坐公交"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "打车网约",
+      "text": "滴滴快车回家"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "打车网约",
+      "text": "高德打车早高峰"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "打车网约",
+      "text": "T3出行网约车"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "共享单车",
+      "text": "哈啰单车扫码骑行"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "共享单车",
+      "text": "美团电单车骑行卡"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "加油充电",
+      "text": "中石化加95号汽油"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "加油充电",
+      "text": "特来电快充桩充电"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "加油充电",
+      "text": "星星充电给新能源车充电"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "停车过路",
+      "text": "捷停车商场地下车库"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "停车过路",
+      "text": "高速ETC通行扣费"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "火车高铁",
+      "text": "铁路12306买高铁二等座"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "机票船票",
+      "text": "南方航空机票预订"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "车辆保养",
+      "text": "途虎养车换机油小保养"
+    },
+    {
+      "type": 0,
+      "category": "交通",
+      "subCategory": "违章罚款",
+      "text": "交管12123缴纳违停罚款"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "日用百货",
+      "text": "罗森便利店买东西"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "日用百货",
+      "text": "全家便利店购物"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "日用百货",
+      "text": "美宜佳便利店"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "日用百货",
+      "text": "山姆会员店采购日用品"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "日用百货",
+      "text": "名创优品买收纳"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "美妆护肤",
+      "text": "丝芙兰买兰蔻精华"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "美妆护肤",
+      "text": "珀莱雅早C晚A套装"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "家居用品",
+      "text": "宜家家居买四件套"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "个护清洁",
+      "text": "屈臣氏买洗发水牙膏"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "箱包配饰",
+      "text": "地平线8号买20寸登机箱"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "快递运费",
+      "text": "顺丰速运寄件运费"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "快递运费",
+      "text": "菜鸟裹裹上门取件"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "上衣外套",
+      "text": "优衣库买羽绒服外套"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "上衣外套",
+      "text": "波司登轻薄羽绒服"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "裤装裙装",
+      "text": "ZARA买牛仔裤"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "鞋靴",
+      "text": "耐克官方店买跑步鞋"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "鞋靴",
+      "text": "萨洛蒙越野跑鞋"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "内衣袜子",
+      "text": "蕉内买纯棉袜子内裤"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "洗衣干洗",
+      "text": "丰巢洗护干洗羽绒服"
+    },
+    {
+      "type": 0,
+      "category": "服饰",
+      "subCategory": "裁缝修补",
+      "text": "裁缝铺改牛仔裤裤脚"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "房租房贷",
+      "text": "自如公寓本月房租"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "房租房贷",
+      "text": "建设银行房贷月供扣款"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "物业费",
+      "text": "万科物业季度物业费"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "水电燃气",
+      "text": "网上国网交家里电费"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "水电燃气",
+      "text": "华润燃气天然气充值"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "宽带固话",
+      "text": "中国电信家庭宽带包年"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "家政保洁",
+      "text": "天鹅到家请阿姨做保洁"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "维修安装",
+      "text": "啄木鸟维修通下水道"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "家具家电",
+      "text": "石头扫地机器人购买"
+    },
+    {
+      "type": 0,
+      "category": "居家",
+      "subCategory": "装修建材",
+      "text": "立邦漆装修墙面材料"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "电影演出",
+      "text": "淘票票买万达电影票"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "电影演出",
+      "text": "大麦网抢演唱会门票"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "游戏充值",
+      "text": "Steam平台买单机游戏"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "游戏充值",
+      "text": "米哈游原神充小月卡"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "桌游密室",
+      "text": "和朋友玩密室逃脱剧本杀"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "影音会员",
+      "text": "哔哩哔哩大会员自动续费"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "影音会员",
+      "text": "网易云音乐黑胶会员"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "动漫周边",
+      "text": "泡泡玛特抽盲盒手办"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "足疗按摩",
+      "text": "大桶大足浴做肩颈按摩"
+    },
+    {
+      "type": 0,
+      "category": "娱乐",
+      "subCategory": "休闲玩乐",
+      "text": "上海迪士尼乐园门票"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "挂号诊费",
+      "text": "市第一人民医院门诊挂号"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "买药保健",
+      "text": "益丰大药房买感冒布洛芬"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "买药保健",
+      "text": "美团买药配送退烧药"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "体检疫苗",
+      "text": "美年大健康年度体检"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "牙科眼科",
+      "text": "口腔医院超声波洗牙"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "牙科眼科",
+      "text": "爱尔眼科验光配眼镜"
+    },
+    {
+      "type": 0,
+      "category": "医疗",
+      "subCategory": "医疗器械",
+      "text": "鱼跃电子血压计"
+    },
+    {
+      "type": 0,
+      "category": "教育",
+      "subCategory": "书籍资料",
+      "text": "多抓鱼买二手专业书"
+    },
+    {
+      "type": 0,
+      "category": "教育",
+      "subCategory": "网课培训",
+      "text": "粉笔公考系统班网课"
+    },
+    {
+      "type": 0,
+      "category": "教育",
+      "subCategory": "考试报名",
+      "text": "雅思考试官方报名费"
+    },
+    {
+      "type": 0,
+      "category": "教育",
+      "subCategory": "文具耗材",
+      "text": "晨光文具买中性笔本子"
+    },
+    {
+      "type": 0,
+      "category": "教育",
+      "subCategory": "知识付费",
+      "text": "续费知识星球专栏"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "手机电脑",
+      "text": "Apple Store买MacBook电脑"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "配件外设",
+      "text": "安克氮化镓快充头数据线"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "配件外设",
+      "text": "罗技无线机械键盘鼠标"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "软件订阅",
+      "text": "WPS超级会员年卡"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "云盘服务",
+      "text": "百度网盘SVIP续费"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "云盘服务",
+      "text": "iCloud 200GB云空间月费"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "AI 工具",
+      "text": "Cursor Pro月度订阅"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "AI 工具",
+      "text": "ChatGPT Plus会员续费"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "AI 工具",
+      "text": "DeepSeek API余额充值"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "维修贴膜",
+      "text": "手机店贴防窥钢化膜"
+    },
+    {
+      "type": 0,
+      "category": "数码",
+      "subCategory": "摄影器材",
+      "text": "大疆Pocket 3云台相机"
+    },
+    {
+      "type": 0,
+      "category": "通讯",
+      "subCategory": "手机话费",
+      "text": "中国移动充100元话费"
+    },
+    {
+      "type": 0,
+      "category": "通讯",
+      "subCategory": "流量包",
+      "text": "联通购买5G流量加油包"
+    },
+    {
+      "type": 0,
+      "category": "通讯",
+      "subCategory": "国际漫游",
+      "text": "日本旅游eSIM境外流量"
+    },
+    {
+      "type": 0,
+      "category": "运动",
+      "subCategory": "健身房",
+      "text": "乐刻健身月卡续费"
+    },
+    {
+      "type": 0,
+      "category": "运动",
+      "subCategory": "球类场馆",
+      "text": "预订羽毛球馆场地"
+    },
+    {
+      "type": 0,
+      "category": "运动",
+      "subCategory": "游泳瑜伽",
+      "text": "普拉提工作室团课"
+    },
+    {
+      "type": 0,
+      "category": "运动",
+      "subCategory": "运动装备",
+      "text": "尤尼克斯羽毛球拍拉线"
+    },
+    {
+      "type": 0,
+      "category": "运动",
+      "subCategory": "私教课程",
+      "text": "健身房一对一私教课"
+    },
+    {
+      "type": 0,
+      "category": "旅游",
+      "subCategory": "酒店民宿",
+      "text": "亚朵酒店住宿两晚"
+    },
+    {
+      "type": 0,
+      "category": "旅游",
+      "subCategory": "景点门票",
+      "text": "故宫博物院门票预约"
+    },
+    {
+      "type": 0,
+      "category": "旅游",
+      "subCategory": "签证保险",
+      "text": "办理日本个人旅游签证"
+    },
+    {
+      "type": 0,
+      "category": "旅游",
+      "subCategory": "当地交通",
+      "text": "神州租车自驾租车费"
+    },
+    {
+      "type": 0,
+      "category": "人情",
+      "subCategory": "红包转账",
+      "text": "过年给亲戚小孩发压岁钱"
+    },
+    {
+      "type": 0,
+      "category": "人情",
+      "subCategory": "请客吃饭",
+      "text": "请同事喝霸王茶姬奶茶"
+    },
+    {
+      "type": 0,
+      "category": "人情",
+      "subCategory": "节日礼物",
+      "text": "给女朋友买生日鲜花礼物"
+    },
+    {
+      "type": 0,
+      "category": "人情",
+      "subCategory": "婚礼份子",
+      "text": "参加朋友婚礼随礼份子钱"
+    },
+    {
+      "type": 0,
+      "category": "人情",
+      "subCategory": "孝敬长辈",
+      "text": "给爸妈转本月生活费"
+    },
+    {
+      "type": 0,
+      "category": "宠物",
+      "subCategory": "宠粮零食",
+      "text": "买渴望猫粮和冻干"
+    },
+    {
+      "type": 0,
+      "category": "宠物",
+      "subCategory": "猫砂用品",
+      "text": "许翠花豆腐猫砂两箱"
+    },
+    {
+      "type": 0,
+      "category": "宠物",
+      "subCategory": "宠物医疗",
+      "text": "新瑞鹏宠物医院打猫三联"
+    },
+    {
+      "type": 0,
+      "category": "宠物",
+      "subCategory": "洗澡美容",
+      "text": "带柯基去宠物店洗澡修毛"
+    },
+    {
+      "type": 0,
+      "category": "育儿",
+      "subCategory": "奶粉辅食",
+      "text": "爱他美婴儿奶粉3段"
+    },
+    {
+      "type": 0,
+      "category": "育儿",
+      "subCategory": "纸尿裤",
+      "text": "帮宝适拉拉裤囤货"
+    },
+    {
+      "type": 0,
+      "category": "育儿",
+      "subCategory": "早教托育",
+      "text": "交宝宝幼儿园本月托育费"
+    },
+    {
+      "type": 0,
+      "category": "丽人",
+      "subCategory": "理发造型",
+      "text": "理发店洗剪吹剪头发"
+    },
+    {
+      "type": 0,
+      "category": "丽人",
+      "subCategory": "美甲美睫",
+      "text": "美甲店做猫眼美甲"
+    },
+    {
+      "type": 0,
+      "category": "丽人",
+      "subCategory": "医美项目",
+      "text": "医美机构做超光子嫩肤"
+    },
+    {
+      "type": 0,
+      "category": "办公",
+      "subCategory": "打印复印",
+      "text": "图文快印店打印装订标书"
+    },
+    {
+      "type": 0,
+      "category": "办公",
+      "subCategory": "行业工具",
+      "text": "企查查年度VIP会员"
+    },
+    {
+      "type": 0,
+      "category": "办公",
+      "subCategory": "差旅垫付",
+      "text": "帮公司出差垫付高铁票"
+    },
+    {
+      "type": 0,
+      "category": "金融",
+      "subCategory": "商业保险",
+      "text": "平安车险交强险续保"
+    },
+    {
+      "type": 0,
+      "category": "金融",
+      "subCategory": "手续费",
+      "text": "微信零钱提现银行卡手续费"
+    },
+    {
+      "type": 0,
+      "category": "金融",
+      "subCategory": "税费代缴",
+      "text": "个人所得税年度汇算补税"
+    },
+    {
+      "type": 0,
+      "category": "公益",
+      "subCategory": "慈善捐款",
+      "text": "腾讯公益月捐爱心捐款"
+    },
+    {
+      "type": 0,
+      "category": "公益",
+      "subCategory": "祈福香火",
+      "text": "灵隐寺功德箱随喜香火"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "个护清洁",
+      "text": "立白香橙雪梨洗洁精"
+    },
+    {
+      "type": 0,
+      "category": "购物",
+      "subCategory": "个护清洁",
+      "text": "蓝月亮深层洁净洗衣液"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "双汇热狗"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "好丽友巧克力派"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "潮汕绿豆饼"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "虎皮蛋糕片"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "猫山王榴莲果肉"
+    },
+    {
+      "type": 0,
+      "category": "餐饮",
+      "subCategory": "零食水果",
+      "text": "双汇王中王火腿肠"
+    },
+    {
+      "type": 0,
+      "category": "杂项",
+      "subCategory": "证件办理",
+      "text": "派出所补办身份证工本费"
+    },
+    {
+      "type": 0,
+      "category": "杂项",
+      "subCategory": "临时垫付",
+      "text": "帮同事临时垫付快递费"
+    },
+    {
+      "type": 1,
+      "category": "工资",
+      "subCategory": "基本薪资",
+      "text": "公司代发本月基本工资"
+    },
+    {
+      "type": 1,
+      "category": "工资",
+      "subCategory": "加班费",
+      "text": "周末值班加班工资发放"
+    },
+    {
+      "type": 1,
+      "category": "工资",
+      "subCategory": "津贴补贴",
+      "text": "公司发放高温补贴餐补"
+    },
+    {
+      "type": 1,
+      "category": "奖金",
+      "subCategory": "绩效奖金",
+      "text": "第三季度绩效奖金到账"
+    },
+    {
+      "type": 1,
+      "category": "奖金",
+      "subCategory": "年终奖",
+      "text": "年底十三薪年终奖发放"
+    },
+    {
+      "type": 1,
+      "category": "投资",
+      "subCategory": "理财收益",
+      "text": "余额宝货币基金收益"
+    },
+    {
+      "type": 1,
+      "category": "投资",
+      "subCategory": "银行利息",
+      "text": "招商银行定期存款结息"
+    },
+    {
+      "type": 1,
+      "category": "投资",
+      "subCategory": "基金分红",
+      "text": "沪深300ETF基金分红"
+    },
+    {
+      "type": 1,
+      "category": "兼职",
+      "subCategory": "副业接单",
+      "text": "外包小程序开发尾款"
+    },
+    {
+      "type": 1,
+      "category": "兼职",
+      "subCategory": "自媒体创作",
+      "text": "B站视频创作激励提现"
+    },
+    {
+      "type": 1,
+      "category": "礼金",
+      "subCategory": "节日红包",
+      "text": "收到长辈新年压岁钱红包"
+    },
+    {
+      "type": 1,
+      "category": "报销",
+      "subCategory": "差旅报销",
+      "text": "公司出差机票酒店报销到账"
+    },
+    {
+      "type": 1,
+      "category": "报销",
+      "subCategory": "医保报销",
+      "text": "门诊统筹医保报销打款"
+    },
+    {
+      "type": 1,
+      "category": "报销",
+      "subCategory": "保险理赔",
+      "text": "运费险理赔款到账"
+    },
+    {
+      "type": 1,
+      "category": "退款",
+      "subCategory": "网购退款",
+      "text": "京东自营商品退货退款"
+    },
+    {
+      "type": 1,
+      "category": "退款",
+      "subCategory": "退税退费",
+      "text": "国家税务总局个税退税"
+    },
+    {
+      "type": 1,
+      "category": "退款",
+      "subCategory": "押金退还",
+      "text": "退租房东退还房屋押金"
+    },
+    {
+      "type": 1,
+      "category": "退款",
+      "subCategory": "退票返款",
+      "text": "12306火车票退票返款"
+    },
+    {
+      "type": 1,
+      "category": "闲置",
+      "subCategory": "二手转卖",
+      "text": "闲鱼卖出闲置机械键盘"
+    },
+    {
+      "type": 1,
+      "category": "闲置",
+      "subCategory": "旧物回收",
+      "text": "爱回收卖出旧iPhone"
+    },
+    {
+      "type": 1,
+      "category": "经营",
+      "subCategory": "房租收入",
+      "text": "租客缴纳本月房租"
+    },
+    {
+      "type": 1,
+      "category": "补贴",
+      "subCategory": "政府补贴",
+      "text": "家电以旧换新国补到账"
+    },
+    {
+      "type": 1,
+      "category": "补贴",
+      "subCategory": "消费返现",
+      "text": "信用卡消费达标返现"
+    },
+    {
+      "type": 1,
+      "category": "补贴",
+      "subCategory": "中奖彩票",
+      "text": "体彩刮刮乐中奖兑奖"
+    }
+  ],
+  "negative": [
+    {
+      "type": 0,
+      "text": "微信支付"
+    },
+    {
+      "type": 0,
+      "text": "支付宝"
+    },
+    {
+      "type": 0,
+      "text": "个人转账"
+    },
+    {
+      "type": 0,
+      "text": "扫二维码付款"
+    },
+    {
+      "type": 0,
+      "text": "二维码收款"
+    },
+    {
+      "type": 0,
+      "text": "群收款"
+    },
+    {
+      "type": 0,
+      "text": "淘宝订单"
+    },
+    {
+      "type": 0,
+      "text": "京东订单"
+    },
+    {
+      "type": 0,
+      "text": "拼多多订单"
+    },
+    {
+      "type": 0,
+      "text": "美团订单"
+    },
+    {
+      "type": 0,
+      "text": "微信转账"
+    },
+    {
+      "type": 0,
+      "text": "支付宝转账"
+    },
+    {
+      "type": 0,
+      "text": "消费支出"
+    },
+    {
+      "type": 0,
+      "text": "商品付款"
+    },
+    {
+      "type": 0,
+      "text": "商户收款"
+    },
+    {
+      "type": 0,
+      "text": "在线支付"
+    },
+    {
+      "type": 0,
+      "text": "快捷支付"
+    },
+    {
+      "type": 0,
+      "text": "银联消费"
+    },
+    {
+      "type": 0,
+      "text": "云闪付消费"
+    },
+    {
+      "type": 0,
+      "text": "生活缴费"
+    },
+    {
+      "type": 0,
+      "text": "零钱支付"
+    },
+    {
+      "type": 0,
+      "text": "花呗付款"
+    },
+    {
+      "type": 0,
+      "text": "白条支付"
+    },
+    {
+      "type": 0,
+      "text": "信用卡消费"
+    },
+    {
+      "type": 0,
+      "text": "扫码支付"
+    },
+    {
+      "type": 0,
+      "text": "收款码"
+    },
+    {
+      "type": 0,
+      "text": "订单编号"
+    },
+    {
+      "type": 0,
+      "text": "交易流水"
+    },
+    {
+      "type": 0,
+      "text": "测试文本"
+    },
+    {
+      "type": 0,
+      "text": "临时记录"
+    }
+  ]
+}

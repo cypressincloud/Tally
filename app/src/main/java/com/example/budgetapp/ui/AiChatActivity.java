@@ -157,7 +157,7 @@ public class AiChatActivity extends AppCompatActivity {
         financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
         chatAdapter = new ChatAdapter();
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
-        layoutManager.setStackFromEnd(true);
+        layoutManager.setStackFromEnd(false);
         rvChat.setLayoutManager(layoutManager);
         rvChat.setAdapter(chatAdapter);
 
@@ -487,9 +487,9 @@ public class AiChatActivity extends AppCompatActivity {
                 return;
             }
 
-            Bitmap scaledBitmap = scaleBitmap(bitmap, 1200);
+            Bitmap scaledBitmap = com.example.budgetapp.ai.BackgroundAiScreenshotHelper.prepareVisionScreenshot(bitmap);
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream);
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 75, outputStream);
 
             addMessage(ChatMessage.mine("请识别这张截图里的账单。", scaledBitmap));
             
@@ -757,6 +757,18 @@ public class AiChatActivity extends AppCompatActivity {
 
                 String aiCat = draft.category;
                 String aiSub = draft.subCategory;
+                // 区分 Tier 1（用户本机账单/强纠正）与 Tier 2（内置通用预训练种子）：
+                // Tier 1 永远优先于 AI；Tier 2 仅在 AI 未给出具体有效分类，或预训练库高置信命中（rawSim >= 0.78）时才覆盖，
+                // 避免小参数向量模型用弱匹配覆盖大模型的常识判断。
+                boolean aiHasConcreteCategory = aiCat != null && !aiCat.isEmpty()
+                        && validParents.contains(aiCat)
+                        && !"杂项".equals(aiCat) && !"其他".equals(aiCat) && !"待分类".equals(aiCat);
+                if (pred.fromSeedFallback && aiHasConcreteCategory && pred.rawSim < 0.78f) {
+                    android.util.Log.d("AiChatActivity",
+                            "Seed fallback [" + pred + "] yielded to AI [" + aiCat + "/" + aiSub + "] for [" + queryText + "]");
+                    continue;
+                }
+
                 draft.category = pred.category;
 
                 if (subEnabled) {
@@ -1210,7 +1222,11 @@ public class AiChatActivity extends AppCompatActivity {
     }
 
     private String getTypeLabel(int type) {
-        return type == 1 ? "收入" : "支出";
+        if (type == 1) return "收入";
+        if (type == 2) return "转账";
+        if (type == 3) return "借入";
+        if (type == 4) return "借出";
+        return "支出";
     }
 
     private String getAssetName(List<AssetAccount> assets, int assetId) {
@@ -1289,17 +1305,16 @@ public class AiChatActivity extends AppCompatActivity {
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(parent.getContext());
             if (viewType == TYPE_AI_PRESETS) {
-                com.google.android.material.chip.ChipGroup chipGroup = new com.google.android.material.chip.ChipGroup(parent.getContext());
+                LinearLayout cardContainer = new LinearLayout(parent.getContext());
+                cardContainer.setOrientation(LinearLayout.VERTICAL);
                 RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 );
                 float d = parent.getResources().getDisplayMetrics().density;
-                lp.setMargins((int) (4 * d), (int) (2 * d), (int) (24 * d), (int) (10 * d));
-                chipGroup.setLayoutParams(lp);
-                chipGroup.setChipSpacingHorizontal((int) (8 * d));
-                chipGroup.setChipSpacingVertical((int) (6 * d));
-                return new PresetQuestionsViewHolder(chipGroup);
+                lp.setMargins((int) (4 * d), (int) (6 * d), (int) (4 * d), (int) (12 * d));
+                cardContainer.setLayoutParams(lp);
+                return new PresetQuestionsViewHolder(cardContainer);
             }
             if (viewType == TYPE_MINE) {
                 View v = inflater.inflate(R.layout.item_chat_message_mine, parent, false);
@@ -1336,22 +1351,20 @@ public class AiChatActivity extends AppCompatActivity {
     }
 
     private class PresetQuestionsViewHolder extends RecyclerView.ViewHolder {
-        private final com.google.android.material.chip.ChipGroup chipGroup;
+        private final LinearLayout cardContainer;
 
-        PresetQuestionsViewHolder(@NonNull com.google.android.material.chip.ChipGroup group) {
-            super(group);
-            this.chipGroup = group;
+        PresetQuestionsViewHolder(@NonNull LinearLayout container) {
+            super(container);
+            this.cardContainer = container;
         }
 
         void bind(List<String> questions) {
-            chipGroup.removeAllViews();
-            if (questions == null) return;
-            android.content.Context ctx = chipGroup.getContext();
+            cardContainer.removeAllViews();
+            if (questions == null || questions.isEmpty()) return;
+            android.content.Context ctx = cardContainer.getContext();
             boolean isMiuix = com.example.budgetapp.util.ThemeConfig.isMiuixMode(ctx);
             float d = ctx.getResources().getDisplayMetrics().density;
-            int padH = Math.round(13f * d);
-            int padV = Math.round(7.5f * d);
-            float radiusPx = 18f * d;
+            float cardRadiusPx = 18f * d;
 
             com.example.budgetapp.miuix.MiuixViewStyler.Palette pal = isMiuix
                     ? com.example.budgetapp.miuix.MiuixViewStyler.resolvePalette(ctx)
@@ -1359,58 +1372,133 @@ public class AiChatActivity extends AppCompatActivity {
             int textColor = isMiuix
                     ? pal.getOnSurface()
                     : androidx.core.content.ContextCompat.getColor(ctx, R.color.text_primary);
+            int subTextColor = isMiuix
+                    ? pal.getOnSurfaceSecondary()
+                    : androidx.core.content.ContextCompat.getColor(ctx, R.color.text_secondary);
+            int primaryColor = isMiuix
+                    ? pal.getPrimary()
+                    : androidx.core.content.ContextCompat.getColor(ctx, R.color.app_blue);
+            int dividerColor = isMiuix
+                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(pal.getOnSurface(), pal.isDark() ? 26 : 16)
+                    : androidx.core.content.ContextCompat.getColor(ctx, R.color.divider);
             int rippleColor = isMiuix
-                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(pal.getOnSurface(), pal.isDark() ? 36 : 24)
-                    : androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 20);
+                    ? androidx.core.graphics.ColorUtils.setAlphaComponent(pal.getOnSurface(), pal.isDark() ? 32 : 18)
+                    : androidx.core.graphics.ColorUtils.setAlphaComponent(textColor, 18);
 
-            for (String q : questions) {
-                TextView pill = new TextView(ctx);
-                pill.setText(q);
-                pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-                pill.setTextColor(textColor);
-                pill.setPadding(padH, padV, padH, padV);
-                pill.setClickable(true);
-                pill.setFocusable(true);
+            // 统一 Miuix 分组圆角卡片底（自定义壁纸下自动启用磨砂毛玻璃）
+            if (isMiuix && pal.isCustomBgActive()) {
+                cardContainer.setBackground(com.example.budgetapp.miuix.MiuixWallpaperGlass.INSTANCE.createUniformGlassDrawable(
+                        cardContainer,
+                        pal,
+                        18f,
+                        true,
+                        pal.isDark() ? 132 : 162
+                ));
+            } else {
+                android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+                cardBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+                cardBg.setCornerRadius(cardRadiusPx);
+                cardBg.setColor(isMiuix
+                        ? pal.getCardSurface()
+                        : androidx.core.content.ContextCompat.getColor(ctx, R.color.white));
+                cardContainer.setBackground(cardBg);
+            }
+            cardContainer.setClipToOutline(true);
+            cardContainer.setPadding(0, Math.round(12f * d), 0, Math.round(4f * d));
 
-                android.graphics.drawable.Drawable baseBg;
-                if (isMiuix && pal.isCustomBgActive()) {
-                    baseBg = com.example.budgetapp.miuix.MiuixWallpaperGlass.INSTANCE.createUniformGlassDrawable(
-                            pill,
-                            pal,
-                            18f,
-                            true,
-                            pal.isDark() ? 126 : 156
-                    );
-                } else {
-                    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-                    gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-                    gd.setCornerRadius(radiusPx);
-                    if (isMiuix) {
-                        gd.setColor(pal.getCardSurface());
-                        gd.setStroke(Math.max(1, Math.round(0.8f * d)), pal.getOutline());
-                    } else {
-                        gd.setColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.white));
-                        gd.setStroke(Math.max(1, Math.round(0.8f * d)),
-                                androidx.core.content.ContextCompat.getColor(ctx, R.color.divider));
-                    }
-                    baseBg = gd;
-                }
+            // 卡片顶部小标题行：「你可以这样问我」 + 「点击即问」
+            LinearLayout headerRow = new LinearLayout(ctx);
+            headerRow.setOrientation(LinearLayout.HORIZONTAL);
+            headerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            headerRow.setPadding(Math.round(16f * d), 0, Math.round(16f * d), Math.round(8f * d));
 
-                android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
-                mask.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-                mask.setCornerRadius(radiusPx);
-                mask.setColor(Color.WHITE);
-                pill.setBackground(new android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(rippleColor), baseBg, mask));
+            TextView tvHeader = new TextView(ctx);
+            tvHeader.setText("你可以这样问我");
+            tvHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tvHeader.setTextColor(subTextColor);
+            tvHeader.setTypeface(null, android.graphics.Typeface.BOLD);
+            LinearLayout.LayoutParams headerTitleLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            headerRow.addView(tvHeader, headerTitleLp);
 
-                pill.setOnClickListener(v -> {
+            TextView tvHint = new TextView(ctx);
+            tvHint.setText("点击即问");
+            tvHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tvHint.setTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, 210));
+            headerRow.addView(tvHint);
+
+            cardContainer.addView(headerRow);
+
+            // 分组列表项（每行整宽可点击 + 细分割线 + 右侧轻箭头）
+            int rowPadH = Math.round(16f * d);
+            int rowPadV = Math.round(12.5f * d);
+            int dotSize = Math.round(6f * d);
+
+            for (int i = 0; i < questions.size(); i++) {
+                final String q = questions.get(i);
+
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(rowPadH, rowPadV, rowPadH, rowPadV);
+                row.setClickable(true);
+                row.setFocusable(true);
+
+                android.graphics.drawable.ColorDrawable mask = new android.graphics.drawable.ColorDrawable(Color.WHITE);
+                row.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(rippleColor), null, mask));
+
+                // 左侧主题蓝小圆点指示
+                View dot = new View(ctx);
+                android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable();
+                dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dotBg.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, 185));
+                dot.setBackground(dotBg);
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dotSize, dotSize);
+                dotLp.setMarginEnd(Math.round(11f * d));
+                row.addView(dot, dotLp);
+
+                // 问题正文
+                TextView tvQuestion = new TextView(ctx);
+                tvQuestion.setText(q);
+                tvQuestion.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                tvQuestion.setTextColor(textColor);
+                tvQuestion.setMaxLines(1);
+                tvQuestion.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(tvQuestion, qLp);
+
+                // 右侧轻箭头
+                TextView tvArrow = new TextView(ctx);
+                tvArrow.setText("›");
+                tvArrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+                tvArrow.setTextColor(androidx.core.graphics.ColorUtils.setAlphaComponent(subTextColor, 145));
+                LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                arrowLp.setMarginStart(Math.round(8f * d));
+                row.addView(tvArrow, arrowLp);
+
+                row.setOnClickListener(v -> {
                     com.example.budgetapp.util.HapticUtils.tap(v);
                     removePresetQuestionsIfPresent();
                     addMessage(ChatMessage.mine(q, null));
                     int statusIndex = addMessage(ChatMessage.aiText("正在查询本机账本..."));
                     processLedgerQuery(q, statusIndex, false);
                 });
-                chipGroup.addView(pill);
+
+                cardContainer.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                if (i < questions.size() - 1) {
+                    View divider = new View(ctx);
+                    divider.setBackgroundColor(dividerColor);
+                    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(0.6f * d)));
+                    divLp.setMarginStart(Math.round(33f * d));
+                    divLp.setMarginEnd(rowPadH);
+                    cardContainer.addView(divider, divLp);
+                }
             }
         }
     }
@@ -1866,7 +1954,21 @@ public class AiChatActivity extends AppCompatActivity {
 
                 StringBuilder detailBuilder = new StringBuilder();
                 detailBuilder.append("分类: ").append(categoryLine);
+                if ((draft.type == 3 || draft.type == 4) && draft.targetObject != null && !draft.targetObject.trim().isEmpty()) {
+                    detailBuilder.append("\n对象: ").append(draft.targetObject.trim());
+                }
                 detailBuilder.append("\n资产: ").append(getAssetName(assets, draft.assetId));
+                if (draft.tags != null && !draft.tags.trim().isEmpty()) {
+                    java.util.List<String> tagList = com.example.budgetapp.util.TagManager.parseTags(draft.tags);
+                    if (!tagList.isEmpty()) {
+                        StringBuilder tagSb = new StringBuilder();
+                        for (int i = 0; i < tagList.size(); i++) {
+                            if (i > 0) tagSb.append(" ");
+                            tagSb.append("#").append(tagList.get(i));
+                        }
+                        detailBuilder.append("\n标签: ").append(tagSb);
+                    }
+                }
                 if (draft.note != null && !draft.note.trim().isEmpty()) {
                     detailBuilder.append("\n备注: ").append(draft.note.trim());
                 }

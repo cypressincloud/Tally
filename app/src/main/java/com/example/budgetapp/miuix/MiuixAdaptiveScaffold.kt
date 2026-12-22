@@ -864,13 +864,22 @@ fun MiuixAdaptiveScaffold(
                                         imageVector = MiuixIcons.Regular.ChevronBackward,
                                         contentDescription = "返回",
                                         onClick = onBack,
-                                        modifier = Modifier.padding(start = MiuixTopBarActionEdgePadding)
+                                        modifier = Modifier
+                                            .graphicsLayer { translationY = MiuixModuleTopBarContentOffset.toPx() }
+                                            .padding(start = MiuixTopBarActionEdgePadding)
                                     )
                                 }
                             },
                             actions = {
                                 MiuixTheme(colors = baseColors, textStyles = baseTextStyles) {
-                                    actions()
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.graphicsLayer {
+                                            translationY = MiuixModuleTopBarContentOffset.toPx()
+                                        },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        actions()
+                                    }
                                 }
                             }
                         )
