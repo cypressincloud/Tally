@@ -825,8 +825,8 @@ object MiuixViewStyler {
         }.build()
     }
 
-    private fun miuixTransferIcon(): ImageVector = cachedTransferIcon
-    private fun miuixHistoryIcon(): ImageVector = cachedHistoryIcon
+    internal fun miuixTransferIcon(): ImageVector = cachedTransferIcon
+    internal fun miuixHistoryIcon(): ImageVector = cachedHistoryIcon
 
     private fun attachMiuixRecordMenuButton(context: Context, btnMenu: ImageButton) {
         val parent = btnMenu.parent as? android.widget.RelativeLayout ?: return

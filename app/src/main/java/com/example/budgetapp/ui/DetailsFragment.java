@@ -223,10 +223,16 @@ public class DetailsFragment extends Fragment {
         }
     }
     private final FilterCriteria currentFilter = new FilterCriteria();
+    private com.example.budgetapp.miuix.details.MiuixDetailsPage miuixDetailsPage;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+            miuixDetailsPage = new com.example.budgetapp.miuix.details.MiuixDetailsPage(requireActivity(), viewModel);
+            return miuixDetailsPage.getView();
+        }
         View view = inflater.inflate(R.layout.fragment_details, container, false);
 
         tvTopTitle = view.findViewById(R.id.tv_top_title);
@@ -1884,8 +1890,20 @@ public class DetailsFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && miuixDetailsPage != null) {
+            miuixDetailsPage.refresh();
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        if (miuixDetailsPage != null) {
+            miuixDetailsPage.refresh();
+            return;
+        }
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
@@ -1903,6 +1921,7 @@ public class DetailsFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        miuixDetailsPage = null;
         if (pendingModeSwitchRunnable != null && vpDetailsPages != null) {
             vpDetailsPages.removeCallbacks(pendingModeSwitchRunnable);
             pendingModeSwitchRunnable = null;

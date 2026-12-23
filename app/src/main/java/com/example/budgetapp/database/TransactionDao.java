@@ -29,6 +29,9 @@ public interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     Transaction getByIdSync(int id);
 
+    @Query("SELECT * FROM transactions ORDER BY id DESC LIMIT 1")
+    Transaction getLatestSync();
+
     @Query("SELECT COUNT(*) FROM transactions")
     int getTotalCountSync();
 

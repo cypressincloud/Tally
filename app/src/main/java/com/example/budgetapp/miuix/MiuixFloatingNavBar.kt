@@ -7,12 +7,27 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.example.budgetapp.database.LedgerEntity
+import com.example.budgetapp.util.LedgerManager
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,6 +109,10 @@ class MiuixFloatingNavController(
     private val visibleTabsState: MutableState<List<MiuixNavTab>> = mutableStateOf(
         buildTabs(showBudget, showAssets, showDetails, recordLabelState)
     )
+    private val multiLedgerEnabledState: MutableState<Boolean> = mutableStateOf(false)
+    private val activeLedgerIdState: MutableState<Long> = mutableStateOf(LedgerManager.DEFAULT_LEDGER_ID)
+    private val ledgersState: MutableState<List<LedgerEntity>> = mutableStateOf(emptyList())
+    private var onSelectLedgerCallback: ((Long) -> Unit)? = null
 
     init {
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -102,12 +122,28 @@ class MiuixFloatingNavController(
                 blurSourceView = blurSourceView,
                 tabs = visibleTabsState.value,
                 selectedDestinationId = selectedIdState.intValue,
+                multiLedgerEnabled = multiLedgerEnabledState.value,
+                activeLedgerId = activeLedgerIdState.value,
+                ledgers = ledgersState.value,
                 onSelect = { destId ->
                     selectedIdState.intValue = destId
                     onSelectDestination(destId)
+                },
+                onSelectLedger = { ledgerId ->
+                    onSelectLedgerCallback?.invoke(ledgerId)
                 }
             )
         }
+    }
+
+    fun setOnSelectLedgerListener(listener: java.util.function.LongConsumer?) {
+        onSelectLedgerCallback = if (listener == null) null else { id -> listener.accept(id) }
+    }
+
+    fun updateLedgerState(enabled: Boolean, activeLedgerId: Long, ledgers: List<LedgerEntity>?) {
+        multiLedgerEnabledState.value = enabled
+        activeLedgerIdState.value = activeLedgerId
+        ledgersState.value = ledgers?.toList() ?: emptyList()
     }
 
     fun setSelectedDestination(destinationId: Int) {
@@ -291,11 +327,16 @@ private fun MiuixFloatingNavOverlay(
     blurSourceView: View?,
     tabs: List<MiuixNavTab>,
     selectedDestinationId: Int,
-    onSelect: (Int) -> Unit
+    multiLedgerEnabled: Boolean,
+    activeLedgerId: Long,
+    ledgers: List<LedgerEntity>,
+    onSelect: (Int) -> Unit,
+    onSelectLedger: (Long) -> Unit
 ) {
     val hostView = LocalView.current
     val isDark = isMiuixDarkTheme(colorMode)
     val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurSourceView != null
+    var showLedgerPopover by remember { mutableStateOf(false) }
 
     BudgetMiuixTheme(miuixColorMode = colorMode) {
         val onSurfaceColor = MiuixTheme.colorScheme.onSurface
@@ -419,12 +460,20 @@ private fun MiuixFloatingNavOverlay(
                                             hostView,
                                             com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
                                         )
-                                        onSelect(tab.destinationId)
+                                        if (tab.destinationId == R.id.nav_record && isSelected && multiLedgerEnabled) {
+                                            // 方案三：已在记账页再次点击「记账」图标，原地弹出/收起账本快切气泡
+                                            showLedgerPopover = !showLedgerPopover
+                                        } else {
+                                            showLedgerPopover = false
+                                            onSelect(tab.destinationId)
+                                        }
                                     },
                                     onLongClick = {
                                         if (tab.destinationId == R.id.nav_record) {
                                             val ctx = hostView.context
-                                            if (com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(ctx)) {
+                                            if (multiLedgerEnabled || LedgerManager.isMultiLedgerEnabled(ctx)) {
+                                                // 长按「记账」图标直接进入多账本管理页
+                                                showLedgerPopover = false
                                                 com.example.budgetapp.util.HapticUtils.longPress(hostView)
                                                 MiuixLedgerManagerActivity.start(ctx)
                                             }
@@ -470,6 +519,187 @@ private fun MiuixFloatingNavOverlay(
                 }
                 }
             }
+
+            if (showLedgerPopover) {
+                LedgerQuickSwitcherPopup(
+                    isDark = isDark,
+                    activeLedgerId = activeLedgerId,
+                    ledgers = ledgers,
+                    hostView = hostView,
+                    onDismiss = { showLedgerPopover = false },
+                    onSelectLedger = { ledgerId ->
+                        showLedgerPopover = false
+                        onSelectLedger(ledgerId)
+                    }
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun LedgerQuickSwitcherPopup(
+    isDark: Boolean,
+    activeLedgerId: Long,
+    ledgers: List<LedgerEntity>,
+    hostView: View,
+    onDismiss: () -> Unit,
+    onSelectLedger: (Long) -> Unit
+) {
+    val density = LocalDensity.current
+    val yOffsetPx = with(density) { 74.dp.roundToPx() }
+    val xOffsetPx = with(density) { 4.dp.roundToPx() }
+    val visibleLedgers = remember(ledgers) { ledgers.filter { !it.isArchived } }
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val onSurfaceVariant = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val isCustomBg = MiuixViewStyler.resolvePalette(hostView.context).isCustomBgActive
+    val popupShape = RoundedCornerShape(22.dp)
+    val surfaceBg = if (isCustomBg) {
+        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (isDark) 0.91f else 0.96f)
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
+    val borderColor = MiuixTheme.colorScheme.outline.copy(alpha = if (isCustomBg) 0.35f else if (isDark) 0.28f else 0.16f)
+    val selectedRowBg = primaryColor.copy(alpha = if (isDark) 0.20f else 0.11f)
+
+    val animProgress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
+        label = "ledgerPopupScale"
+    )
+
+    Popup(
+        alignment = Alignment.BottomStart,
+        offset = IntOffset(xOffsetPx, -yOffsetPx),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .graphicsLayer {
+                    val s = 0.88f + 0.12f * animProgress
+                    scaleX = s
+                    scaleY = s
+                    alpha = animProgress.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.14f, 1f)
+                }
+                .widthIn(min = 196.dp, max = 252.dp)
+                .shadow(
+                    elevation = if (isDark) 18.dp else 12.dp,
+                    shape = popupShape,
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f)
+                )
+                .clip(popupShape)
+                .background(surfaceBg)
+                .border(width = 0.8.dp, color = borderColor, shape = popupShape)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 296.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // 1. 总账本
+                val isTotalSelected = activeLedgerId == LedgerManager.TOTAL_LEDGER_ID
+                LedgerQuickItemRow(
+                    title = "总账本",
+                    badge = "汇总",
+                    isSelected = isTotalSelected,
+                    primaryColor = primaryColor,
+                    onSurface = onSurface,
+                    onSurfaceVariant = onSurfaceVariant,
+                    selectedBg = selectedRowBg,
+                    onClick = {
+                        com.example.budgetapp.util.HapticUtils.tap(
+                            hostView,
+                            com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
+                        )
+                        onSelectLedger(LedgerManager.TOTAL_LEDGER_ID)
+                    }
+                )
+
+                // 2. 各未归档账本（普通账本 & AA 账本）
+                visibleLedgers.forEach { ledger ->
+                    val isSelected = !ledger.isAaMode && activeLedgerId == ledger.id
+                    LedgerQuickItemRow(
+                        title = ledger.name.ifBlank { "未命名账本" },
+                        badge = if (ledger.isAaMode) "AA" else null,
+                        isSelected = isSelected,
+                        primaryColor = primaryColor,
+                        onSurface = onSurface,
+                        onSurfaceVariant = onSurfaceVariant,
+                        selectedBg = selectedRowBg,
+                        onClick = {
+                            com.example.budgetapp.util.HapticUtils.tap(
+                                hostView,
+                                com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
+                            )
+                            if (ledger.isAaMode) {
+                                onDismiss()
+                                MiuixAaLedgerActivity.start(hostView.context, ledger.id)
+                            } else {
+                                onSelectLedger(ledger.id)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerQuickItemRow(
+    title: String,
+    badge: String?,
+    isSelected: Boolean,
+    primaryColor: Color,
+    onSurface: Color,
+    onSurfaceVariant: Color,
+    selectedBg: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) selectedBg else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 15.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isSelected) primaryColor else onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (!badge.isNullOrEmpty()) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = badge,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (badge == "AA") primaryColor else onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(
+                        if (badge == "AA") primaryColor.copy(alpha = 0.14f)
+                        else onSurface.copy(alpha = 0.08f)
+                    )
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
     }
 }

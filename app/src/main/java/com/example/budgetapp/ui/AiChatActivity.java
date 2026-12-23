@@ -128,6 +128,9 @@ public class AiChatActivity extends AppCompatActivity {
         aiClient.setConfig(aiConfig);
         ocrHelper = new ScreenshotOcrHelper();
         screenshotAutoSaveManager = new ScreenshotAutoSaveManager(this);
+        if (com.example.budgetapp.vector.VectorConfig.isEnabled(this)) {
+            com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
+        }
 
         layoutTopNav = findViewById(R.id.layout_top_nav);
         layoutBottomInput = findViewById(R.id.layout_bottom_input);
@@ -764,6 +767,18 @@ public class AiChatActivity extends AppCompatActivity {
                         && validParents.contains(aiCat)
                         && !"杂项".equals(aiCat) && !"其他".equals(aiCat) && !"待分类".equals(aiCat);
                 if (pred.fromSeedFallback && aiHasConcreteCategory && pred.rawSim < 0.78f) {
+                    // 若一级分类与 AI 一致且 AI 未细分二级，安全采用本地分类头给出的有效二级分类
+                    if (subEnabled && pred.category.equals(aiCat)
+                            && (aiSub == null || aiSub.isEmpty())
+                            && pred.subCategory != null && !pred.subCategory.isEmpty()) {
+                        List<String> validSubs = CategoryManager.getSubCategories(this, aiCat);
+                        if (validSubs != null && validSubs.contains(pred.subCategory)) {
+                            draft.subCategory = pred.subCategory;
+                            android.util.Log.i("AiChatActivity",
+                                    "Seed fallback filled subCategory for [" + queryText + "]: " + aiCat + "/" + pred.subCategory);
+                            continue;
+                        }
+                    }
                     android.util.Log.d("AiChatActivity",
                             "Seed fallback [" + pred + "] yielded to AI [" + aiCat + "/" + aiSub + "] for [" + queryText + "]");
                     continue;

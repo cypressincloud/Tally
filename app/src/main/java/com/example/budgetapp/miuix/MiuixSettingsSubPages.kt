@@ -50,8 +50,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -199,7 +197,9 @@ object MiuixAboutEntry {
 internal fun MiuixAboutScreen(viewModel: FinanceViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val navigator = LocalMiuixSettingsNavigator.current
-    val statsSummary by viewModel.transactionStatsSummaryLive.observeAsState(null)
+    val statsSummary by viewModel.transactionStatsSummaryLive.observeAsState(
+        viewModel.transactionStatsSummaryLive.value
+    )
     val versionName = remember {
         try {
             "v" + context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -866,12 +866,18 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
     var password by remember { mutableStateOf(prefs.getString("webdav_password", "") ?: "") }
     var autoSync by remember { mutableStateOf(prefs.getBoolean("webdav_auto_sync", false)) }
     var lastBackupTime by remember { mutableStateOf(prefs.getLong("webdav_last_backup_time", 0L)) }
+    var syncDirty by remember { mutableStateOf(com.example.budgetapp.BackupManager.isAutoSyncDirty(activity)) }
+    var lastError by remember { mutableStateOf(com.example.budgetapp.BackupManager.getLastAutoSyncError(activity)) }
     var isUploading by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
     var showSyncConfirm by remember { mutableStateOf(false) }
 
-    val lastBackupLabel = remember(lastBackupTime) {
-        if (lastBackupTime == 0L) "暂无备份记录" else {
+    val isPlainHttp = remember(url) {
+        url.trim().lowercase().startsWith("http://")
+    }
+
+    val lastBackupLabel = remember(lastBackupTime, syncDirty, lastError) {
+        val base = if (lastBackupTime == 0L) "暂无备份记录" else {
             val diffMin = (System.currentTimeMillis() - lastBackupTime) / (1000L * 60)
             when {
                 diffMin < 1 -> "上次备份：刚刚"
@@ -879,6 +885,12 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                 diffMin < 1440 -> "上次备份：${diffMin / 60} 小时前"
                 else -> "上次备份：${diffMin / 1440} 天前"
             }
+        }
+        when {
+            lastError.isNotBlank() && syncDirty -> "$base · 上次同步失败（点此补传）：$lastError"
+            syncDirty -> "$base · 有未同步改动（点此立即补传）"
+            lastError.isNotBlank() -> "$base · 提示：$lastError"
+            else -> base
         }
     }
 
@@ -910,6 +922,13 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (isPlainHttp) {
+                            Text(
+                                text = "⚠️ 当前为 http:// 明文连接，备份包含 AI Key 与账号密码，强烈建议改用 https://",
+                                fontSize = 12.sp,
+                                color = Color(0xFFD97706)
+                            )
+                        }
                         TextField(
                             value = username,
                             onValueChange = { username = it },
@@ -937,7 +956,12 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                                         .putString("webdav_password", password.trim())
                                         .putBoolean("webdav_auto_sync", autoSync)
                                         .apply()
-                                    Toast.makeText(activity, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show()
+                                    val tip = if (url.trim().lowercase().startsWith("http://")) {
+                                        "WebDAV 配置已保存（建议改用 https:// 以保护隐私）"
+                                    } else {
+                                        "WebDAV 配置已保存"
+                                    }
+                                    Toast.makeText(activity, tip, Toast.LENGTH_SHORT).show()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -962,7 +986,12 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                     SuperArrow(
                         title = "备份状态",
                         summary = lastBackupLabel,
-                        onClick = {}
+                        onClick = {
+                            if (syncDirty && autoSync) {
+                                com.example.budgetapp.BackupManager.flushPendingAutoUploadIfNeeded(activity)
+                                Toast.makeText(activity, "已触发后台补传", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     )
                 }
             }
@@ -997,6 +1026,8 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                                             val now = System.currentTimeMillis()
                                             prefs.edit().putLong("webdav_last_backup_time", now).apply()
                                             lastBackupTime = now
+                                            syncDirty = false
+                                            lastError = ""
                                             isUploading = false
                                             Toast.makeText(activity, "✅ 备份数据已成功上传至 WebDAV！", Toast.LENGTH_LONG).show()
                                         }
@@ -1053,21 +1084,25 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                             try {
                                 val data = com.example.budgetapp.BackupManager.downloadFromWebDAV(activity, u, usr, pwd)
                                 val db = AppDatabase.getDatabase(activity.applicationContext)
-                                db.runInTransaction {
-                                    db.transactionDao().deleteAll()
-                                    db.goalDao().deleteAll()
-                                    db.assetAccountDao().getAllAssetsSync()?.forEach {
-                                        db.assetAccountDao().delete(it)
-                                    }
-                                    if (!data.records.isNullOrEmpty()) {
-                                        db.transactionDao().insertAll(data.records)
-                                    }
-                                    data.assets?.forEach { db.assetAccountDao().insert(it) }
-                                    if (!data.goals.isNullOrEmpty()) {
-                                        db.goalDao().insertAll(data.goals)
+                                com.example.budgetapp.BackupManager.runWithAutoSyncSuppressed {
+                                    db.runInTransaction {
+                                        db.transactionDao().deleteAll()
+                                        db.goalDao().deleteAll()
+                                        db.assetAccountDao().getAllAssetsSync()?.forEach {
+                                            db.assetAccountDao().delete(it)
+                                        }
+                                        if (!data.records.isNullOrEmpty()) {
+                                            db.transactionDao().insertAll(data.records)
+                                        }
+                                        data.assets?.forEach { db.assetAccountDao().insert(it) }
+                                        if (!data.goals.isNullOrEmpty()) {
+                                            db.goalDao().insertAll(data.goals)
+                                        }
                                     }
                                 }
                                 activity.runOnUiThread {
+                                    syncDirty = false
+                                    lastError = ""
                                     isSyncing = false
                                     Toast.makeText(activity, "✅ 数据同步成功！请重新启动应用使设置生效。", Toast.LENGTH_LONG).show()
                                 }

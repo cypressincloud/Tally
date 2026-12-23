@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -182,22 +183,20 @@ class MiuixRecordPage(
 
     val view: View = FrameLayout(activity).apply {
         id = R.id.miuix_record_page
-        val column = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            // The tab animator keeps this header fixed while the calendar content translates.
-            addView(ComposeView(activity).apply {
-                id = R.id.layout_top_bar
-                consumeWindowInsets = false
-                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-                setContent { BudgetMiuixTheme { RecordTopBar() } }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(ComposeView(activity).apply {
-                id = R.id.miuix_record_content
-                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-                setContent { BudgetMiuixTheme { RecordContent() } }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        }
-        addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // 底层全屏内容（从 y=0 开始承载统一的圆角底板、四态日历与账单抽屉，消除顶栏与日历间的接缝与圆角交接）
+        addView(ComposeView(activity).apply {
+            id = R.id.miuix_record_content
+            consumeWindowInsets = false
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { BudgetMiuixTheme { RecordContent() } }
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // 前景透明顶栏（固定不随底栏 Tab 切换平移，仅承载标题与操作按钮，底板由底层统一绘制）
+        addView(ComposeView(activity).apply {
+            id = R.id.layout_top_bar
+            consumeWindowInsets = false
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { BudgetMiuixTheme { RecordTopBar() } }
+        }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // 顶层透明共享元素浮层：承载被点击日期数字跨日历与顶栏飞行过渡，零裁剪、不拦截触摸
         addView(ComposeView(activity).apply {
             consumeWindowInsets = false
@@ -323,36 +322,20 @@ class MiuixRecordPage(
         val dark = isMiuixDarkTheme(modeSetting)
         val wallpaper = ThemeConfig.isMiuixCustomBgActive(activity)
         val colors = MiuixTheme.colorScheme
-        val titleBackground = if (usesMiuixMonet(modeSetting)) colors.surface else if (dark) Color.Black else Color.White
-        val topBarDrawerBg = when {
-            wallpaper -> Color.Transparent
-            dark -> Color.Black
-            else -> colors.surface
-        }
         val density = LocalDensity.current
         val dayP = dayTransition.progress
         val titleDropPx = with(density) { titleDropDp.toPx() }
-        val topBarBottomCorner = 22.dp * dayTransition.topBarCornerFraction
         val expandedHeaderHeight = MiuixModuleTopBarHeight + (titleDropDp + 6.dp) * dayP
         val titleFontSize = (MIUIX_MODULE_TITLE_SIZE_SP + 2).sp
         val titleFontWeight = FontWeight(MIUIX_MODULE_TITLE_WEIGHT)
 
+        // 顶栏保持透明前景，底板（毛玻璃/纯色 + 22dp 底角）由底层统一四态表面无缝承载
         Box(
             Modifier.fillMaxWidth()
-                .background(topBarDrawerBg)
         ) {
             Box(
                 Modifier.fillMaxWidth()
-                    .graphicsLayer {
-                        clip = topBarBottomCorner.value > 0.1f
-                        shape = RoundedCornerShape(
-                            bottomStart = topBarBottomCorner,
-                            bottomEnd = topBarBottomCorner
-                        )
-                    }
-                    .background(if (wallpaper) Color.Transparent else titleBackground)
             ) {
-                if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
                 Box(
                     Modifier.fillMaxWidth()
                         .statusBarsPadding()
@@ -889,12 +872,16 @@ class MiuixRecordPage(
             dark -> Color.Black
             else -> colors.surface
         }
+        val statusTopPx = WindowInsets.statusBars.getTop(density)
+        val baseTopBarHeightPx = statusTopPx + with(density) { MiuixModuleTopBarHeight.roundToPx() }
+        val dayDetailHeaderHeightPx = statusTopPx + with(density) { (MiuixModuleTopBarHeight + titleDropDp + 6.dp).roundToPx() }
+
         CompositionLocalProvider(LocalRecordWallpaper provides wallpaper) {
             BoxWithConstraints(Modifier.fillMaxSize().background(drawerBackground).clipToBounds()) {
                 val yearContentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
-                    top = MiuixModuleContentTopSpacing,
+                    top = with(density) { baseTopBarHeightPx.toDp() } + MiuixModuleContentTopSpacing,
                     bottom = bottomClearance
                 )
                 val defaultWeekHeaderHeightPx = with(density) { (MiuixModuleContentTopSpacing + 32.dp).roundToPx() }
@@ -905,10 +892,10 @@ class MiuixRecordPage(
                     yearTransitionGeometry(
                         contentWidth = constraints.maxWidth.toFloat(),
                         contentHeight = constraints.maxHeight.toFloat(),
-                        weekHeaderHeight = weekHeaderHeightPx.toFloat(),
+                        weekHeaderHeight = (baseTopBarHeightPx + weekHeaderHeightPx).toFloat(),
                         yearPaddingLeft = 12.dp.toPx(),
                         yearPaddingRight = 12.dp.toPx(),
-                        yearPaddingTop = MiuixModuleContentTopSpacing.toPx(),
+                        yearPaddingTop = baseTopBarHeightPx.toFloat() + MiuixModuleContentTopSpacing.toPx(),
                         yearPaddingBottom = bottomClearance.toPx(),
                         tileHorizontalPadding = 10.dp.toPx(),
                         monthHorizontalPadding = 16.dp.toPx(),
@@ -918,12 +905,6 @@ class MiuixRecordPage(
                 Layout(
                     modifier = Modifier.fillMaxSize(),
                     content = {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .background(if (!wallpaper) calendarBackground else Color.Transparent)
-                        ) {
-                            if (wallpaper) RecordWallpaperBackdrop(Modifier.matchParentSize())
-                        }
                         Box(
                             Modifier.fillMaxSize()
                                 .graphicsLayer { alpha = if (wallpaper) 0f else yearTransition.yearAlpha }
@@ -941,6 +922,9 @@ class MiuixRecordPage(
                             yearTransition = yearTransition,
                             yearTransitionGeometry = transitionGeometry,
                             dayTransition = dayTransition,
+                            topBarHeightPx = baseTopBarHeightPx,
+                            weekHeaderHeightPx = weekHeaderHeightPx,
+                            dayDetailHeaderHeightPx = dayDetailHeaderHeightPx,
                             onMode = { mode = it },
                             onPageDate = {
                                 if (yearTransition.stage == YearStage.MONTH && !dayTransition.isActive) {
@@ -999,24 +983,18 @@ class MiuixRecordPage(
                         }
                     }
                 ) { measurables, bounds ->
-                    val weekHeader = measurables[4].measure(bounds.copy(minHeight = 0))
+                    val weekHeader = measurables[3].measure(bounds.copy(minHeight = 0))
                     if (weekHeaderHeightPx != weekHeader.height) weekHeaderHeightPx = weekHeader.height
-                    val effectiveWeekHeaderHeight = (weekHeader.height * (1f - dayTransition.progress)).roundToInt().coerceAtLeast(0)
-                    val weekHeaderBackdrop = measurables[0].measure(
-                        bounds.copy(minHeight = effectiveWeekHeaderHeight, maxHeight = effectiveWeekHeaderHeight)
-                    )
-                    val yearBackdrop = measurables[1].measure(bounds)
-                    val calendarHeight = (bounds.maxHeight - effectiveWeekHeaderHeight).coerceAtLeast(0)
-                    val calendar = measurables[2].measure(
-                        bounds.copy(minHeight = calendarHeight, maxHeight = calendarHeight)
-                    )
-                    val yearOverview = measurables[3].measure(bounds)
+                    val yearBackdrop = measurables[0].measure(bounds)
+                    val calendar = measurables[1].measure(bounds)
+                    val yearOverview = measurables[2].measure(bounds)
                     layout(bounds.maxWidth, bounds.maxHeight) {
-                        if (effectiveWeekHeaderHeight > 0) weekHeaderBackdrop.placeRelative(0, 0)
                         yearBackdrop.placeRelative(0, 0)
-                        calendar.placeRelative(0, effectiveWeekHeaderHeight)
+                        calendar.placeRelative(0, 0)
                         yearOverview.placeRelative(0, 0)
-                        if (dayTransition.calendarGridAlpha > 0.005f) weekHeader.placeRelative(0, 0)
+                        if (dayTransition.calendarGridAlpha > 0.005f) {
+                            weekHeader.placeRelative(0, baseTopBarHeightPx)
+                        }
                     }
                 }
             }

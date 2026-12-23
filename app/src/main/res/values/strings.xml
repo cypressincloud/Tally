@@ -13,6 +13,18 @@
     <string name="widget_desc_assets_reimburse">净资产总览、待核销报销笔数与在役大件日均成本</string>
     <string name="widget_name_quick_bar">极简记账工具条</string>
     <string name="widget_desc_quick_bar">4×1 单行磨砂工具条，今日支出与记一笔/AI/报告直达</string>
+    <string name="widget_name_today_compact">今日收支 · 极简胶囊 (2×1)</string>
+    <string name="widget_desc_today_compact">2×1 小巧磨砂胶囊，展示今日支出、收入与一键记账</string>
+    <string name="widget_name_today_square">今日收支 · 方形卡 (2×2)</string>
+    <string name="widget_desc_today_square">2×2 方形磨砂卡，一眼掌握今日支出、收入与结余</string>
+    <string name="widget_name_today_bar">今日收支 · 横条 (4×1)</string>
+    <string name="widget_desc_today_bar">4×1 单行磨砂横条，并排展示今日支出、收入、结余与快记</string>
+    <string name="widget_name_today_wide">今日收支 · 详情卡 (4×2)</string>
+    <string name="widget_desc_today_wide">4×2 宽幅磨砂卡，今日收支结余三栏展示并附本月对照与 AI 记账</string>
+    <string name="widget_name_month_square">本月收支 · 方形卡 (2×2)</string>
+    <string name="widget_desc_month_square">2×2 方形磨砂卡，实时查看本月结余、支出与收入</string>
+    <string name="widget_name_month_bar">本月收支 · 横条 (4×1)</string>
+    <string name="widget_desc_month_bar">4×1 单行磨砂横条，并排展示本月支出、收入、结余与快记</string>
     <string name="edit_rule">编辑规则</string>
 
     <!-- 资产类型数组 -->

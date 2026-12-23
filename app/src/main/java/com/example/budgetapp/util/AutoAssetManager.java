@@ -57,6 +57,7 @@ public class AutoAssetManager {
     public static void setEnabled(Context context, boolean enabled) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_ENABLE, enabled).apply();
+        com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
     }
 
     public static List<AssetRule> getRules(Context context) {
@@ -75,6 +76,7 @@ public class AutoAssetManager {
         Set<String> set = new HashSet<>(prefs.getStringSet(KEY_RULES, new HashSet<>()));
         set.add(rule.toString());
         prefs.edit().putStringSet(KEY_RULES, set).apply();
+        com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
     }
 
     public static void removeRule(Context context, AssetRule rule) {
@@ -82,6 +84,7 @@ public class AutoAssetManager {
         Set<String> set = new HashSet<>(prefs.getStringSet(KEY_RULES, new HashSet<>()));
         set.remove(rule.toString());
         prefs.edit().putStringSet(KEY_RULES, set).apply();
+        com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
     }
 
     /**

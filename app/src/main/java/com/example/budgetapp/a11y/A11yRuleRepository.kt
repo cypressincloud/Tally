@@ -42,6 +42,7 @@ object A11yRuleRepository {
             .edit()
             .putBoolean(KEY_RULE_ENGINE_ENABLED, enabled)
             .apply()
+        com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context)
     }
 
     /** 是否保留原有微信/支付宝硬编码逻辑作为默认兜底 */
@@ -59,6 +60,7 @@ object A11yRuleRepository {
             .edit()
             .putBoolean(KEY_LEGACY_FALLBACK_ENABLED, enabled)
             .apply()
+        com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context)
     }
 
     /**
@@ -533,6 +535,7 @@ object A11yRuleRepository {
                 rules = rules
             ).toJsonString(pretty = false)
             file.writeText(json, Charsets.UTF_8)
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(appCtx)
         } catch (_: Throwable) {
         }
     }

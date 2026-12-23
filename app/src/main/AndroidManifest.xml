@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -52,6 +53,10 @@
 
         <activity
             android:name=".ui.AutoTrackLogActivity"
+            android:exported="false" />
+
+        <receiver
+            android:name=".util.HyperIslandActionReceiver"
             android:exported="false" />
 
         <provider
@@ -342,6 +347,13 @@
             android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
+            android:name=".miuix.MiuixInstallmentDetailActivity"
+            android:label="分期详情"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
+
+        <activity
             android:name=".miuix.MiuixAssetTransferActivity"
             android:label="资产转移"
             android:exported="false"
@@ -476,6 +488,78 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/miuix_quick_bar_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixTodayCompactWidget"
+            android:exported="true"
+            android:label="@string/widget_name_today_compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_today_compact_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixTodaySquareWidget"
+            android:exported="true"
+            android:label="@string/widget_name_today_square">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_today_square_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixTodayBarWidget"
+            android:exported="true"
+            android:label="@string/widget_name_today_bar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_today_bar_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixTodayWideWidget"
+            android:exported="true"
+            android:label="@string/widget_name_today_wide">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_today_wide_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixMonthSquareWidget"
+            android:exported="true"
+            android:label="@string/widget_name_month_square">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_month_square_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MiuixMonthBarWidget"
+            android:exported="true"
+            android:label="@string/widget_name_month_bar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/miuix_month_bar_widget_info" />
         </receiver>
 
 
