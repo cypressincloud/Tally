@@ -61,11 +61,16 @@ public class BudgetFragment extends Fragment {
     private boolean isFabVisible = true;
     private boolean isFabAnimating = false;
     private RecyclerView currentRecyclerView;
+    private com.example.budgetapp.miuix.budget.MiuixBudgetPage miuixBudgetPage;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            miuixBudgetPage = new com.example.budgetapp.miuix.budget.MiuixBudgetPage(requireActivity(), viewModel);
+            return miuixBudgetPage.getView();
+        }
         View view = inflater.inflate(R.layout.fragment_budget, container, false);
 
         tvTotalSurplus = view.findViewById(R.id.tv_total_surplus);
@@ -957,8 +962,20 @@ public class BudgetFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && miuixBudgetPage != null) {
+            miuixBudgetPage.refresh();
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        if (miuixBudgetPage != null) {
+            miuixBudgetPage.refresh();
+            return;
+        }
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
@@ -985,6 +1002,7 @@ public class BudgetFragment extends Fragment {
     
     @Override
     public void onDestroyView() {
+        miuixBudgetPage = null;
         // 移除监听器，防止内存泄漏
         detachScrollListeners();
         fabScrollListener = null;

@@ -41,7 +41,7 @@ public final class VectorConfig {
     /** 样本上限，超出按 LRU 淘汰 */
     public static final int MAX_SAMPLES = 20000;
     /** 预测超时（毫秒），超时直接走兜底 */
-    public static final long PREDICT_TIMEOUT_MS = 150L;
+    public static final long PREDICT_TIMEOUT_MS = 350L;
     /** 同文本学习去重窗口（毫秒） */
     public static final long LEARN_DEDUP_WINDOW_MS = 60_000L;
 

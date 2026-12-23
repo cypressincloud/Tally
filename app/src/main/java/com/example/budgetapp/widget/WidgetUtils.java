@@ -6,7 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 
 public class WidgetUtils {
-    // 一键刷新全部 6 款 Miuix 磨砂风桌面小组件
+    // 一键刷新全部 12 款 Miuix 磨砂风桌面小组件
     public static void updateAllWidgets(Context context) {
         if (context == null) return;
         try {
@@ -17,7 +17,13 @@ public class WidgetUtils {
                     MiuixRepaymentRenewalWidget.class,
                     MiuixPanoramaWidget.class,
                     MiuixAssetsReimburseWidget.class,
-                    MiuixQuickBarWidget.class
+                    MiuixQuickBarWidget.class,
+                    MiuixTodayCompactWidget.class,
+                    MiuixTodaySquareWidget.class,
+                    MiuixTodayBarWidget.class,
+                    MiuixTodayWideWidget.class,
+                    MiuixMonthSquareWidget.class,
+                    MiuixMonthBarWidget.class
             };
 
             AppWidgetManager manager = AppWidgetManager.getInstance(appCtx);

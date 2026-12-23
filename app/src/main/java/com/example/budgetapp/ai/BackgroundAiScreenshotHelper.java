@@ -82,7 +82,7 @@ public final class BackgroundAiScreenshotHelper {
                 }
 
                 // 已开启 AI 静默记账 -> 留在当前 App，纯后台识图并入账
-                BookkeepingToastHelper.showMessage(appCtx, "截屏记账：正在识图…");
+                BookkeepingToastHelper.showProgress(appCtx, "识别中", "AI 截屏识图中…", "截屏记账：正在识图…");
 
                 String savedPhotoPath = "";
                 try {
@@ -134,6 +134,7 @@ public final class BackgroundAiScreenshotHelper {
                     if (msg.length() > 48) {
                         msg = msg.substring(0, 48) + "…";
                     }
+                    com.example.budgetapp.util.HyperIslandHelper.dismiss(appCtx);
                     BookkeepingToastHelper.showMessage(appCtx, "截屏记账失败：" + msg);
                     return;
                 }
@@ -143,6 +144,7 @@ public final class BackgroundAiScreenshotHelper {
                 if (aaTakeoverLedgerId > 0L) {
                     for (TransactionDraft d : drafts) {
                         if (d != null && !d.isTransfer && d.type == 0) {
+                            com.example.budgetapp.util.HyperIslandHelper.dismiss(appCtx);
                             launchAiChatWithScreenshot(appCtx, cacheFile.getAbsolutePath());
                             return;
                         }
@@ -152,6 +154,7 @@ public final class BackgroundAiScreenshotHelper {
                 applyVectorCategoryFirst(appCtx, drafts);
 
                 int savedCount = 0;
+                double savedTotal = 0d;
                 TransactionDraft firstSaved = null;
                 for (TransactionDraft draft : drafts) {
                     if (draft == null || draft.amount <= 0d) continue;
@@ -160,6 +163,7 @@ public final class BackgroundAiScreenshotHelper {
                     }
                     if (persistDraftSync(appCtx, draft)) {
                         savedCount++;
+                        savedTotal += draft.amount;
                         if (firstSaved == null) firstSaved = draft;
                     }
                 }
@@ -178,13 +182,15 @@ public final class BackgroundAiScreenshotHelper {
                                 firstSaved.note
                         );
                     } else {
-                        BookkeepingToastHelper.showMessage(appCtx, "截屏记账：已自动记入 " + savedCount + " 笔账单");
+                        BookkeepingToastHelper.showBatchResult(appCtx, "截屏记账", savedCount, savedTotal);
                     }
                 } else {
+                    com.example.budgetapp.util.HyperIslandHelper.dismiss(appCtx);
                     BookkeepingToastHelper.showMessage(appCtx, "截屏记账：未识别到可入账的账单");
                 }
             } catch (Throwable t) {
                 Log.e(TAG, "Background screenshot accounting failed", t);
+                com.example.budgetapp.util.HyperIslandHelper.dismiss(appCtx);
                 BookkeepingToastHelper.showMessage(appCtx, "截屏记账失败：" + (t.getMessage() != null ? t.getMessage() : "未知错误"));
             } finally {
                 if (scaledBitmap != null && !scaledBitmap.isRecycled()) {
@@ -283,6 +289,14 @@ public final class BackgroundAiScreenshotHelper {
                         && validParents.contains(aiCat)
                         && !"杂项".equals(aiCat) && !"其他".equals(aiCat) && !"待分类".equals(aiCat);
                 if (pred.fromSeedFallback && aiHasConcreteCategory && pred.rawSim < 0.78f) {
+                    if (subEnabled && pred.category.equals(aiCat)
+                            && (aiSub == null || aiSub.isEmpty())
+                            && pred.subCategory != null && !pred.subCategory.isEmpty()) {
+                        List<String> validSubs = CategoryManager.getSubCategories(appCtx, aiCat);
+                        if (validSubs != null && validSubs.contains(pred.subCategory)) {
+                            draft.subCategory = pred.subCategory;
+                        }
+                    }
                     continue;
                 }
                 draft.category = pred.category;

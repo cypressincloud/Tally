@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,14 +126,19 @@ fun MiuixThemeSettingsScreen(
         }
     }
 
-    MiuixAdaptiveScaffold(
-        title = "主题设置",
-        onBack = onBack,
-        colorMode = selectedColorMode,
-        topBarStyleOverride = selectedTopBarStyle
-    ) { paddingValues, listState ->
-        LazyColumn(
-            state = listState,
+    val listState = rememberLazyListState()
+
+    // 自定义背景开关、壁纸或裸露文字颜色变化时立即同步重绘整个 Scaffold（背景、顶栏与所有卡片），避免单个卡片掉模糊而壁纸残留
+    key(customBgEnabled, dayBgUri, nightBgUri, customBgTextMode) {
+        MiuixAdaptiveScaffold(
+            title = "主题设置",
+            onBack = onBack,
+            colorMode = selectedColorMode,
+            topBarStyleOverride = selectedTopBarStyle,
+            listState = listState
+        ) { paddingValues, scaffoldListState ->
+            LazyColumn(
+                state = scaffoldListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -181,6 +186,7 @@ fun MiuixThemeSettingsScreen(
                                 customBgEnabled = checked
                                 ThemeConfig.setMiuixCustomBgEnabled(context, checked)
                                 ThemeConfig.applyNightMode(context)
+                                (context as? android.app.Activity)?.let { MiuixViewStyler.applySystemBars(it) }
                             }
                         )
                         if (customBgEnabled) {
@@ -259,4 +265,5 @@ fun MiuixThemeSettingsScreen(
 
             }
         }
+    }
 }

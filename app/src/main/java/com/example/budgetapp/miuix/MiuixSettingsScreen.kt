@@ -122,6 +122,8 @@ fun MiuixSettingsScreen(
     }
     var demoMode by remember { mutableStateOf(com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) }
     var demoSwitching by remember { mutableStateOf(false) }
+    var islandEnabled by remember { mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.isEnabled(context)) }
+    var islandPermOk by remember { mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)) }
     val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     var premiumActivated by remember { mutableStateOf(appPrefs.getBoolean("is_premium_activated", false)) }
     var showPremiumDialog by remember { mutableStateOf(false) }
@@ -154,6 +156,8 @@ fun MiuixSettingsScreen(
         multiLedgerEnabled = com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(context)
         demoMode = com.example.budgetapp.util.DemoModeManager.isDemoMode(context)
         premiumActivated = appPrefs.getBoolean("is_premium_activated", false)
+        islandEnabled = com.example.budgetapp.util.HyperIslandHelper.isEnabled(context)
+        islandPermOk = com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)
         hapticScopeVersion++
     }
 
@@ -299,6 +303,17 @@ fun MiuixSettingsScreen(
                                             summary = if (hapticEnabled) "已开启 · $enabledHapticScopeCount/${hapticScopes.size} 类控件" else "已关闭",
                                             onClick = { navState.push(MiuixSettingsRoute.HapticSettings) }
                                         )
+                                        if (com.example.budgetapp.util.HyperIslandHelper.isSupported()) {
+                                            SuperArrow(
+                                                title = "超级岛提醒",
+                                                summary = when {
+                                                    !islandEnabled -> "已关闭"
+                                                    islandPermOk -> "已开启 · 已就绪"
+                                                    else -> "已开启 · 待授权"
+                                                },
+                                                onClick = { navState.push(MiuixSettingsRoute.HyperIslandSettings) }
+                                            )
+                                        }
                                     }
                                 }
 
@@ -307,7 +322,7 @@ fun MiuixSettingsScreen(
                                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                                         SuperArrow(
                                             title = "多账本设置",
-                                            summary = if (multiLedgerEnabled) "已开启 · 长按底部「记账」切换" else "已关闭",
+                                            summary = if (multiLedgerEnabled) "已开启 · 再点「记账」快切，长按管理" else "已关闭",
                                             onClick = { navState.push(MiuixSettingsRoute.MultiLedgerSettings) }
                                         )
                                         SuperArrow(
@@ -658,6 +673,12 @@ fun MiuixSettingsScreen(
                         popPage()
                     }
                 )
+                MiuixSettingsRoute.HyperIslandSettings -> MiuixHyperIslandSettingsPage(
+                    onBack = {
+                        refreshRootSummary()
+                        popPage()
+                    }
+                )
                 MiuixSettingsRoute.MultiLedgerSettings -> MiuixMultiLedgerSettingsPage(
                     onBack = {
                         refreshRootSummary()
@@ -897,6 +918,118 @@ private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuixHyperIslandSettingsPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var islandEnabled by remember {
+        mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.isEnabled(context))
+    }
+    var islandPermOk by remember {
+        mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                islandPermOk = com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    MiuixAdaptiveScaffold(
+        title = "超级岛提醒",
+        onBack = onBack
+    ) { paddingValues, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = paddingValues.calculateTopPadding() + 10.dp,
+                bottom = paddingValues.calculateBottomPadding() + 20.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SmallTitle(text = "总开关")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = "超级岛记账提醒",
+                        summary = when {
+                            !islandEnabled -> "已关闭 · 使用悬浮/系统 Toast 提醒"
+                            islandPermOk -> "已就绪 · 记账结果与识图进度在顶部超级岛展示"
+                            else -> "待授权 · 需在系统设置中开启通知与实时通知权限"
+                        },
+                        checked = islandEnabled,
+                        onCheckedChange = { checked ->
+                            islandEnabled = checked
+                            com.example.budgetapp.util.HyperIslandHelper.setEnabled(context, checked)
+                            if (checked && !com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)) {
+                                com.example.budgetapp.util.HyperIslandHelper.openPermissionSettings(context)
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (islandEnabled) {
+                item {
+                    SmallTitle(text = "权限与体验")
+                    MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                        SuperArrow(
+                            title = if (islandPermOk) "实时通知权限" else "去开启实时通知权限",
+                            summary = if (islandPermOk) "已授权 · 点击可前往系统设置管理" else "开启后记账成功与 AI 识图将自动上岛",
+                            onClick = {
+                                com.example.budgetapp.util.HyperIslandHelper.openPermissionSettings(context)
+                            }
+                        )
+                        SuperArrow(
+                            title = "预览超级岛效果",
+                            summary = "发送一条模拟“识图 → 入账”胶囊体验上岛效果",
+                            onClick = {
+                                val permNow = com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)
+                                islandPermOk = permNow
+                                if (!permNow) {
+                                    com.example.budgetapp.util.HyperIslandHelper.openPermissionSettings(context)
+                                } else {
+                                    com.example.budgetapp.util.BookkeepingToastHelper.showMessage(
+                                        context,
+                                        "请上滑返回桌面查看顶部超级岛效果"
+                                    )
+                                    val previewHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                                    previewHandler.postDelayed({
+                                        com.example.budgetapp.util.HyperIslandHelper.showProgress(
+                                            context,
+                                            "识别中",
+                                            "AI 截屏识图中…",
+                                            "正在识别订单截图"
+                                        )
+                                    }, 1600L)
+                                    previewHandler.postDelayed({
+                                        com.example.budgetapp.util.HyperIslandHelper.showBookkeepingResultForPreview(
+                                            context,
+                                            "截屏记账",
+                                            0,
+                                            16.04,
+                                            "餐饮",
+                                            "午餐",
+                                            "军哥烧鹅"
+                                        )
+                                    }, 3600L)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

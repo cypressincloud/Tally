@@ -30,12 +30,17 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // ONNX Runtime 只保留真机常用 ABI，去掉 x86 可省约 15MB
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
-
         buildConfigField("String", "DEFAULT_AA_SYNC_HOST", "\"$defaultAaSyncHost\"")
+    }
+
+    // 按 ABI 分包输出 arm64-v8a / armeabi-v7a 独立 APK，单包立省约 18MB
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
 
     // .onnx 不能被 aapt 压缩，否则 ORT 需要先解压，启动更慢且占双份空间
@@ -54,12 +59,19 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
+    }
+
+    // 跳过 Release 打包时的全量 Lint 静态检查，大幅缩短正式包构建耗时
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     buildFeatures {
@@ -85,8 +97,6 @@ dependencies {
     val shizukuVersion = "13.1.5"
     implementation("dev.rikka.shizuku:api:$shizukuVersion")
     implementation("dev.rikka.shizuku:provider:$shizukuVersion")
-
-    implementation("androidx.work:work-runtime:2.8.1")
 
     // WorkManager (用于定期静默保活自愈检测)
     implementation("androidx.work:work-runtime:2.9.0")
@@ -124,7 +134,10 @@ dependencies {
 
     implementation("androidx.documentfile:documentfile:1.0.1")
 
-    implementation("org.apache.poi:poi-ooxml:5.2.3")
+    // 轻量 .xls 解析器 (~700 KB)；.xlsx 由项目内 SimpleExcelReader 零依赖解析
+    implementation("net.sourceforge.jexcelapi:jxl:2.6.12") {
+        exclude(group = "log4j", module = "log4j")
+    }
 
     implementation("androidx.biometric:biometric:1.1.0")
 
@@ -145,7 +158,6 @@ dependencies {
     // 11. Jetpack Compose & Miuix UI
     implementation(libs.activity.compose)
     implementation("androidx.compose.runtime:runtime-livedata:1.7.8")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation(libs.miuix)
     implementation(libs.miuix.icons)
     implementation("dev.chrisbanes.haze:haze:1.5.2")

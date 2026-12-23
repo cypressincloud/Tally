@@ -133,10 +133,16 @@ public class StatsFragment extends Fragment {
     private View dividerIncome;
     private TextView tvIncomeSummaryTitle;
     private TextView tvIncomeSummaryContent;
+    private com.example.budgetapp.miuix.stats.MiuixStatsPage miuixStatsPage;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+            miuixStatsPage = new com.example.budgetapp.miuix.stats.MiuixStatsPage(requireActivity(), viewModel);
+            return miuixStatsPage.getView();
+        }
         View view = inflater.inflate(R.layout.fragment_stats, container, false);
         initViews(view);
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
@@ -389,7 +395,16 @@ public class StatsFragment extends Fragment {
     private Runnable pendingModeSwitchRunnable;
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && miuixStatsPage != null) {
+            miuixStatsPage.refresh();
+        }
+    }
+
+    @Override
     public void onDestroyView() {
+        miuixStatsPage = null;
         if (pendingModeSwitchRunnable != null && vpStatsPages != null) {
             vpStatsPages.removeCallbacks(pendingModeSwitchRunnable);
             pendingModeSwitchRunnable = null;
@@ -2390,6 +2405,10 @@ public class StatsFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (miuixStatsPage != null) {
+            miuixStatsPage.refresh();
+            return;
+        }
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);

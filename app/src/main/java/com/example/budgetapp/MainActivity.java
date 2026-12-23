@@ -250,7 +250,8 @@ public class MainActivity extends AppCompatActivity {
                                 @androidx.annotation.Nullable Bundle savedInstanceState) {
                             if (isMainTabFragment(f)
                                     && !(v instanceof androidx.compose.ui.platform.ComposeView)
-                                    && v.getId() != R.id.miuix_record_page) {
+                                    && v.getId() != R.id.miuix_record_page
+                                    && !"miuix_compose_module_page".equals(v.getTag())) {
                                 MiuixViewStyler.applyToFragmentRoot(MainActivity.this, v);
                             }
                         }
@@ -302,6 +303,12 @@ public class MainActivity extends AppCompatActivity {
                     showDetails,
                     destId -> switchToTab(destId, true)
             );
+            miuixFloatingNavController.setOnSelectLedgerListener(ledgerId -> {
+                if (financeViewModel != null) {
+                    financeViewModel.selectLedger(ledgerId);
+                }
+            });
+            miuixFloatingNavController.updateLedgerState(multiLedgerEnabled, activeLedgerId, allLedgers);
         }
 
         isSyncingBottomNav = true;
@@ -492,6 +499,7 @@ public class MainActivity extends AppCompatActivity {
         );
         if (miuixFloatingNavController != null) {
             miuixFloatingNavController.setRecordTabLabel(label);
+            miuixFloatingNavController.updateLedgerState(multiLedgerEnabled, activeLedgerId, allLedgers);
         }
         BottomNavigationView bottomNav = findViewById(R.id.bottom_nav);
         if (bottomNav != null && bottomNav.getMenu() != null) {
@@ -738,6 +746,9 @@ public class MainActivity extends AppCompatActivity {
             recreate();
             return;
         }
+
+        // 若上次自动同步因断网或后台被杀未完成，回到前台后自动补传
+        BackupManager.flushPendingAutoUploadIfNeeded(this);
 
         // 【周期记账】检查并激活到期的周期账单（复用共享后台线程池，避免每次 onResume 新建 OS 线程）
         final android.content.Context appCtx = getApplicationContext();

@@ -54,7 +54,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.Transaction
-import com.example.budgetapp.ui.InstallmentDetailActivity
 import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
@@ -773,10 +772,7 @@ private fun DebtLentDetailScreen(
                                     text = "分期还款明细",
                                     onClick = {
                                         HapticUtils.tap(hostView)
-                                        val intent = Intent(context, InstallmentDetailActivity::class.java).apply {
-                                            putExtra("asset_id", account.id)
-                                        }
-                                        context.startActivity(intent)
+                                        MiuixInstallmentDetailActivity.start(context, account.id)
                                     },
                                     colors = ButtonDefaults.textButtonColorsPrimary(),
                                     modifier = Modifier.weight(1f)

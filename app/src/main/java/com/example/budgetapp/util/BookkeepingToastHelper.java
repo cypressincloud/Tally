@@ -40,6 +40,10 @@ public final class BookkeepingToastHelper {
     public static void show(Context context, String sourceLabel, int txType, double amount,
                             String category, String subCategory, String remark) {
         if (context == null) return;
+        // Android 16+ / 澎湃 OS 3/4：开启超级岛且具备实时通知权限时优先上岛，不弹重复 Toast
+        if (HyperIslandHelper.showBookkeepingResult(context, sourceLabel, txType, amount, category, subCategory, remark)) {
+            return;
+        }
         String typeText = formatType(txType);
         String catLabel = formatCategory(category, subCategory);
         StringBuilder sb = new StringBuilder();
@@ -58,6 +62,46 @@ public final class BookkeepingToastHelper {
             sb.append(" ").append(trimmed);
         }
         showMessage(context, sb.toString());
+    }
+
+    /**
+     * 展示进行中状态（如 AI 截屏识别中）：优先上超级岛胶囊，否则回退原 Toast。
+     */
+    public static void showProgress(Context context, String shortPill, String title, String fallbackMessage) {
+        if (context == null) return;
+        if (HyperIslandHelper.showProgress(context, shortPill, title, fallbackMessage)) {
+            return;
+        }
+        showMessage(context, fallbackMessage);
+    }
+
+    /**
+     * 展示批量入账结果（如一次截屏入账多笔）：优先上超级岛胶囊无缝替代「识别中」，否则回退原 Toast。
+     */
+    public static void showBatchResult(Context context, String sourceLabel, int count, double totalAmount) {
+        if (context == null || count <= 0) return;
+        if (HyperIslandHelper.showBatchBookkeepingResult(context, sourceLabel, count, totalAmount)) {
+            return;
+        }
+        String prefix = TextUtils.isEmpty(sourceLabel) ? "" : (sourceLabel + "：");
+        showMessage(context, prefix + "已自动记入 " + count + " 笔账单");
+    }
+
+    /**
+     * 展示防重复记账拦截结果：优先上超级岛胶囊（并无缝替代「识别中」），否则回退原 Toast。
+     */
+    public static void showDedupBlocked(
+            Context context,
+            String sourceTag,
+            double amount,
+            boolean mergedFields,
+            String fallbackMessage
+    ) {
+        if (context == null) return;
+        if (HyperIslandHelper.showDedupBlocked(context, sourceTag, amount, mergedFields)) {
+            return;
+        }
+        showMessage(context, fallbackMessage);
     }
 
     public static void showMessage(Context context, String message) {

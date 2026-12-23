@@ -29,31 +29,99 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
+import com.example.budgetapp.util.SimpleExcelReader;
 
 public class BackupManager {
 
     private static final String JSON_FILE_NAME = "backup_data.json";
+    private static final String A11Y_RULES_ENTRY_NAME = "files/a11y_rules_v1.json";
+    private static final String A11Y_RULES_FILE_NAME = "a11y_rules_v1.json";
+
+    public static final String WEBDAV_PREFS_NAME = "webdav_prefs";
+    public static final String KEY_WEBDAV_SYNC_DIRTY = "webdav_sync_dirty";
+    public static final String KEY_WEBDAV_LAST_ERROR = "webdav_last_error";
+    private static final String KEY_WEBDAV_LAST_MEDIA_HASH = "webdav_last_media_hash";
+
+    private static final String WEBDAV_DATA_FILE = "budget_backup.zip";
+    private static final String WEBDAV_DATA_TMP_FILE = "budget_backup.zip.tmp";
+    private static final String WEBDAV_MEDIA_FILE = "budget_media.zip";
+    private static final String WEBDAV_MEDIA_TMP_FILE = "budget_media.zip.tmp";
+
+    private static final long AUTO_SYNC_DEBOUNCE_MS = 3000L;
+    private static final long[] AUTO_SYNC_RETRY_DELAYS_MS = new long[]{15_000L, 60_000L};
+
+    private static final ScheduledExecutorService AUTO_SYNC_SCHEDULER =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "WebDavAutoSync");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final Object AUTO_SYNC_LOCK = new Object();
+    private static final Object UPLOAD_MUTEX = new Object();
+    private static ScheduledFuture<?> pendingAutoSyncTask = null;
+    private static final AtomicBoolean isAutoUploading = new AtomicBoolean(false);
+    private static final AtomicBoolean hasPendingAfterUpload = new AtomicBoolean(false);
+    private static final AtomicInteger autoSyncRetryCount = new AtomicInteger(0);
+    private static final AtomicInteger restoreDepth = new AtomicInteger(0);
+    private static volatile String lastVerifiedDirUrl = null;
 
     // ============================================================================================
-    // ZIP 导出/导入 (JSON格式)
+    // ZIP 导出/导入 (v9 全量备份：含全部 SharedPreferences、隐私配置、AI 聊天记录、本机向量、媒体文件)
     // ============================================================================================
+    private static final String[] KNOWN_PREFS_NAMES = new String[]{
+            "app_prefs",
+            "webdav_prefs",
+            "ai_model_profiles",
+            "ai_prompt_prefs",
+            "ai_category_rule_prefs",
+            "aa_sync_prefs",
+            "tag_prefs",
+            "category_prefs",
+            "app_specific_keywords_prefs",
+            "asset_category_prefs",
+            "asset_display_prefs",
+            "assistant_settings",
+            "auto_asset_prefs",
+            "exchange_rate_prefs",
+            "daily_interest_prefs",
+            "stats_section_prefs",
+            "details_prefs",
+            "xiaoai_hook_prefs",
+            "xiaoai_bill_store",
+            "TallySettings",
+            "vector_queue_prefs"
+    };
+
+    private static final String[] CUSTOM_BG_KEYS = new String[]{
+            "custom_bg_uri",
+            "custom_bg_day_uri",
+            "custom_bg_night_uri"
+    };
+
     public static void exportToZip(Context context, Uri uri, List<Transaction> transactions, List<AssetAccount> assets, List<Goal> goals) throws Exception {
+        BackupData data = buildFullBackupData(context, transactions, assets, goals);
+        try (OutputStream outputStream = context.getContentResolver().openOutputStream(uri);
+             ZipOutputStream zos = new ZipOutputStream(outputStream)) {
+            writeFullBackupZip(context, zos, data);
+        }
+    }
+
+    private static BackupData buildFullBackupData(Context context, List<Transaction> transactions, List<AssetAccount> assets, List<Goal> goals) {
         if (transactions == null) transactions = new ArrayList<>();
         if (assets == null) assets = new ArrayList<>();
         if (goals == null) goals = new ArrayList<>();
-        Gson gson = new Gson();
-        
+
         BackupData data = new BackupData(transactions, assets, goals);
-        
+
         List<String> expenseCats = CategoryManager.getExpenseCategories(context);
         List<String> incomeCats = CategoryManager.getIncomeCategories(context);
         data.expenseCategories = expenseCats;
@@ -80,7 +148,6 @@ public class BackupManager {
         AssistantConfig config = new AssistantConfig(context);
         BackupData.AssistantConfigData configData = new BackupData.AssistantConfigData();
         configData.enableAutoTrack = config.isEnabled();
-//        configData.enableRefund = config.isRefundEnabled();
         configData.enableAssets = config.isAssetsEnabled();
         configData.defaultAssetId = config.getDefaultAssetId();
         configData.expenseKeywords = config.getExpenseKeywords();
@@ -88,41 +155,519 @@ public class BackupManager {
         configData.weekdayRate = config.getWeekdayOvertimeRate();
         configData.holidayRate = config.getHolidayOvertimeRate();
         configData.monthlyBaseSalary = config.getMonthlyBaseSalary();
-        
         data.assistantConfig = configData;
 
-        // 【新增】保存自动续费列表
         data.renewalList = config.getRenewalList();
 
-        // 【周期记账】保存周期记账规则 & 【多账本 / AA】保存账本与 AA 数据
+        // 完整导出 Room 业务表（周期记账、我的大件、多账本、AA 成员/账单、本机向量学习样本）
         AppDatabase db = AppDatabase.getDatabase(context);
-        List<com.example.budgetapp.database.RecurringRule> recurringRules = db.recurringRuleDao().getAllRulesSync();
-        data.recurringRules = recurringRules;
+        data.recurringRules = db.recurringRuleDao().getAllRulesSync();
         data.bigItems = db.bigItemDao().getAllBigItemsSync();
         data.ledgers = db.ledgerDao().getAllLedgersSync();
         data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
         data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
 
-        // 【修复】携带原始数据类型保存 SharedPreferences
-        SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        Map<String, BackupData.PrefItem> prefsMap = new HashMap<>();
-        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (entry.getValue() != null) {
-                String type = entry.getValue().getClass().getSimpleName();
-                prefsMap.put(entry.getKey(), new BackupData.PrefItem(type, String.valueOf(entry.getValue())));
+        // 导出本机分类向量样本与强纠正记录
+        try {
+            List<BackupData.VectorSampleBackup> vecBackups = new ArrayList<>();
+            for (int vType = 0; vType <= 1; vType++) {
+                List<com.example.budgetapp.database.CategoryVector> list = db.categoryVectorDao().loadByType(vType);
+                if (list == null) continue;
+                for (com.example.budgetapp.database.CategoryVector cv : list) {
+                    if (cv == null || cv.vector == null) continue;
+                    BackupData.VectorSampleBackup dto = new BackupData.VectorSampleBackup();
+                    dto.textHash = cv.textHash;
+                    dto.rawText = cv.rawText;
+                    dto.coreText = cv.coreText;
+                    dto.type = cv.type;
+                    dto.category = cv.category;
+                    dto.subCategory = cv.subCategory;
+                    dto.vectorBase64 = android.util.Base64.encodeToString(cv.vector, android.util.Base64.NO_WRAP);
+                    dto.weight = cv.weight;
+                    dto.hitCount = cv.hitCount;
+                    dto.source = cv.source;
+                    dto.transactionId = cv.transactionId;
+                    dto.modelVersion = cv.modelVersion;
+                    dto.createdAt = cv.createdAt;
+                    dto.lastHitAt = cv.lastHitAt;
+                    vecBackups.add(dto);
+                }
+            }
+            data.vectorSamples = vecBackups;
+        } catch (Throwable t) {
+            Log.w("BackupManager", "导出本机向量样本失败（忽略）", t);
+        }
+
+        // 导出全部应用 SharedPreferences（含隐私配置：AI API Key、多模型预设、提示词、坚果云 WebDAV、无障碍规则、AA 同步等）
+        Set<String> prefNames = collectAllAppPrefNames(context);
+        Map<String, Map<String, BackupData.PrefItem>> allPrefsMap = new HashMap<>();
+        for (String prefName : prefNames) {
+            Map<String, BackupData.PrefItem> serialized = serializeSharedPreferences(context, prefName);
+            if (!serialized.isEmpty()) {
+                allPrefsMap.put(prefName, serialized);
             }
         }
-        data.appPreferences = prefsMap;
+        data.allSharedPreferences = allPrefsMap;
+        // 兼容老版本备份字段
+        data.appPreferences = allPrefsMap.containsKey("app_prefs")
+                ? allPrefsMap.get("app_prefs")
+                : new HashMap<>();
 
-        String jsonString = gson.toJson(data);
-        try (OutputStream outputStream = context.getContentResolver().openOutputStream(uri);
-             ZipOutputStream zos = new ZipOutputStream(outputStream)) {
-            ZipEntry entry = new ZipEntry(JSON_FILE_NAME);
-            zos.putNextEntry(entry);
-            zos.write(jsonString.getBytes(StandardCharsets.UTF_8));
-            zos.closeEntry();
+        // 导出 AI 聊天历史（filesDir/ai_chat_history.json）
+        try {
+            java.io.File chatFile = new java.io.File(context.getFilesDir(), "ai_chat_history.json");
+            if (chatFile.exists() && chatFile.length() > 0 && chatFile.length() < 8 * 1024 * 1024) {
+                byte[] chatBytes = readFileBytes(chatFile);
+                data.aiChatHistoryJson = new String(chatBytes, StandardCharsets.UTF_8);
+            }
+        } catch (Throwable t) {
+            Log.w("BackupManager", "导出 AI 聊天记录失败（忽略）", t);
         }
 
+        return data;
+    }
+
+    private static void writeDataOnlyBackupZip(Context context, ZipOutputStream zos, BackupData data) throws Exception {
+        Gson gson = new Gson();
+        String jsonString = gson.toJson(data);
+        ZipEntry jsonEntry = new ZipEntry(JSON_FILE_NAME);
+        zos.putNextEntry(jsonEntry);
+        zos.write(jsonString.getBytes(StandardCharsets.UTF_8));
+        zos.closeEntry();
+
+        // 打包自定义无障碍规则集（filesDir/a11y_rules_v1.json，体积极小）
+        try {
+            java.io.File a11yFile = new java.io.File(context.getFilesDir(), A11Y_RULES_FILE_NAME);
+            if (a11yFile.exists() && a11yFile.isFile() && a11yFile.length() > 0 && a11yFile.length() < 4 * 1024 * 1024) {
+                ZipEntry ae = new ZipEntry(A11Y_RULES_ENTRY_NAME);
+                zos.putNextEntry(ae);
+                zos.write(readFileBytes(a11yFile));
+                zos.closeEntry();
+            }
+        } catch (Throwable t) {
+            Log.w("BackupManager", "打包无障碍规则集失败（忽略）", t);
+        }
+    }
+
+    private static boolean writeMediaOnlyBackupZip(Context context, ZipOutputStream zos) {
+        boolean hasAny = false;
+        // 打包资产凭证照片（filesDir/asset_photos/*）
+        try {
+            java.io.File photoDir = new java.io.File(context.getFilesDir(), "asset_photos");
+            java.io.File[] photos = photoDir.exists() ? photoDir.listFiles() : null;
+            if (photos != null) {
+                for (java.io.File f : photos) {
+                    if (f == null || !f.isFile() || f.length() <= 0 || f.length() > 15 * 1024 * 1024) continue;
+                    ZipEntry pe = new ZipEntry("media/asset_photos/" + f.getName());
+                    zos.putNextEntry(pe);
+                    zos.write(readFileBytes(f));
+                    zos.closeEntry();
+                    hasAny = true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w("BackupManager", "打包资产照片失败（忽略）", t);
+        }
+
+        // 打包自定义背景壁纸（custom_bg_uri / custom_bg_day_uri / custom_bg_night_uri）
+        try {
+            SharedPreferences appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            for (String key : CUSTOM_BG_KEYS) {
+                String uriStr = appPrefs.getString(key, "");
+                if (TextUtils.isEmpty(uriStr)) continue;
+                byte[] imgBytes = readUriOrFileBytes(context, uriStr);
+                if (imgBytes != null && imgBytes.length > 0 && imgBytes.length <= 20 * 1024 * 1024) {
+                    ZipEntry be = new ZipEntry("media/custom_bg/" + key + ".img");
+                    zos.putNextEntry(be);
+                    zos.write(imgBytes);
+                    zos.closeEntry();
+                    hasAny = true;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w("BackupManager", "打包自定义背景图失败（忽略）", t);
+        }
+        return hasAny;
+    }
+
+    private static void writeFullBackupZip(Context context, ZipOutputStream zos, BackupData data) throws Exception {
+        writeDataOnlyBackupZip(context, zos, data);
+        writeMediaOnlyBackupZip(context, zos);
+    }
+
+    /**
+     * 快速计算媒体文件（资产照片 + 自定义壁纸）的元数据指纹，用于自动同步按需上传媒体包。
+     */
+    private static String computeMediaFingerprint(Context context) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            java.io.File photoDir = new java.io.File(context.getFilesDir(), "asset_photos");
+            java.io.File[] photos = photoDir.exists() ? photoDir.listFiles() : null;
+            if (photos != null && photos.length > 0) {
+                java.util.Arrays.sort(photos, (a, b) -> a.getName().compareTo(b.getName()));
+                for (java.io.File f : photos) {
+                    if (f == null || !f.isFile() || f.length() <= 0 || f.length() > 15 * 1024 * 1024) continue;
+                    sb.append("p:").append(f.getName()).append(':')
+                            .append(f.length()).append(':').append(f.lastModified()).append(';');
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            SharedPreferences appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            for (String key : CUSTOM_BG_KEYS) {
+                String uriStr = appPrefs.getString(key, "");
+                if (TextUtils.isEmpty(uriStr)) continue;
+                sb.append("bg:").append(key).append('=').append(uriStr);
+                try {
+                    if (uriStr.startsWith("/")) {
+                        java.io.File f = new java.io.File(uriStr);
+                        if (f.exists()) sb.append(':').append(f.length()).append(':').append(f.lastModified());
+                    } else {
+                        Uri u = Uri.parse(uriStr);
+                        if ("file".equalsIgnoreCase(u.getScheme()) && u.getPath() != null) {
+                            java.io.File f = new java.io.File(u.getPath());
+                            if (f.exists()) sb.append(':').append(f.length()).append(':').append(f.lastModified());
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                sb.append(';');
+            }
+        } catch (Throwable ignored) {
+        }
+        if (sb.length() == 0) return "";
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format(Locale.US, "%02x", b));
+            }
+            return hex.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString(sb.toString().hashCode());
+        }
+    }
+
+    private static void restoreMediaOnlyZip(Context context, ZipInputStream zis) throws Exception {
+        Map<String, String> restoredCustomBgPaths = new HashMap<>();
+        ZipEntry entry;
+        while ((entry = zis.getNextEntry()) != null) {
+            String name = entry.getName();
+            if (name != null && name.startsWith("media/asset_photos/") && !entry.isDirectory()) {
+                String fileName = new java.io.File(name).getName();
+                if (!TextUtils.isEmpty(fileName)) {
+                    java.io.File dir = new java.io.File(context.getFilesDir(), "asset_photos");
+                    if (!dir.exists()) dir.mkdirs();
+                    writeFileBytes(new java.io.File(dir, fileName), readStreamBytes(zis));
+                }
+            } else if (name != null && name.startsWith("media/custom_bg/") && name.endsWith(".img") && !entry.isDirectory()) {
+                String fileName = new java.io.File(name).getName();
+                String key = fileName.substring(0, fileName.length() - 4);
+                java.io.File dir = new java.io.File(context.getFilesDir(), "custom_bg");
+                if (!dir.exists()) dir.mkdirs();
+                java.io.File outFile = new java.io.File(dir, fileName);
+                writeFileBytes(outFile, readStreamBytes(zis));
+                restoredCustomBgPaths.put(key, Uri.fromFile(outFile).toString());
+            }
+            zis.closeEntry();
+        }
+        if (!restoredCustomBgPaths.isEmpty()) {
+            SharedPreferences.Editor bgEditor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
+            for (Map.Entry<String, String> e : restoredCustomBgPaths.entrySet()) {
+                bgEditor.putString(e.getKey(), e.getValue());
+            }
+            bgEditor.commit();
+        }
+    }
+
+    private static BackupData readAndRestoreFullBackupZip(Context context, ZipInputStream zis, boolean replaceAll) throws Exception {
+        restoreDepth.incrementAndGet();
+        try {
+            return readAndRestoreFullBackupZipInternal(context, zis, replaceAll);
+        } finally {
+            restoreDepth.decrementAndGet();
+        }
+    }
+
+    private static BackupData readAndRestoreFullBackupZipInternal(Context context, ZipInputStream zis, boolean replaceAll) throws Exception {
+        BackupData data = null;
+        Map<String, String> restoredCustomBgPaths = new HashMap<>();
+
+        ZipEntry entry;
+        while ((entry = zis.getNextEntry()) != null) {
+            String name = entry.getName();
+            if (JSON_FILE_NAME.equals(name)) {
+                byte[] jsonBytes = readStreamBytes(zis);
+                String jsonStr = new String(jsonBytes, StandardCharsets.UTF_8);
+                data = new Gson().fromJson(jsonStr, BackupData.class);
+            } else if (A11Y_RULES_ENTRY_NAME.equals(name) && !entry.isDirectory()) {
+                try {
+                    java.io.File outFile = new java.io.File(context.getFilesDir(), A11Y_RULES_FILE_NAME);
+                    writeFileBytes(outFile, readStreamBytes(zis));
+                } catch (Throwable t) {
+                    Log.w("BackupManager", "恢复无障碍规则集失败（忽略）", t);
+                }
+            } else if (name != null && name.startsWith("media/asset_photos/") && !entry.isDirectory()) {
+                String fileName = new java.io.File(name).getName();
+                if (!TextUtils.isEmpty(fileName)) {
+                    java.io.File dir = new java.io.File(context.getFilesDir(), "asset_photos");
+                    if (!dir.exists()) dir.mkdirs();
+                    writeFileBytes(new java.io.File(dir, fileName), readStreamBytes(zis));
+                }
+            } else if (name != null && name.startsWith("media/custom_bg/") && name.endsWith(".img") && !entry.isDirectory()) {
+                String fileName = new java.io.File(name).getName();
+                String key = fileName.substring(0, fileName.length() - 4);
+                java.io.File dir = new java.io.File(context.getFilesDir(), "custom_bg");
+                if (!dir.exists()) dir.mkdirs();
+                java.io.File outFile = new java.io.File(dir, fileName);
+                writeFileBytes(outFile, readStreamBytes(zis));
+                restoredCustomBgPaths.put(key, Uri.fromFile(outFile).toString());
+            }
+            zis.closeEntry();
+        }
+
+        if (data == null) {
+            throw new Exception("无法识别的备份文件：未找到数据文件 " + JSON_FILE_NAME);
+        }
+
+        // 1. 优先恢复 v9 全量 SharedPreferences（含 AI Key、坚果云 WebDAV、模型预设、提示词、无障碍规则、AA 同步、标签/分类等）
+        if (data.allSharedPreferences != null && !data.allSharedPreferences.isEmpty()) {
+            for (Map.Entry<String, Map<String, BackupData.PrefItem>> prefEntry : data.allSharedPreferences.entrySet()) {
+                String prefName = prefEntry.getKey();
+                if (TextUtils.isEmpty(prefName) || isExcludedPrefName(prefName)) continue;
+                restoreSharedPreferences(context, prefName, prefEntry.getValue(), true);
+            }
+        } else {
+            // 兼容 v1~v8 老备份
+            if (data.expenseCategories != null && !data.expenseCategories.isEmpty()) {
+                CategoryManager.saveExpenseCategories(context, data.expenseCategories);
+            }
+            if (data.incomeCategories != null && !data.incomeCategories.isEmpty()) {
+                CategoryManager.saveIncomeCategories(context, data.incomeCategories);
+            }
+            if (data.autoAssetRules != null && !data.autoAssetRules.isEmpty()) {
+                for (String ruleStr : data.autoAssetRules) {
+                    AutoAssetManager.AssetRule rule = AutoAssetManager.AssetRule.fromString(ruleStr);
+                    if (rule != null) AutoAssetManager.addRule(context, rule);
+                }
+            }
+            if (data.assistantConfig != null) {
+                restoreAssistantConfig(context, data.assistantConfig);
+            }
+            if (data.subCategoryMap != null) {
+                for (Map.Entry<String, List<String>> entryMap : data.subCategoryMap.entrySet()) {
+                    CategoryManager.saveSubCategories(context, entryMap.getKey(), entryMap.getValue());
+                }
+            }
+            if (data.renewalList != null) {
+                new AssistantConfig(context).saveRenewalList(data.renewalList);
+            }
+            if (data.appPreferences != null) {
+                restoreSharedPreferences(context, "app_prefs", data.appPreferences, false);
+            }
+        }
+
+        // 2. 若 ZIP 中包含自定义背景壁纸，更新 app_prefs 中的路径指向本机已解压文件（跨设备无缝还原壁纸）
+        if (!restoredCustomBgPaths.isEmpty()) {
+            SharedPreferences.Editor bgEditor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
+            for (Map.Entry<String, String> e : restoredCustomBgPaths.entrySet()) {
+                bgEditor.putString(e.getKey(), e.getValue());
+            }
+            bgEditor.commit();
+        }
+
+        // 3. 恢复 AI 聊天历史
+        if (data.aiChatHistoryJson != null) {
+            try {
+                java.io.File chatFile = new java.io.File(context.getFilesDir(), "ai_chat_history.json");
+                writeFileBytes(chatFile, data.aiChatHistoryJson.getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable t) {
+                Log.w("BackupManager", "恢复 AI 聊天记录失败（忽略）", t);
+            }
+        }
+
+        // 4. 恢复周期记账、我的大件、多账本与本机向量学习样本
+        AppDatabase db = AppDatabase.getDatabase(context);
+        if (data.recurringRules != null) {
+            db.recurringRuleDao().deleteAll();
+            for (com.example.budgetapp.database.RecurringRule rule : data.recurringRules) {
+                if (rule == null) continue;
+                rule.id = 0;
+                db.recurringRuleDao().insert(rule);
+            }
+        }
+        if (data.bigItems != null) {
+            db.bigItemDao().deleteAll();
+            for (com.example.budgetapp.database.BigItem item : data.bigItems) {
+                if (item == null) continue;
+                item.id = 0;
+                db.bigItemDao().insert(item);
+            }
+        }
+        if (data.vectorSamples != null) {
+            try {
+                db.categoryVectorDao().deleteAll();
+                List<com.example.budgetapp.database.CategoryVector> toInsert = new ArrayList<>();
+                for (BackupData.VectorSampleBackup dto : data.vectorSamples) {
+                    if (dto == null || dto.vectorBase64 == null || dto.textHash == null) continue;
+                    byte[] vecBytes = android.util.Base64.decode(dto.vectorBase64, android.util.Base64.NO_WRAP);
+                    com.example.budgetapp.database.CategoryVector cv = new com.example.budgetapp.database.CategoryVector();
+                    cv.textHash = dto.textHash;
+                    cv.rawText = dto.rawText != null ? dto.rawText : "";
+                    cv.coreText = dto.coreText != null ? dto.coreText : "";
+                    cv.type = dto.type;
+                    cv.category = dto.category != null ? dto.category : "";
+                    cv.subCategory = dto.subCategory != null ? dto.subCategory : "";
+                    cv.vector = vecBytes;
+                    cv.weight = dto.weight;
+                    cv.hitCount = dto.hitCount;
+                    cv.source = dto.source;
+                    cv.transactionId = dto.transactionId;
+                    cv.modelVersion = dto.modelVersion != null ? dto.modelVersion : com.example.budgetapp.vector.VectorConfig.MODEL_VERSION;
+                    cv.createdAt = dto.createdAt;
+                    cv.lastHitAt = dto.lastHitAt;
+                    toInsert.add(cv);
+                }
+                if (!toInsert.isEmpty()) {
+                    db.categoryVectorDao().insertAll(toInsert);
+                }
+                com.example.budgetapp.vector.CategoryVectorStore.get(context).invalidateAll();
+            } catch (Throwable t) {
+                Log.w("BackupManager", "恢复本机向量样本失败（忽略）", t);
+            }
+        }
+
+        restoreLedgersAndNormalizeRecords(context, data, replaceAll);
+        com.example.budgetapp.util.LedgerManager.reloadFromPreferences(context);
+        return data;
+    }
+
+    private static Set<String> collectAllAppPrefNames(Context context) {
+        Set<String> names = new HashSet<>();
+        for (String n : KNOWN_PREFS_NAMES) names.add(n);
+        try {
+            java.io.File prefsDir = new java.io.File(context.getApplicationInfo().dataDir, "shared_prefs");
+            java.io.File[] files = prefsDir.exists() ? prefsDir.listFiles() : null;
+            if (files != null) {
+                for (java.io.File f : files) {
+                    String fn = f.getName();
+                    if (fn.endsWith(".xml")) {
+                        String prefName = fn.substring(0, fn.length() - 4);
+                        if (!isExcludedPrefName(prefName)) {
+                            names.add(prefName);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return names;
+    }
+
+    private static boolean isExcludedPrefName(String prefName) {
+        if (TextUtils.isEmpty(prefName)) return true;
+        return prefName.startsWith("demo_backup_")
+                || prefName.startsWith("androidx.")
+                || prefName.startsWith("com.google.")
+                || prefName.startsWith("WebView")
+                || prefName.contains("Firebase");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, BackupData.PrefItem> serializeSharedPreferences(Context context, String prefName) {
+        Map<String, BackupData.PrefItem> map = new HashMap<>();
+        SharedPreferences prefs = context.getSharedPreferences(prefName, Context.MODE_PRIVATE);
+        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            Object val = entry.getValue();
+            if (val == null) continue;
+            if (val instanceof Set) {
+                List<String> list = new ArrayList<>();
+                for (Object elem : (Set<?>) val) {
+                    if (elem != null) list.add(String.valueOf(elem));
+                }
+                map.put(entry.getKey(), new BackupData.PrefItem(list));
+            } else {
+                String type = val.getClass().getSimpleName();
+                map.put(entry.getKey(), new BackupData.PrefItem(type, String.valueOf(val)));
+            }
+        }
+        return map;
+    }
+
+    private static void restoreSharedPreferences(Context context, String prefName, Map<String, BackupData.PrefItem> items, boolean clearFirst) {
+        if (items == null) return;
+        SharedPreferences.Editor editor = context.getSharedPreferences(prefName, Context.MODE_PRIVATE).edit();
+        if (clearFirst) {
+            editor.clear();
+        }
+        for (Map.Entry<String, BackupData.PrefItem> entryMap : items.entrySet()) {
+            String key = entryMap.getKey();
+            BackupData.PrefItem item = entryMap.getValue();
+            if (key == null || item == null) continue;
+            try {
+                if ("StringSet".equals(item.type) && item.stringSet != null) {
+                    editor.putStringSet(key, new HashSet<>(item.stringSet));
+                    continue;
+                }
+                if (item.value == null) continue;
+                switch (item.type == null ? "String" : item.type) {
+                    case "Boolean": editor.putBoolean(key, Boolean.parseBoolean(item.value)); break;
+                    case "Integer": editor.putInt(key, Integer.parseInt(item.value)); break;
+                    case "Float": editor.putFloat(key, Float.parseFloat(item.value)); break;
+                    case "Long": editor.putLong(key, Long.parseLong(item.value)); break;
+                    default: editor.putString(key, item.value); break;
+                }
+            } catch (Exception e) {
+                Log.e("BackupManager", "恢复配置异常: " + prefName + "/" + key, e);
+            }
+        }
+        editor.commit();
+    }
+
+    private static byte[] readFileBytes(java.io.File f) throws java.io.IOException {
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+            return readStreamBytes(fis);
+        }
+    }
+
+    private static byte[] readUriOrFileBytes(Context context, String uriStr) {
+        try {
+            if (uriStr.startsWith("/")) {
+                java.io.File f = new java.io.File(uriStr);
+                if (f.exists() && f.isFile()) return readFileBytes(f);
+                return null;
+            }
+            Uri u = Uri.parse(uriStr);
+            if ("file".equalsIgnoreCase(u.getScheme()) && u.getPath() != null) {
+                java.io.File f = new java.io.File(u.getPath());
+                if (f.exists() && f.isFile()) return readFileBytes(f);
+                return null;
+            }
+            try (InputStream in = context.getContentResolver().openInputStream(u)) {
+                return in != null ? readStreamBytes(in) : null;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] readStreamBytes(InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
+    }
+
+    private static void writeFileBytes(java.io.File outFile, byte[] bytes) throws java.io.IOException {
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+            fos.write(bytes);
+            fos.flush();
+        }
     }
 
 
@@ -155,11 +700,9 @@ public class BackupManager {
             }
         }
 
-        // 使用项目已有的 Apache POI 库读取 Excel
-        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-
-            Sheet sheet = workbook.getSheetAt(0); // 默认读取第一个工作表
+        // 使用轻量级 SimpleExcelReader 读取 Excel（支持 .xlsx 与 .xls）
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+            List<List<String>> rows = SimpleExcelReader.readFirstSheet(inputStream);
             boolean isDataSection = false;
 
             int timeIdx = -1, typeIdx = -1, amountIdx = -1, catIdx = -1, subCatIdx = -1, accountIdx = -1, remarkIdx = -1;
@@ -167,16 +710,16 @@ public class BackupManager {
             SimpleDateFormat sdf1 = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
             SimpleDateFormat sdf2 = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
 
-            for (Row row : sheet) {
-                if (row == null) continue;
+            for (List<String> row : rows) {
+                if (row == null || row.isEmpty()) continue;
 
                 // 1. 寻找表头行，确定各列的索引
                 if (!isDataSection) {
-                    String firstCell = getCellText(row.getCell(0));
+                    String firstCell = SimpleExcelReader.cellAt(row, 0);
                     if ("日期".equals(firstCell) || firstCell.contains("日期")) {
                         isDataSection = true;
-                        for (int i = 0; i < row.getLastCellNum(); i++) {
-                            String header = getCellText(row.getCell(i)).trim();
+                        for (int i = 0; i < row.size(); i++) {
+                            String header = SimpleExcelReader.cellAt(row, i).trim();
                             if ("日期".equals(header)) timeIdx = i;
                             else if ("收支类型".equals(header)) typeIdx = i;
                             else if ("金额".equals(header)) amountIdx = i;
@@ -192,7 +735,7 @@ public class BackupManager {
                 // 2. 解析数据行
                 if (timeIdx == -1 || typeIdx == -1 || amountIdx == -1) continue; // 关键列缺失
 
-                String timeStr = getCellText(row.getCell(timeIdx)).trim();
+                String timeStr = SimpleExcelReader.cellAt(row, timeIdx).trim();
                 if (TextUtils.isEmpty(timeStr) || !timeStr.contains("-")) continue; // 无效时间直接跳过
 
                 Transaction t = new Transaction();
@@ -222,7 +765,7 @@ public class BackupManager {
                 String noteTimePart = noteDateFmt.format(date);
 
                 // 提取备注并拼装记录标识
-                String remarkStr = (remarkIdx != -1) ? getCellText(row.getCell(remarkIdx)).trim() : "";
+                String remarkStr = (remarkIdx != -1) ? SimpleExcelReader.cellAt(row, remarkIdx).trim() : "";
                 t.remark = "";
 
                 // 统一策略：没有备注只保留时间，有备注则加上空格和备注
@@ -233,7 +776,7 @@ public class BackupManager {
                 }
 
                 // 收支类型
-                String typeStr = (typeIdx != -1) ? getCellText(row.getCell(typeIdx)).trim() : "";
+                String typeStr = (typeIdx != -1) ? SimpleExcelReader.cellAt(row, typeIdx).trim() : "";
                 if ("收入".equals(typeStr)) {
                     t.type = 1;
                 } else {
@@ -241,13 +784,13 @@ public class BackupManager {
                 }
 
                 // 金额 (一木支出的金额可能带有负号，取绝对值)
-                String amountStr = getCellText(row.getCell(amountIdx)).replace("¥", "").replace(",", "").trim();
+                String amountStr = SimpleExcelReader.cellAt(row, amountIdx).replace("¥", "").replace(",", "").trim();
                 t.amount = Math.abs(parseDoubleSafe(amountStr));
 
                 // 类别处理
-                String category = (catIdx != -1) ? getCellText(row.getCell(catIdx)).trim() : "";
+                String category = (catIdx != -1) ? SimpleExcelReader.cellAt(row, catIdx).trim() : "";
                 if (TextUtils.isEmpty(category)) category = "其它";
-                String subCategory = (subCatIdx != -1) ? getCellText(row.getCell(subCatIdx)).trim() : "";
+                String subCategory = (subCatIdx != -1) ? SimpleExcelReader.cellAt(row, subCatIdx).trim() : "";
 
                 List<String> targetList = (t.type == 1) ? incCats : expCats;
                 if (!targetList.contains(category)) {
@@ -268,7 +811,7 @@ public class BackupManager {
                 t.subCategory = subCategory;
 
                 // 账户处理
-                String accountName = (accountIdx != -1) ? getCellText(row.getCell(accountIdx)).trim() : "";
+                String accountName = (accountIdx != -1) ? SimpleExcelReader.cellAt(row, accountIdx).trim() : "";
                 if (TextUtils.isEmpty(accountName)) {
                     accountName = "默认账户";
                 }
@@ -495,10 +1038,8 @@ public class BackupManager {
         List<String> incCats = new ArrayList<>(CategoryManager.getIncomeCategories(context));
         Map<String, List<String>> subCatMap = new HashMap<>();
 
-        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-
-            Sheet sheet = workbook.getSheetAt(0);
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+            List<List<String>> rows = SimpleExcelReader.readFirstSheet(inputStream);
             boolean isDataSection = false;
 
             // 小米时间格式示例: 2026-04-23 08:34:15
@@ -507,16 +1048,16 @@ public class BackupManager {
 
             int dateIdx = -1, catIdx = -1, subCatIdx = -1, typeIdx = -1, remarkIdx = -1, amtIdx = -1;
 
-            for (Row row : sheet) {
-                if (row == null) continue;
+            for (List<String> row : rows) {
+                if (row == null || row.isEmpty()) continue;
 
                 // 1. 识别表头
                 if (!isDataSection) {
-                    String firstCell = getCellText(row.getCell(0));
+                    String firstCell = SimpleExcelReader.cellAt(row, 0);
                     if (firstCell.contains("账单日期") || firstCell.contains("记账分类")) {
                         isDataSection = true;
-                        for (int i = 0; i < row.getLastCellNum(); i++) {
-                            String h = getCellText(row.getCell(i)).trim();
+                        for (int i = 0; i < row.size(); i++) {
+                            String h = SimpleExcelReader.cellAt(row, i).trim();
                             if ("账单日期".equals(h)) dateIdx = i;
                             else if ("记账分类".equals(h)) catIdx = i;
                             else if ("分类子类".equals(h)) subCatIdx = i;
@@ -531,7 +1072,7 @@ public class BackupManager {
                 // 2. 解析数据行
                 if (dateIdx == -1 || typeIdx == -1 || amtIdx == -1) continue;
 
-                String dateStr = getCellText(row.getCell(dateIdx)).trim();
+                String dateStr = SimpleExcelReader.cellAt(row, dateIdx).trim();
                 if (TextUtils.isEmpty(dateStr)) continue;
 
                 Transaction t = new Transaction();
@@ -547,7 +1088,7 @@ public class BackupManager {
                 }
 
                 // 提取备注并拼装记录标识
-                String remark = (remarkIdx != -1) ? getCellText(row.getCell(remarkIdx)).trim() : "";
+                String remark = (remarkIdx != -1) ? SimpleExcelReader.cellAt(row, remarkIdx).trim() : "";
                 t.remark = "";
 
                 // 统一策略：没有备注只保留时间，有备注则加上空格和备注
@@ -557,14 +1098,14 @@ public class BackupManager {
                     t.note = noteSdf.format(dateObj) + " " + remark;
                 }
                 // 类型与金额
-                String typeStr = getCellText(row.getCell(typeIdx)).trim();
+                String typeStr = SimpleExcelReader.cellAt(row, typeIdx).trim();
                 t.type = "收入".equals(typeStr) ? 1 : 0;
-                t.amount = Math.abs(parseDoubleSafe(getCellText(row.getCell(amtIdx))));
+                t.amount = Math.abs(parseDoubleSafe(SimpleExcelReader.cellAt(row, amtIdx)));
 
                 // 分类与二级分类
-                String category = getCellText(row.getCell(catIdx)).trim();
+                String category = SimpleExcelReader.cellAt(row, catIdx).trim();
                 if (TextUtils.isEmpty(category)) category = "其它";
-                String subCategory = (subCatIdx != -1) ? getCellText(row.getCell(subCatIdx)).trim() : "";
+                String subCategory = (subCatIdx != -1) ? SimpleExcelReader.cellAt(row, subCatIdx).trim() : "";
 
                 List<String> targetList = (t.type == 1) ? incCats : expCats;
                 if (!targetList.contains(category)) targetList.add(category);
@@ -762,10 +1303,8 @@ public class BackupManager {
             }
         }
 
-        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-
-            Sheet sheet = workbook.getSheetAt(0);
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+            List<List<String>> rows = SimpleExcelReader.readFirstSheet(inputStream);
             boolean isDataSection = false;
 
             // 咔皮记账的日期和时间可能是分开的，需要合并解析
@@ -774,15 +1313,15 @@ public class BackupManager {
 
             int dateIdx = -1, timeIdx = -1, typeIdx = -1, amountIdx = -1, catIdx = -1, subCatIdx = -1, accountIdx = -1, remarkIdx = -1;
 
-            for (Row row : sheet) {
-                if (row == null) continue;
+            for (List<String> row : rows) {
+                if (row == null || row.isEmpty()) continue;
 
                 if (!isDataSection) {
-                    String firstCell = getCellText(row.getCell(0));
+                    String firstCell = SimpleExcelReader.cellAt(row, 0);
                     if (firstCell.contains("日期") || firstCell.contains("收支")) {
                         isDataSection = true;
-                        for (int i = 0; i < row.getLastCellNum(); i++) {
-                            String h = getCellText(row.getCell(i)).trim();
+                        for (int i = 0; i < row.size(); i++) {
+                            String h = SimpleExcelReader.cellAt(row, i).trim();
                             if ("日期".equals(h)) dateIdx = i;
                             else if ("时间".equals(h)) timeIdx = i;
                             else if ("类型".equals(h) || "收支类型".equals(h)) typeIdx = i;
@@ -799,19 +1338,19 @@ public class BackupManager {
                 // 核心必填列
                 if (dateIdx == -1 || amountIdx == -1) continue;
 
-                String dateStr = getCellText(row.getCell(dateIdx)).trim();
+                String dateStr = SimpleExcelReader.cellAt(row, dateIdx).trim();
                 if (TextUtils.isEmpty(dateStr)) continue;
 
-                String timeStr = (timeIdx != -1) ? getCellText(row.getCell(timeIdx)).trim() : "00:00:00";
+                String timeStr = (timeIdx != -1) ? SimpleExcelReader.cellAt(row, timeIdx).trim() : "00:00:00";
 
                 Transaction t = new Transaction();
 
                 // 1. 类型映射
-                String typeStr = (typeIdx != -1) ? getCellText(row.getCell(typeIdx)).trim() : "";
+                String typeStr = (typeIdx != -1) ? SimpleExcelReader.cellAt(row, typeIdx).trim() : "";
                 t.type = "收入".equals(typeStr) ? 1 : 0;
 
                 // 2. 金额映射
-                t.amount = Math.abs(parseDoubleSafe(getCellText(row.getCell(amountIdx))));
+                t.amount = Math.abs(parseDoubleSafe(SimpleExcelReader.cellAt(row, amountIdx)));
 
                 // 3. 时间与记录标识映射
                 // 兼容带斜杠或带横杠的日期格式
@@ -843,7 +1382,7 @@ public class BackupManager {
                 }
 
                 // 提取备注并拼装记录标识
-                String remark = (remarkIdx != -1) ? getCellText(row.getCell(remarkIdx)).trim() : "";
+                String remark = (remarkIdx != -1) ? SimpleExcelReader.cellAt(row, remarkIdx).trim() : "";
                 t.remark = "";
 
                 // 统一策略：没有备注只保留时间，有备注则加上空格和备注
@@ -854,9 +1393,9 @@ public class BackupManager {
                 }
 
                 // 4. 分类映射
-                String category = (catIdx != -1) ? getCellText(row.getCell(catIdx)).trim() : "";
+                String category = (catIdx != -1) ? SimpleExcelReader.cellAt(row, catIdx).trim() : "";
                 if (TextUtils.isEmpty(category)) category = "其它";
-                String subCategory = (subCatIdx != -1) ? getCellText(row.getCell(subCatIdx)).trim() : "";
+                String subCategory = (subCatIdx != -1) ? SimpleExcelReader.cellAt(row, subCatIdx).trim() : "";
 
                 List<String> targetList = (t.type == 1) ? incCats : expCats;
                 if (!targetList.contains(category)) targetList.add(category);
@@ -873,7 +1412,7 @@ public class BackupManager {
                 t.subCategory = subCategory;
 
                 // 5. 账户映射
-                String accountName = (accountIdx != -1) ? getCellText(row.getCell(accountIdx)).trim() : "默认账户";
+                String accountName = (accountIdx != -1) ? SimpleExcelReader.cellAt(row, accountIdx).trim() : "默认账户";
                 if (TextUtils.isEmpty(accountName)) accountName = "默认账户";
 
                 int matchedId = matchAssetId(accountName, allAssets);
@@ -1219,90 +1758,8 @@ public class BackupManager {
     public static BackupData importFromZip(Context context, Uri uri) throws Exception {
          try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
              ZipInputStream zis = new ZipInputStream(inputStream)) {
-
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                if (entry.getName().equals(JSON_FILE_NAME)) {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(zis, StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    Gson gson = new Gson();
-                    BackupData data = gson.fromJson(sb.toString(), BackupData.class);
-
-                    if (data.autoAssetRules != null && !data.autoAssetRules.isEmpty()) {
-                         for (String ruleStr : data.autoAssetRules) {
-                            AutoAssetManager.AssetRule rule = AutoAssetManager.AssetRule.fromString(ruleStr);
-                            if (rule != null) {
-                                AutoAssetManager.addRule(context, rule);
-                            }
-                        }
-                    }
-
-                    if (data.assistantConfig != null) {
-                        restoreAssistantConfig(context, data.assistantConfig);
-                    }
-
-                    if (data.subCategoryMap != null) {
-                        for (Map.Entry<String, List<String>> entryMap : data.subCategoryMap.entrySet()) {
-                            CategoryManager.saveSubCategories(context, entryMap.getKey(), entryMap.getValue());
-                        }
-                    }
-
-                    // 【新增】恢复自动续费列表
-                    if (data.renewalList != null) {
-                        new AssistantConfig(context).saveRenewalList(data.renewalList);
-                    }
-
-                    // 【周期记账】恢复周期记账规则
-                    if (data.recurringRules != null && !data.recurringRules.isEmpty()) {
-                        AppDatabase db = AppDatabase.getDatabase(context);
-                        for (com.example.budgetapp.database.RecurringRule rule : data.recurringRules) {
-                            rule.id = 0; // 重置ID让数据库自动分配
-                            db.recurringRuleDao().insert(rule);
-                        }
-                    }
-                    if (data.bigItems != null && !data.bigItems.isEmpty()) {
-                        AppDatabase db = AppDatabase.getDatabase(context);
-                        for (com.example.budgetapp.database.BigItem item : data.bigItems) {
-                            item.id = 0;
-                            db.bigItemDao().insert(item);
-                        }
-                    }
-
-                    // 【多账本】恢复账本列表并兼容老版本备份（缺省 ledgerId 回落至默认账本 1）
-                    restoreLedgersAndNormalizeRecords(context, data, false);
-
-                    // 【修复】按照原数据类型恢复，防止类型转换异常崩溃
-                    if (data.appPreferences != null) {
-                        SharedPreferences.Editor editor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
-                        for (Map.Entry<String, BackupData.PrefItem> entryMap : data.appPreferences.entrySet()) {
-                            String key = entryMap.getKey();
-                            BackupData.PrefItem item = entryMap.getValue();
-                            if (item == null || item.value == null) continue;
-                            try {
-                                switch (item.type) {
-                                    case "Boolean": editor.putBoolean(key, Boolean.parseBoolean(item.value)); break;
-                                    case "Integer": editor.putInt(key, Integer.parseInt(item.value)); break;
-                                    case "Float": editor.putFloat(key, Float.parseFloat(item.value)); break;
-                                    case "Long": editor.putLong(key, Long.parseLong(item.value)); break;
-                                    default: editor.putString(key, item.value); break;
-                                }
-                            } catch (Exception e) {
-                                Log.e("BackupManager", "恢复配置异常", e);
-                            }
-                        }
-                        editor.apply();
-                        com.example.budgetapp.util.LedgerManager.reloadFromPreferences(context);
-                    }
-
-                    return data;
-                }
-            }
+            return readAndRestoreFullBackupZip(context, zis, true);
         }
-        throw new Exception("无法识别的备份文件：未找到数据文件 " + JSON_FILE_NAME);
     }
 
     // ============================================================================================
@@ -1822,25 +2279,23 @@ public class BackupManager {
             }
         }
 
-        try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-
-            Sheet sheet = workbook.getSheetAt(0);
+        try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+            List<List<String>> rows = SimpleExcelReader.readFirstSheet(inputStream);
             boolean isDataSection = false;
 
-            for (Row row : sheet) {
-                if (row == null) continue;
+            for (List<String> row : rows) {
+                if (row == null || row.isEmpty()) continue;
 
-                String firstColText = getCellText(row.getCell(0));
+                String firstColText = SimpleExcelReader.cellAt(row, 0);
 
                 if (firstColText.contains("交易时间")) {
                     isDataSection = true;
                     continue;
                 }
 
-                if (!isDataSection || row.getLastCellNum() < 7) continue;
+                if (!isDataSection || row.size() < 7) continue;
 
-                String timeStr = getCellText(row.getCell(0));
+                String timeStr = SimpleExcelReader.cellAt(row, 0);
                 if (TextUtils.isEmpty(timeStr) || !timeStr.contains("-")) continue;
 
                 Transaction t = new Transaction();
@@ -1852,9 +2307,9 @@ public class BackupManager {
                     continue;
                 }
                 t.note = timeStr.trim();
-                t.remark = getCellText(row.getCell(2));
+                t.remark = SimpleExcelReader.cellAt(row, 2);
 
-                String typeStr = getCellText(row.getCell(4));
+                String typeStr = SimpleExcelReader.cellAt(row, 4);
                 if ("收入".equals(typeStr)) {
                     t.type = 1;
                 } else if ("支出".equals(typeStr)) {
@@ -1863,10 +2318,10 @@ public class BackupManager {
                     t.type = 0;
                 }
 
-                String amountStr = getCellText(row.getCell(5)).replace("¥", "").replace(",", "").trim();
+                String amountStr = SimpleExcelReader.cellAt(row, 5).replace("¥", "").replace(",", "").trim();
                 t.amount = parseDoubleSafe(amountStr);
 
-                String paymentMethod = getCellText(row.getCell(6)).trim();
+                String paymentMethod = SimpleExcelReader.cellAt(row, 6).trim();
                 int matchedId = matchAssetId(paymentMethod, allAssets);
                 if (matchedId == 0 && !TextUtils.isEmpty(paymentMethod) && !"/".equals(paymentMethod)) {
                     if (newAssetMap.containsKey(paymentMethod)) {
@@ -1885,7 +2340,7 @@ public class BackupManager {
                 }
 
                 // 【修改】获取微信的交易类型(第2列, 索引1)并匹配
-                String rawCategory = getCellText(row.getCell(1)).trim();
+                String rawCategory = SimpleExcelReader.cellAt(row, 1).trim();
                 String[] matchedCat = matchOrCreateCategory(rawCategory, t.type, expCats, incCats, subCatMap);
                 t.category = matchedCat[0];
                 t.subCategory = matchedCat[1];
@@ -1897,25 +2352,6 @@ public class BackupManager {
         data.expenseCategories = expCats;
         data.incomeCategories = incCats;
         return data;
-    }
-
-    // 辅助方法：安全获取 Excel 单元格内容
-    private static String getCellText(Cell cell) {
-        if (cell == null) return "";
-        switch (cell.getCellType()) {
-            case STRING:
-                return cell.getStringCellValue().trim();
-            case NUMERIC:
-                if (DateUtil.isCellDateFormatted(cell)) {
-                    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(cell.getDateCellValue());
-                }
-                // 返回纯数字，避免科学计数法导致的解析问题
-                return String.valueOf(cell.getNumericCellValue());
-            case BOOLEAN:
-                return String.valueOf(cell.getBooleanCellValue());
-            default:
-                return "";
-        }
     }
 
     // 回退使用的原生 CSV 解析方法
@@ -2243,233 +2679,316 @@ public class BackupManager {
     }
 
     // ============================================================================================
-    // WebDAV 备份上传
+    // WebDAV 备份上传（串行互斥 + 临时文件流式传输 + PUT.tmp -> MOVE 原子替换 + 媒体分离按需上传）
     // ============================================================================================
     public static void uploadToWebDAV(Context context, String webdavUrl, String username, String password, List<Transaction> transactions, List<AssetAccount> assets, List<Goal> goals) throws Exception {
-        if (transactions == null) transactions = new ArrayList<>();
-        if (assets == null) assets = new ArrayList<>();
-        if (goals == null) goals = new ArrayList<>();
-        Gson gson = new Gson();
-        BackupData data = new BackupData(transactions, assets, goals);
+        Context appCtx = context.getApplicationContext();
+        uploadToWebDAVInternal(appCtx, webdavUrl, username, password, transactions, assets, goals, false);
+        // 手动上传成功后一并清除脏标记与历史错误
+        appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_WEBDAV_SYNC_DIRTY, false)
+                .remove(KEY_WEBDAV_LAST_ERROR)
+                .apply();
+    }
 
-        List<String> expenseCats = CategoryManager.getExpenseCategories(context);
-        List<String> incomeCats = CategoryManager.getIncomeCategories(context);
-        data.expenseCategories = expenseCats;
-        data.incomeCategories = incomeCats;
+    private static void uploadToWebDAVInternal(
+            Context appCtx,
+            String webdavUrl,
+            String username,
+            String password,
+            List<Transaction> transactions,
+            List<AssetAccount> assets,
+            List<Goal> goals,
+            boolean isAutoSync
+    ) throws Exception {
+        synchronized (UPLOAD_MUTEX) {
+            BackupData data = buildFullBackupData(appCtx, transactions, assets, goals);
 
-        Map<String, List<String>> subMap = new HashMap<>();
-        List<String> allCats = new ArrayList<>(expenseCats);
-        allCats.addAll(incomeCats);
-        for (String parent : allCats) {
-            List<String> subs = CategoryManager.getSubCategories(context, parent);
-            if (subs != null && !subs.isEmpty()) {
-                subMap.put(parent, subs);
+            String dirUrlStr = webdavUrl.trim();
+            if (!dirUrlStr.endsWith("/")) dirUrlStr += "/";
+
+            String auth = username + ":" + password;
+            String encodedAuth = android.util.Base64.encodeToString(
+                    auth.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+
+            // 1. 确保目录存在（同一目录仅首次 MKCOL，减少多余请求）
+            if (!dirUrlStr.equals(lastVerifiedDirUrl)) {
+                ensureWebDavDirectory(dirUrlStr, encodedAuth);
+                lastVerifiedDirUrl = dirUrlStr;
+            }
+
+            // 2. 先将轻量数据包写入本地临时文件，再通过固定长度流式 PUT + MOVE 原子上传（避免大包占堆内存 OOM 或写坏云端文件）
+            java.io.File dataTmpFile = new java.io.File(appCtx.getCacheDir(), "webdav_data_upload_" + System.currentTimeMillis() + ".zip");
+            try {
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(dataTmpFile);
+                     java.io.BufferedOutputStream bos = new java.io.BufferedOutputStream(fos);
+                     ZipOutputStream zos = new ZipOutputStream(bos)) {
+                    writeDataOnlyBackupZip(appCtx, zos, data);
+                }
+                putFileToWebDavAtomic(dirUrlStr, encodedAuth, WEBDAV_DATA_FILE, WEBDAV_DATA_TMP_FILE, dataTmpFile);
+            } finally {
+                if (dataTmpFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    dataTmpFile.delete();
+                }
+            }
+
+            // 3. 媒体文件（壁纸 + 资产照片）独立打包为 budget_media.zip，按指纹变化按需上传，避免每次记账重复上传几十 MB 壁纸
+            SharedPreferences prefs = appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE);
+            String mediaFingerprint = computeMediaFingerprint(appCtx);
+            String lastMediaHash = prefs.getString(KEY_WEBDAV_LAST_MEDIA_HASH, "");
+            boolean shouldUploadMedia = !TextUtils.isEmpty(mediaFingerprint)
+                    && (!isAutoSync || !mediaFingerprint.equals(lastMediaHash));
+
+            if (shouldUploadMedia) {
+                java.io.File mediaTmpFile = new java.io.File(appCtx.getCacheDir(), "webdav_media_upload_" + System.currentTimeMillis() + ".zip");
+                try {
+                    boolean hasMediaEntries;
+                    try (java.io.FileOutputStream fos = new java.io.FileOutputStream(mediaTmpFile);
+                         java.io.BufferedOutputStream bos = new java.io.BufferedOutputStream(fos);
+                         ZipOutputStream zos = new ZipOutputStream(bos)) {
+                        hasMediaEntries = writeMediaOnlyBackupZip(appCtx, zos);
+                    }
+                    if (hasMediaEntries && mediaTmpFile.length() > 0) {
+                        putFileToWebDavAtomic(dirUrlStr, encodedAuth, WEBDAV_MEDIA_FILE, WEBDAV_MEDIA_TMP_FILE, mediaTmpFile);
+                        prefs.edit().putString(KEY_WEBDAV_LAST_MEDIA_HASH, mediaFingerprint).apply();
+                    }
+                } catch (Exception mediaEx) {
+                    if (!isAutoSync) {
+                        throw mediaEx;
+                    }
+                    // 自动同步时核心数据包已安全落盘，媒体包失败仅记日志，下次指纹仍不同会自动重试
+                    Log.w("BackupManager", "WebDAV 媒体包自动同步失败（核心数据已同步）: " + mediaEx.getMessage());
+                } finally {
+                    if (mediaTmpFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        mediaTmpFile.delete();
+                    }
+                }
             }
         }
-        data.subCategoryMap = subMap;
+    }
 
-        List<AutoAssetManager.AssetRule> rules = AutoAssetManager.getRules(context);
-        List<String> ruleStrings = new ArrayList<>();
-        for (AutoAssetManager.AssetRule rule : rules) {
-            ruleStrings.add(rule.toString());
-        }
-        data.autoAssetRules = ruleStrings;
-
-        AssistantConfig config = new AssistantConfig(context);
-        BackupData.AssistantConfigData configData = new BackupData.AssistantConfigData();
-        configData.enableAutoTrack = config.isEnabled();
-        configData.enableAssets = config.isAssetsEnabled();
-        configData.defaultAssetId = config.getDefaultAssetId();
-        configData.expenseKeywords = config.getExpenseKeywords();
-        configData.incomeKeywords = config.getIncomeKeywords();
-        configData.weekdayRate = config.getWeekdayOvertimeRate();
-        configData.holidayRate = config.getHolidayOvertimeRate();
-        configData.monthlyBaseSalary = config.getMonthlyBaseSalary();
-
-        data.assistantConfig = configData;
-        data.renewalList = config.getRenewalList();
-
-        // 【多账本 / AA & 周期记账】同步导出账本列表、AA 数据与周期规则
-        AppDatabase db = AppDatabase.getDatabase(context);
-        data.ledgers = db.ledgerDao().getAllLedgersSync();
-        data.aaMembers = db.aaLedgerDao().getAllMembersGlobalSync();
-        data.aaExpenses = db.aaLedgerDao().getAllExpensesGlobalSync();
-        data.recurringRules = db.recurringRuleDao().getAllRulesSync();
-        data.bigItems = db.bigItemDao().getAllBigItemsSync();
-
-        SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
-        Map<String, BackupData.PrefItem> prefsMap = new HashMap<>();
-        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-            if (entry.getValue() != null) {
-                String type = entry.getValue().getClass().getSimpleName();
-                prefsMap.put(entry.getKey(), new BackupData.PrefItem(type, String.valueOf(entry.getValue())));
-            }
-        }
-        data.appPreferences = prefsMap;
-
-        String jsonString = gson.toJson(data);
-
-        // 1. 构建目录 URL 和 Basic 认证
-        String dirUrlStr = webdavUrl;
-        if (!dirUrlStr.endsWith("/")) dirUrlStr += "/";
-
-        String auth = username + ":" + password;
-        String encodedAuth = android.util.Base64.encodeToString(auth.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
-
-        // 2. [新增] 尝试自动创建目标文件夹 (MKCOL)
-        // 解决坚果云等网盘在目标文件夹不存在时直接 PUT 会报 404 / 409 的问题
+    private static void ensureWebDavDirectory(String dirUrlStr, String encodedAuth) {
+        java.net.HttpURLConnection dirConn = null;
         try {
             java.net.URL dirUrl = new java.net.URL(dirUrlStr);
-            java.net.HttpURLConnection dirConn = (java.net.HttpURLConnection) dirUrl.openConnection();
+            dirConn = (java.net.HttpURLConnection) dirUrl.openConnection();
             dirConn.setRequestMethod("MKCOL");
             dirConn.setRequestProperty("Authorization", "Basic " + encodedAuth);
             dirConn.setConnectTimeout(5000);
             dirConn.setReadTimeout(5000);
-            dirConn.getResponseCode(); // 执行请求
-            dirConn.disconnect();
+            dirConn.getResponseCode();
+        } catch (Exception ignored) {
+            // 目录已存在时服务器通常返回 405 Method Not Allowed，属正常现象
+        } finally {
+            if (dirConn != null) dirConn.disconnect();
+        }
+    }
+
+    /**
+     * 原子上传单个文件到 WebDAV：
+     * 1) 流式 PUT 到 .tmp 临时文件；
+     * 2) 发送 WebDAV MOVE (Overwrite: T) 原子替换为正式文件；
+     * 3) 若服务器不支持 MOVE（405/501/400/403），自动回退直接 PUT 正式文件并清理 .tmp。
+     */
+    private static void putFileToWebDavAtomic(
+            String dirUrlStr,
+            String encodedAuth,
+            String targetFileName,
+            String tmpFileName,
+            java.io.File localFile
+    ) throws Exception {
+        String tmpUrlStr = dirUrlStr + tmpFileName;
+        String targetUrlStr = dirUrlStr + targetFileName;
+
+        int putCode = executeStreamingPut(tmpUrlStr, encodedAuth, localFile);
+        if (putCode == 404 || putCode == 409) {
+            // 可能远端目录被删除，重做一次 MKCOL 后重试
+            lastVerifiedDirUrl = null;
+            ensureWebDavDirectory(dirUrlStr, encodedAuth);
+            lastVerifiedDirUrl = dirUrlStr;
+            putCode = executeStreamingPut(tmpUrlStr, encodedAuth, localFile);
+        }
+        checkWebDavResponseCode(putCode, "上传临时文件");
+
+        int moveCode = executeWebDavMove(tmpUrlStr, targetUrlStr, encodedAuth);
+        if (moveCode >= 200 && moveCode < 300) {
+            return;
+        }
+        // 部分轻量化 WebDAV 服务端不支持 MOVE，自动回退直接 PUT 覆盖正式文件
+        if (moveCode == 405 || moveCode == 501 || moveCode == 400 || moveCode == 403 || moveCode == 502) {
+            Log.w("BackupManager", "WebDAV MOVE 返回 " + moveCode + "，回退直接 PUT 覆盖 " + targetFileName);
+            int fallbackCode = executeStreamingPut(targetUrlStr, encodedAuth, localFile);
+            checkWebDavResponseCode(fallbackCode, "上传备份文件");
+            deleteWebDavFileBestEffort(tmpUrlStr, encodedAuth);
+            return;
+        }
+        checkWebDavResponseCode(moveCode, "替换正式备份文件");
+    }
+
+    private static int executeStreamingPut(String fileUrlStr, String encodedAuth, java.io.File localFile) throws Exception {
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(fileUrlStr);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setDoOutput(true);
+            conn.setRequestMethod("PUT");
+            conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
+            conn.setRequestProperty("Content-Type", "application/zip");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            long length = localFile.length();
+            if (length >= 0) {
+                conn.setFixedLengthStreamingMode(length);
+            }
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(localFile);
+                 OutputStream out = conn.getOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = fis.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+            }
+            return conn.getResponseCode();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static int executeWebDavMove(String srcUrlStr, String destUrlStr, String encodedAuth) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(srcUrlStr);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("MOVE");
+            conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
+            conn.setRequestProperty("Destination", destUrlStr);
+            conn.setRequestProperty("Overwrite", "T");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            return conn.getResponseCode();
         } catch (Exception e) {
-            // 忽略异常：如果目录已存在，服务器通常会报 405 Method Not Allowed，这属于正常情况
+            Log.w("BackupManager", "WebDAV MOVE 异常: " + e.getMessage());
+            return 405;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
+    }
 
-        // 3. 构建文件的完整上传 URL
-        String fileUrlStr = dirUrlStr + "budget_backup.zip";
-        java.net.URL url = new java.net.URL(fileUrlStr);
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-
-        // 4. 配置 HTTP PUT 请求
-        conn.setDoOutput(true);
-        conn.setRequestMethod("PUT");
-        conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
-        conn.setRequestProperty("Content-Type", "application/zip");
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
-
-        // 5. 将数据打包成 ZIP 流并直接写入网络连接
-        try (OutputStream out = conn.getOutputStream();
-             ZipOutputStream zos = new ZipOutputStream(out)) {
-            ZipEntry entry = new ZipEntry(JSON_FILE_NAME);
-            zos.putNextEntry(entry);
-            zos.write(jsonString.getBytes(StandardCharsets.UTF_8));
-            zos.closeEntry();
+    private static void deleteWebDavFileBestEffort(String fileUrlStr, String encodedAuth) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(fileUrlStr);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("DELETE");
+            conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.getResponseCode();
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
         }
+    }
 
-        // 6. 检查服务器响应码，提供更精准的错误提示
-        int responseCode = conn.getResponseCode();
+    private static void checkWebDavResponseCode(int responseCode, String actionLabel) throws Exception {
         if (responseCode == 404 || responseCode == 409) {
             throw new Exception("服务器返回 " + responseCode + "。请检查 WebDAV 地址是否拼写错误，或手动前往网盘新建该文件夹。");
         } else if (responseCode == 401) {
             throw new Exception("账号或密码(授权码)错误，服务器拒绝访问 (401)。");
+        } else if (responseCode == 423) {
+            throw new Exception("云端文件被锁定 (423)，请稍后重试。");
+        } else if (responseCode == 429) {
+            throw new Exception("WebDAV 请求过于频繁被限流 (429)，请稍后重试。");
+        } else if (responseCode == 507) {
+            throw new Exception("网盘空间或月度上传流量不足 (507)。");
         } else if (responseCode < 200 || responseCode >= 300) {
-            throw new Exception("服务器返回错误状态码: " + responseCode + " - " + conn.getResponseMessage());
+            throw new Exception(actionLabel + "失败，服务器返回状态码: " + responseCode);
         }
     }
 
     // ============================================================================================
-    // WebDAV 备份下载与同步
+    // WebDAV 备份下载与同步（兼容老版单文件包 & 新版数据/媒体分离包）
     // ============================================================================================
     public static BackupData downloadFromWebDAV(Context context, String webdavUrl, String username, String password) throws Exception {
-        String targetUrl = webdavUrl;
-        if (!targetUrl.endsWith("/")) targetUrl += "/";
-        targetUrl += "budget_backup.zip"; // 下载固定的备份文件名
+        Context appCtx = context.getApplicationContext();
+        String dirUrlStr = webdavUrl.trim();
+        if (!dirUrlStr.endsWith("/")) dirUrlStr += "/";
+        String targetUrl = dirUrlStr + WEBDAV_DATA_FILE;
 
-        java.net.URL url = new java.net.URL(targetUrl);
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
-
-        // 1. 配置 HTTP GET 请求和 Basic 认证
-        conn.setRequestMethod("GET");
         String auth = username + ":" + password;
-        String encodedAuth = android.util.Base64.encodeToString(auth.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
-        conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
+        String encodedAuth = android.util.Base64.encodeToString(
+                auth.getBytes(StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
 
-        // 2. 检查服务器响应码
-        int responseCode = conn.getResponseCode();
-        if (responseCode == 404) {
-            throw new Exception("服务器上找不到备份文件，请先在其他设备上执行“上传数据”。");
-        } else if (responseCode < 200 || responseCode >= 300) {
-            throw new Exception("服务器返回错误状态码: " + responseCode + " - " + conn.getResponseMessage());
+        BackupData restoredData;
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(targetUrl);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("Authorization", "Basic " + encodedAuth);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+
+            int responseCode = conn.getResponseCode();
+            if (responseCode == 404) {
+                throw new Exception("服务器上找不到备份文件，请先在其他设备上执行“上传数据”。");
+            } else if (responseCode == 401) {
+                throw new Exception("账号或密码(授权码)错误，服务器拒绝访问 (401)。");
+            } else if (responseCode < 200 || responseCode >= 300) {
+                throw new Exception("服务器返回错误状态码: " + responseCode + " - " + conn.getResponseMessage());
+            }
+
+            try (InputStream inputStream = conn.getInputStream();
+                 ZipInputStream zis = new ZipInputStream(inputStream)) {
+                restoredData = readAndRestoreFullBackupZip(appCtx, zis, true);
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
         }
 
-        // 3. 将网络流转为 ZIP 流并解析内部的 JSON 文件
-        try (InputStream inputStream = conn.getInputStream();
-             ZipInputStream zis = new ZipInputStream(inputStream)) {
-
-            ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                if (entry.getName().equals(JSON_FILE_NAME)) {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(zis, StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    Gson gson = new Gson();
-                    BackupData data = gson.fromJson(sb.toString(), BackupData.class);
-
-                    // --- 开始恢复应用配置 ---
-                    // 【新增】恢复一级支出分类
-                    if (data.expenseCategories != null && !data.expenseCategories.isEmpty()) {
-                        CategoryManager.saveExpenseCategories(context, data.expenseCategories);
-                    }
-
-                    // 【新增】恢复一级收入分类
-                    if (data.incomeCategories != null && !data.incomeCategories.isEmpty()) {
-                        CategoryManager.saveIncomeCategories(context, data.incomeCategories);
-                    }
-
-                    if (data.autoAssetRules != null && !data.autoAssetRules.isEmpty()) {
-                        for (String ruleStr : data.autoAssetRules) {
-                            AutoAssetManager.AssetRule rule = AutoAssetManager.AssetRule.fromString(ruleStr);
-                            if (rule != null) {
-                                AutoAssetManager.addRule(context, rule);
-                            }
-                        }
-                    }
-
-                    if (data.assistantConfig != null) {
-                        restoreAssistantConfig(context, data.assistantConfig);
-                    }
-
-                    if (data.subCategoryMap != null) {
-                        for (Map.Entry<String, List<String>> entryMap : data.subCategoryMap.entrySet()) {
-                            CategoryManager.saveSubCategories(context, entryMap.getKey(), entryMap.getValue());
-                        }
-                    }
-
-                    if (data.renewalList != null) {
-                        new AssistantConfig(context).saveRenewalList(data.renewalList);
-                    }
-
-                    // 【多账本】恢复账本列表并兼容老版本备份（缺省 ledgerId 回落至默认账本 1）
-                    restoreLedgersAndNormalizeRecords(context, data, true);
-
-                    if (data.appPreferences != null) {
-                        SharedPreferences.Editor editor = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit();
-                        for (Map.Entry<String, BackupData.PrefItem> entryMap : data.appPreferences.entrySet()) {
-                            String key = entryMap.getKey();
-                            BackupData.PrefItem item = entryMap.getValue();
-                            if (item == null || item.value == null) continue;
-                            try {
-                                switch (item.type) {
-                                    case "Boolean": editor.putBoolean(key, Boolean.parseBoolean(item.value)); break;
-                                    case "Integer": editor.putInt(key, Integer.parseInt(item.value)); break;
-                                    case "Float": editor.putFloat(key, Float.parseFloat(item.value)); break;
-                                    case "Long": editor.putLong(key, Long.parseLong(item.value)); break;
-                                    default: editor.putString(key, item.value); break;
-                                }
-                            } catch (Exception e) {
-                                Log.e("BackupManager", "恢复配置异常", e);
-                            }
-                        }
-                        editor.apply();
-                        com.example.budgetapp.util.LedgerManager.reloadFromPreferences(context);
-                    }
-                    return data; // 返回解析后的数据供数据库操作
+        // 尝试同步下载新版独立的媒体包（若为老版单文件备份返回 404，静默忽略）
+        java.net.HttpURLConnection mediaConn = null;
+        try {
+            java.net.URL mediaUrl = new java.net.URL(dirUrlStr + WEBDAV_MEDIA_FILE);
+            mediaConn = (java.net.HttpURLConnection) mediaUrl.openConnection();
+            mediaConn.setRequestMethod("GET");
+            mediaConn.setRequestProperty("Authorization", "Basic " + encodedAuth);
+            mediaConn.setConnectTimeout(15000);
+            mediaConn.setReadTimeout(60000);
+            int mediaCode = mediaConn.getResponseCode();
+            if (mediaCode >= 200 && mediaCode < 300) {
+                restoreDepth.incrementAndGet();
+                try (InputStream mis = mediaConn.getInputStream();
+                     ZipInputStream mzis = new ZipInputStream(mis)) {
+                    restoreMediaOnlyZip(appCtx, mzis);
+                } finally {
+                    restoreDepth.decrementAndGet();
+                }
+                String mediaHash = computeMediaFingerprint(appCtx);
+                if (!TextUtils.isEmpty(mediaHash)) {
+                    appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString(KEY_WEBDAV_LAST_MEDIA_HASH, mediaHash)
+                            .apply();
                 }
             }
+        } catch (Throwable t) {
+            Log.w("BackupManager", "下载 WebDAV 媒体包失败或不存在（忽略）: " + t.getMessage());
+        } finally {
+            if (mediaConn != null) mediaConn.disconnect();
         }
-        throw new Exception("备份文件中未找到有效的数据。");
+
+        // 同步恢复后清理待同步脏标记与错误记录
+        appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_WEBDAV_SYNC_DIRTY, false)
+                .remove(KEY_WEBDAV_LAST_ERROR)
+                .apply();
+        return restoredData;
     }
 
     /**
@@ -2619,57 +3138,189 @@ public class BackupManager {
     }
 
     // ============================================================================================
-    // WebDAV 自动同步辅助方法
+    // WebDAV 自动同步辅助方法（3 秒防抖合并 + 单线程串行队列 + 失败退避重试 + 脏标记补偿 + 空库保护）
     // ============================================================================================
-    
+
+    /**
+     * 在恢复/导入等批量写入期间临时抑制自动上传，避免残缺状态反向覆盖云端备份。
+     */
+    public static void runWithAutoSyncSuppressed(Runnable action) {
+        if (action == null) return;
+        restoreDepth.incrementAndGet();
+        try {
+            action.run();
+        } finally {
+            restoreDepth.decrementAndGet();
+        }
+    }
+
     /**
      * 触发 WebDAV 自动上传（如果已启用自动同步）
-     * 此方法会在后台线程执行，不会阻塞主线程
-     * 
-     * @param context 上下文
+     * - 自动转为 ApplicationContext，避免持有 Activity 导致内存泄漏；
+     * - 3 秒防抖合并连续操作（如批量入账、连改分类），避免并发 PUT 竞态丢单和限流；
+     * - 先写入持久化脏标记，断网/进程被杀后下次回到前台自动补传。
      */
     public static void triggerAutoUploadIfEnabled(Context context) {
-        if (com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) {
+        if (context == null) return;
+        if (restoreDepth.get() > 0) return;
+
+        final Context appCtx = context.getApplicationContext();
+        if (com.example.budgetapp.util.DemoModeManager.isDemoMode(appCtx)) {
             return; // 演示模式下禁止自动上传，避免覆盖云端真实备份
         }
-        SharedPreferences prefs = context.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE);
-        boolean autoSyncEnabled = prefs.getBoolean("webdav_auto_sync", false);
-        
-        if (!autoSyncEnabled) {
-            return; // 自动同步未启用，直接返回
+        SharedPreferences prefs = appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("webdav_auto_sync", false)) {
+            return;
         }
-        
         String url = prefs.getString("webdav_url", "");
         String username = prefs.getString("webdav_username", "");
         String password = prefs.getString("webdav_password", "");
-        
         if (url.isEmpty() || username.isEmpty() || password.isEmpty()) {
-            return; // 配置不完整，直接返回
+            return;
         }
-        
-        // 在后台线程执行上传
-        new Thread(() -> {
-            try {
-                com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(context);
-                
-                // 获取需要备份的数据
-                List<com.example.budgetapp.database.Transaction> transactions = db.transactionDao().getAllTransactionsSync();
-                List<com.example.budgetapp.database.AssetAccount> assets = db.assetAccountDao().getAllAssetsSync();
-                List<com.example.budgetapp.database.Goal> goals = db.goalDao().getAllGoalsSync();
-                
-                // 执行上传
-                uploadToWebDAV(context, url, username, password, transactions, assets, goals);
-                
-                // 保存备份时间
-                prefs.edit()
-                        .putLong("webdav_last_backup_time", System.currentTimeMillis())
-                        .apply();
-                
-                Log.d("BackupManager", "WebDAV 自动上传成功");
-            } catch (Exception e) {
-                Log.e("BackupManager", "WebDAV 自动上传失败: " + e.getMessage(), e);
-                // 静默失败，不打扰用户
+
+        // 先落盘脏标记，保证断网或后台被杀后下次启动能补传
+        prefs.edit().putBoolean(KEY_WEBDAV_SYNC_DIRTY, true).apply();
+        autoSyncRetryCount.set(0);
+
+        scheduleAutoUpload(appCtx, AUTO_SYNC_DEBOUNCE_MS);
+    }
+
+    /**
+     * 在应用回到前台时调用：若上次自动同步因断网或后台被杀未完成（存在脏标记），自动补传一次。
+     */
+    public static void flushPendingAutoUploadIfNeeded(Context context) {
+        if (context == null) return;
+        if (restoreDepth.get() > 0) return;
+
+        final Context appCtx = context.getApplicationContext();
+        if (com.example.budgetapp.util.DemoModeManager.isDemoMode(appCtx)) {
+            return;
+        }
+        SharedPreferences prefs = appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("webdav_auto_sync", false)) {
+            return;
+        }
+        if (!prefs.getBoolean(KEY_WEBDAV_SYNC_DIRTY, false)) {
+            return;
+        }
+        String url = prefs.getString("webdav_url", "");
+        String username = prefs.getString("webdav_username", "");
+        String password = prefs.getString("webdav_password", "");
+        if (url.isEmpty() || username.isEmpty() || password.isEmpty()) {
+            return;
+        }
+        autoSyncRetryCount.set(0);
+        scheduleAutoUpload(appCtx, 1500L);
+    }
+
+    private static void scheduleAutoUpload(Context appCtx, long delayMs) {
+        synchronized (AUTO_SYNC_LOCK) {
+            if (isAutoUploading.get()) {
+                // 当前已有上传在执行：标记结束后补跑一轮最新快照，不并发开启新线程
+                hasPendingAfterUpload.set(true);
+                return;
             }
-        }).start();
+            if (pendingAutoSyncTask != null && !pendingAutoSyncTask.isDone()) {
+                pendingAutoSyncTask.cancel(false);
+            }
+            pendingAutoSyncTask = AUTO_SYNC_SCHEDULER.schedule(
+                    () -> executeAutoUpload(appCtx),
+                    delayMs,
+                    TimeUnit.MILLISECONDS
+            );
+        }
+    }
+
+    private static void executeAutoUpload(Context appCtx) {
+        if (restoreDepth.get() > 0) return;
+        if (com.example.budgetapp.util.DemoModeManager.isDemoMode(appCtx)) return;
+
+        SharedPreferences prefs = appCtx.getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("webdav_auto_sync", false)) return;
+
+        String url = prefs.getString("webdav_url", "");
+        String username = prefs.getString("webdav_username", "");
+        String password = prefs.getString("webdav_password", "");
+        if (url.isEmpty() || username.isEmpty() || password.isEmpty()) return;
+
+        if (!isAutoUploading.compareAndSet(false, true)) {
+            hasPendingAfterUpload.set(true);
+            return;
+        }
+
+        try {
+            AppDatabase db = AppDatabase.getDatabase(appCtx);
+            List<Transaction> transactions = db.transactionDao().getAllTransactionsSync();
+            List<AssetAccount> assets = db.assetAccountDao().getAllAssetsSync();
+            List<Goal> goals = db.goalDao().getAllGoalsSync();
+
+            // 空库防误覆盖保护：云端已有历史备份且本地三张核心表全空时，禁止自动同步覆盖云端
+            boolean isLocalEmpty = (transactions == null || transactions.isEmpty())
+                    && (assets == null || assets.isEmpty())
+                    && (goals == null || goals.isEmpty());
+            long lastBackupTime = prefs.getLong("webdav_last_backup_time", 0L);
+            if (isLocalEmpty && lastBackupTime > 0L) {
+                Log.w("BackupManager", "检测到本地核心数据为空且云端存在历史备份，已跳过自动上传以防误覆盖");
+                prefs.edit()
+                        .putBoolean(KEY_WEBDAV_SYNC_DIRTY, false)
+                        .putString(KEY_WEBDAV_LAST_ERROR, "已拦截空数据自动覆盖（如需覆盖请手动上传）")
+                        .apply();
+                return;
+            }
+
+            uploadToWebDAVInternal(appCtx, url, username, password, transactions, assets, goals, true);
+
+            prefs.edit()
+                    .putLong("webdav_last_backup_time", System.currentTimeMillis())
+                    .putBoolean(KEY_WEBDAV_SYNC_DIRTY, false)
+                    .remove(KEY_WEBDAV_LAST_ERROR)
+                    .apply();
+            autoSyncRetryCount.set(0);
+            Log.d("BackupManager", "WebDAV 自动上传成功");
+        } catch (Exception e) {
+            String errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            Log.e("BackupManager", "WebDAV 自动上传失败: " + errMsg, e);
+            prefs.edit()
+                    .putBoolean(KEY_WEBDAV_SYNC_DIRTY, true)
+                    .putString(KEY_WEBDAV_LAST_ERROR, errMsg)
+                    .apply();
+
+            int retryIdx = autoSyncRetryCount.getAndIncrement();
+            if (retryIdx < AUTO_SYNC_RETRY_DELAYS_MS.length) {
+                long retryDelay = AUTO_SYNC_RETRY_DELAYS_MS[retryIdx];
+                Log.d("BackupManager", "将在 " + (retryDelay / 1000L) + " 秒后重试 WebDAV 自动上传 (#" + (retryIdx + 1) + ")");
+                synchronized (AUTO_SYNC_LOCK) {
+                    if (pendingAutoSyncTask != null && !pendingAutoSyncTask.isDone()) {
+                        pendingAutoSyncTask.cancel(false);
+                    }
+                    pendingAutoSyncTask = AUTO_SYNC_SCHEDULER.schedule(
+                            () -> executeAutoUpload(appCtx),
+                            retryDelay,
+                            TimeUnit.MILLISECONDS
+                    );
+                }
+            }
+        } finally {
+            isAutoUploading.set(false);
+            if (hasPendingAfterUpload.getAndSet(false)) {
+                scheduleAutoUpload(appCtx, 1000L);
+            }
+        }
+    }
+
+    public static boolean isAutoSyncDirty(Context context) {
+        if (context == null) return false;
+        return context.getApplicationContext()
+                .getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_WEBDAV_SYNC_DIRTY, false);
+    }
+
+    public static String getLastAutoSyncError(Context context) {
+        if (context == null) return "";
+        String err = context.getApplicationContext()
+                .getSharedPreferences(WEBDAV_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_WEBDAV_LAST_ERROR, "");
+        return err != null ? err : "";
     }
 }

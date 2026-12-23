@@ -154,7 +154,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                                 // 2. 执行数据库覆盖操作
                                 com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
 
-                                db.runInTransaction(() -> {
+                                BackupManager.runWithAutoSyncSuppressed(() -> db.runInTransaction(() -> {
                                     // 1. 清理旧数据
                                     db.transactionDao().deleteAll();
                                     db.goalDao().deleteAll(); // 清理旧目标
@@ -182,7 +182,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                                     if (data.goals != null && !data.goals.isEmpty()) {
                                         db.goalDao().insertAll(data.goals);
                                     }
-                                });
+                                }));
 
                                 // 3. 成功后切回主线程更新 UI
                                 runOnUiThread(() -> {
@@ -239,7 +239,10 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                 .putBoolean(KEY_AUTO_SYNC, switchAutoSync.isChecked())
                 .apply();
 
-        Toast.makeText(this, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show();
+        String tip = url.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
+                ? "WebDAV 配置已保存（建议改用 https:// 以保护隐私）"
+                : "WebDAV 配置已保存";
+        Toast.makeText(this, tip, Toast.LENGTH_SHORT).show();
         // 移除了 finish()，允许用户保存后停留在当前页面继续点击"上传"或"同步"
     }
 
@@ -255,30 +258,34 @@ public class WebdavSettingsActivity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
         long lastBackupTime = prefs.getLong(KEY_LAST_BACKUP_TIME, 0);
         
-        if (lastBackupTime == 0) {
-            tvLastBackupTime.setText("暂无备份记录");
-            return;
-        }
-        
-        long currentTime = System.currentTimeMillis();
-        long diffMillis = currentTime - lastBackupTime;
-        
-        // 转换为分钟
-        long diffMinutes = diffMillis / (1000 * 60);
-        
         String timeText;
-        if (diffMinutes < 1) {
-            timeText = "上次备份：刚刚";
-        } else if (diffMinutes < 60) {
-            timeText = "上次备份：" + diffMinutes + " 分钟前";
-        } else if (diffMinutes < 1440) { // 小于24小时
-            long diffHours = diffMinutes / 60;
-            timeText = "上次备份：" + diffHours + " 小时前";
+        if (lastBackupTime == 0) {
+            timeText = "暂无备份记录";
         } else {
-            long diffDays = diffMinutes / 1440;
-            timeText = "上次备份：" + diffDays + " 天前";
+            long currentTime = System.currentTimeMillis();
+            long diffMillis = currentTime - lastBackupTime;
+            long diffMinutes = diffMillis / (1000 * 60);
+            if (diffMinutes < 1) {
+                timeText = "上次备份：刚刚";
+            } else if (diffMinutes < 60) {
+                timeText = "上次备份：" + diffMinutes + " 分钟前";
+            } else if (diffMinutes < 1440) { // 小于24小时
+                long diffHours = diffMinutes / 60;
+                timeText = "上次备份：" + diffHours + " 小时前";
+            } else {
+                long diffDays = diffMinutes / 1440;
+                timeText = "上次备份：" + diffDays + " 天前";
+            }
         }
-        
+        boolean dirty = BackupManager.isAutoSyncDirty(this);
+        String err = BackupManager.getLastAutoSyncError(this);
+        if (!err.isEmpty() && dirty) {
+            timeText += " · 上次同步失败：" + err;
+        } else if (dirty) {
+            timeText += " · 有未同步改动";
+        } else if (!err.isEmpty()) {
+            timeText += " · " + err;
+        }
         tvLastBackupTime.setText(timeText);
     }
 }

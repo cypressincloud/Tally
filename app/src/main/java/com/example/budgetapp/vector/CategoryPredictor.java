@@ -202,14 +202,9 @@ public final class CategoryPredictor {
                 float anchorScore = dotNormalized(anchor, q);
                 if (anchorScore < 0) anchorScore = 0;
                 if (samplePart <= 0f) {
-                    // 预训练种子兜底禁止纯锚点零样本硬猜；仅本机库保留该行为
-                    if (isSeedFallback) {
-                        score = 0f;
-                    } else {
-                        // 该分类一条样本都没有 → 纯锚点零样本分类。
-                        // 不能套用 γ 加权，否则 0.25×anchor 会被直接打到阈值以下。
-                        score = anchorScore * 0.9f;
-                    }
+                    // 该分类在本机一条历史样本都没有 → 禁止纯锚点零样本硬猜（否则未平方的 anchor*0.9
+                    // 会轻松反超有样本的 sim²，导致“三菱中性笔→裸数码”“双汇热狗→裸宠物”抢答截胡 Tier 2 / AI）。
+                    score = 0f;
                 } else {
                     score = gamma * anchorScore + (1 - gamma) * samplePart;
                 }
@@ -233,9 +228,10 @@ public final class CategoryPredictor {
         float bestRawSim = parentRawSim.containsKey(bestCat) ? parentRawSim.get(bestCat) : 0f;
 
         // ---------- 3. 一级阈值判定 ----------
+        float minRawSim = isSeedFallback ? 0.68f : 0.65f;
         boolean catAccepted;
-        if (isSeedFallback && bestRawSim < 0.68f) {
-            // 预训练兜底要求原始余弦相似度 >= 0.68，过滤“单字蹭分”误伤
+        if (bestRawSim < minRawSim) {
+            // 要求存在真实高相似历史样本，过滤单字蹭分抢答，未达标时放行给 Tier 2 分类头或 AI
             catAccepted = false;
         } else if (bestCatScore >= tHigh) {
             catAccepted = true;
@@ -294,8 +290,9 @@ public final class CategoryPredictor {
                 float anchorScore = dotNormalized(anchor, q);
                 if (anchorScore < 0) anchorScore = 0;
                 if (cnt == 0) {
-                    // 零样本细分类：纯锚点，不能套 β 加权（否则只剩 0.35×anchor）
-                    score = anchorScore * 0.85f;
+                    // 零样本细分类禁止纯锚点硬猜（否则未平方的 anchor*0.85 会反超真实样本，
+                    // 导致本机未记过的细分类如“医疗器械”“AI 工具”抢答）
+                    score = 0f;
                 } else {
                     score = beta * anchorScore + (1 - beta) * samplePart;
                 }

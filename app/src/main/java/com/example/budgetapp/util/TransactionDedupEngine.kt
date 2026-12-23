@@ -204,7 +204,7 @@ object TransactionDedupEngine {
         } else {
             "防重复保护：已拦截重复记账（$sourceTag $amtStr）"
         }
-        BookkeepingToastHelper.showMessage(appCtx, msg)
+        BookkeepingToastHelper.showDedupBlocked(appCtx, sourceTag, amount, mergedFields, msg)
     }
 
     /**

@@ -69,9 +69,9 @@ internal class RecordDayDetailTransition {
     val calendarGridAlpha: Float
         get() = 1f - smoothstep(0.06f, 0.70f, progress)
 
-    /** 标题栏自身下圆角接管进度：仅在日历完全收起至底部时无缝接棒 22dp 圆角，消除双圆角断层 */
+    /** 标题栏自身下圆角接管进度：在日历滑至最后 22dp 时无缝接棒 22dp 圆角，消除双圆角断层 */
     val topBarCornerFraction: Float
-        get() = smoothstep(0.86f, 1.0f, progress)
+        get() = smoothstep(0.90f, 1.0f, progress)
 
     /** 飞入月份后的后缀（如“日”字或跨年“/”）淡入进度 */
     val daySuffixAlpha: Float

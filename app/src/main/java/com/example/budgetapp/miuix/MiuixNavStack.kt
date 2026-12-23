@@ -195,23 +195,36 @@ internal fun <T> MiuixNavStackHost(
         val stackSize = state.stack.size
         val popping = state.poppingEntry
 
-        // Render all stack entries so scroll positions & top-bar collapse states stay alive.
-        state.stack.forEachIndexed { index, entry ->
+        // Keep the popping entry in the same keyed loop as stack entries so Compose never
+        // disposes and recreates the exiting page during POP (which would reset scroll state,
+        // LiveData initial state, and wallpaper AndroidView and cause a visible flash).
+        val isPopActive = dir == MiuixNavDirection.POP && popping != null
+        val renderedEntries = if (isPopActive) {
+            ArrayList<MiuixNavEntry<T>>(stackSize + 1).apply {
+                addAll(state.stack)
+                add(popping!!)
+            }
+        } else {
+            state.stack
+        }
+
+        renderedEntries.forEachIndexed { index, entry ->
             key(entry.id) {
-                val isTop = index == stackSize - 1
+                val isPoppingTop = isPopActive && index == stackSize
+                val isTop = !isPoppingTop && index == stackSize - 1
                 val isUnderlay = when (dir) {
                     MiuixNavDirection.PUSH -> index == stackSize - 2
-                    MiuixNavDirection.POP -> isTop && popping != null
+                    MiuixNavDirection.POP -> isTop && isPopActive
                     MiuixNavDirection.IDLE -> false
                 }
                 val isEnteringTop = dir == MiuixNavDirection.PUSH && isTop
                 val isHiddenBelow = when (dir) {
                     MiuixNavDirection.PUSH -> index < stackSize - 2
-                    MiuixNavDirection.POP -> !isTop
+                    MiuixNavDirection.POP -> !isPoppingTop && !isTop
                     MiuixNavDirection.IDLE -> !isTop
                 }
                 val isBlocked by androidx.compose.runtime.rememberUpdatedState(
-                    !(dir == MiuixNavDirection.IDLE && isTop)
+                    isPoppingTop || !(dir == MiuixNavDirection.IDLE && isTop)
                 )
 
                 Box(
@@ -220,7 +233,7 @@ internal fun <T> MiuixNavStackHost(
                         .graphicsLayer {
                             val animValue = readProgress()
                             when {
-                                isEnteringTop -> {
+                                isEnteringTop || isPoppingTop -> {
                                     translationX = widthPx * (1f - animValue)
                                     alpha = 1f
                                 }
@@ -242,8 +255,8 @@ internal fun <T> MiuixNavStackHost(
                 ) {
                     content(entry.route)
 
-                    // Subtle left-edge depth shadow on the incoming page during push.
-                    if (isEnteringTop) {
+                    // Subtle left-edge depth shadow on the incoming/popping page during transition.
+                    if (isEnteringTop || isPoppingTop) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
@@ -251,7 +264,11 @@ internal fun <T> MiuixNavStackHost(
                                 .graphicsLayer {
                                     val animValue = readProgress()
                                     translationX = -size.width
-                                    alpha = if (animValue < 0.999f) 1f - animValue * 0.5f else 0f
+                                    alpha = if (isPoppingTop) {
+                                        if (animValue > 0.001f) animValue else 0f
+                                    } else {
+                                        if (animValue < 0.999f) 1f - animValue * 0.5f else 0f
+                                    }
                                 }
                                 .background(
                                     Brush.horizontalGradient(
@@ -279,42 +296,6 @@ internal fun <T> MiuixNavStackHost(
                 }
             }
         }
-
-        // Render the popping top page above the restored underlay while sliding out to the right.
-        if (dir == MiuixNavDirection.POP && popping != null) {
-            key(popping.id) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val animValue = readProgress()
-                            translationX = widthPx * (1f - animValue)
-                        }
-                        .blockInputWhen { true }
-                ) {
-                    content(popping.route)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .width(12.dp)
-                            .graphicsLayer {
-                                val animValue = readProgress()
-                                translationX = -size.width
-                                alpha = if (animValue > 0.001f) animValue else 0f
-                            }
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.08f)
-                                    )
-                                )
-                            )
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -324,6 +305,7 @@ internal sealed interface MiuixSettingsRoute {
     data object DisplayInteraction : MiuixSettingsRoute
     data object DefaultPage : MiuixSettingsRoute
     data object HapticSettings : MiuixSettingsRoute
+    data object HyperIslandSettings : MiuixSettingsRoute
     data object MultiLedgerSettings : MiuixSettingsRoute
     data object DemoModeSettings : MiuixSettingsRoute
     data object CategorySettings : MiuixSettingsRoute

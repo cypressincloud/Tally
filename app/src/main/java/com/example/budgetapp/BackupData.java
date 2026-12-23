@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 public class BackupData {
-    public int version = 8; // 升级版本号以支持多账本与 AA 记账
+    public int version = 9; // v9: 完整全量备份（含全部 SharedPreferences、隐私配置、AI 聊天记录、本机向量样本与媒体文件）
     public long createTime;
 
     public List<LedgerEntity> ledgers; // 【新增】多账本列表（老版本备份为 null）
@@ -33,8 +33,17 @@ public class BackupData {
     public List<String> autoAssetRules;
     public List<RenewalItem> renewalList;
 
-    // 【修复】记录数据类型，防止导入后 SharedPreferences 抛出 ClassCastException
+    // 【修复】记录数据类型，防止导入后 SharedPreferences 抛出 ClassCastException（保留旧字段兼容老版本）
     public Map<String, PrefItem> appPreferences;
+
+    // 【v9 全量备份】保存应用全部 SharedPreferences（含 AI API Key/模型配置/提示词、坚果云 WebDAV、无障碍规则、AA 同步、标签/分类/汇率/统计偏好等）
+    public Map<String, Map<String, PrefItem>> allSharedPreferences;
+
+    // 【v9 全量备份】AI 记账助手聊天历史 JSON（filesDir/ai_chat_history.json）
+    public String aiChatHistoryJson;
+
+    // 【v9 全量备份】本机已学习的分类向量样本与强纠正记录（CategoryVector 表）
+    public List<VectorSampleBackup> vectorSamples;
 
     public List<Transaction> records;
 
@@ -64,14 +73,37 @@ public class BackupData {
         public float monthlyBaseSalary;
     }
 
-    // 【新增】用来包裹配置类型和值的静态类
+    // 【新增】用来包裹配置类型和值的静态类（支持 Boolean/Integer/Float/Long/String/StringSet）
     public static class PrefItem {
         public String type;
         public String value;
+        public List<String> stringSet;
         public PrefItem() {}
         public PrefItem(String type, String value) {
             this.type = type;
             this.value = value;
         }
+        public PrefItem(List<String> stringSet) {
+            this.type = "StringSet";
+            this.stringSet = stringSet;
+        }
+    }
+
+    // 【v9 全量备份】本机向量样本 DTO
+    public static class VectorSampleBackup {
+        public String textHash;
+        public String rawText;
+        public String coreText;
+        public int type;
+        public String category;
+        public String subCategory;
+        public String vectorBase64;
+        public double weight;
+        public int hitCount;
+        public int source;
+        public int transactionId;
+        public String modelVersion;
+        public long createdAt;
+        public long lastHitAt;
     }
 }

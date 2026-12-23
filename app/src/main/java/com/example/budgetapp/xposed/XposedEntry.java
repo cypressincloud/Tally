@@ -32,12 +32,6 @@ public class XposedEntry implements IXposedHookLoadPackage {
         if (XiaoAiHookConfig.TARGET_WALLET_PKG.equals(lpparam.packageName)
                 && XiaoAiHookConfig.TARGET_WALLET_PKG.equals(lpparam.processName)) {
             WalletHook.init(lpparam);
-            return;
-        }
-
-        if (MiuiHomeWidgetBlurHook.TARGET_MIUI_HOME_PKG.equals(lpparam.packageName)
-                && MiuiHomeWidgetBlurHook.TARGET_MIUI_HOME_PKG.equals(lpparam.processName)) {
-            MiuiHomeWidgetBlurHook.init(lpparam);
         }
     }
 

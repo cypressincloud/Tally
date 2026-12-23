@@ -152,20 +152,26 @@ public class TransactionDraftMapper {
         String fallback = findFallbackCategory(primaryCategories);
 
         CategoryMatch preferredPrimary = matchPrimary(primaryCategories, rawCategory);
-        CategoryMatch matchedSubCategory = matchSubCategoryAcrossAll(context, primaryCategories, rawSubCategory, preferredPrimary == null ? null : preferredPrimary.value);
+
+        // 1. 若 AI 已给出明确的一级分类（如 "医疗"、"教育"、"购物"）：
+        //    只在【该一级分类内部】匹配 rawSubCategory，绝不跨大类劫持（防止 "工具" 误命中 "数码 / AI 工具"），
+        //    也绝不拿 rawCategory 本身去凑二级分类（防止 "医疗" 误命中 "医疗 / 医疗器械"）。
+        if (preferredPrimary != null) {
+            draft.category = preferredPrimary.value;
+            String matchedSub = matchSubCategory(context, preferredPrimary.value, rawSubCategory);
+            draft.subCategory = matchedSub;
+            return;
+        }
+
+        // 2. 仅当 AI 给出的 rawCategory 不是有效一级分类（例如直接填了二级名 "文具耗材"）时，才跨类查找二级分类
+        CategoryMatch matchedSubCategory = matchSubCategoryAcrossAll(context, primaryCategories, rawSubCategory, null);
         if (matchedSubCategory == null) {
-            matchedSubCategory = matchSubCategoryAcrossAll(context, primaryCategories, rawCategory, preferredPrimary == null ? null : preferredPrimary.value);
+            matchedSubCategory = matchSubCategoryAcrossAll(context, primaryCategories, rawCategory, null);
         }
 
         if (matchedSubCategory != null) {
             draft.category = matchedSubCategory.parent;
             draft.subCategory = matchedSubCategory.value;
-            return;
-        }
-
-        if (preferredPrimary != null) {
-            draft.category = preferredPrimary.value;
-            draft.subCategory = "";
             return;
         }
 
@@ -308,7 +314,10 @@ public class TransactionDraftMapper {
                 continue;
             }
             String normalized = normalize(subCategory);
-            if (normalized.contains(normalizedRaw) || normalizedRaw.contains(normalized)) {
+            // 仅当输入长度 >= 2 且不是过短的宽泛词时才允许模糊包含匹配，避免 "工具" 误匹配 "AI 工具"
+            if (normalizedRaw.length() >= 2 && normalized.length() >= 2
+                    && !"工具".equals(normalizedRaw) && !"其他".equals(normalizedRaw) && !"用品".equals(normalizedRaw)
+                    && (normalized.contains(normalizedRaw) || normalizedRaw.contains(normalized))) {
                 return subCategory;
             }
         }

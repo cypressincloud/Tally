@@ -73,6 +73,7 @@ public class AiModelProfile {
                     .edit()
                     .putString(KEY_PROFILES, array.toString())
                     .apply();
+            com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(context);
         } catch (JSONException e) {
             e.printStackTrace();
         }

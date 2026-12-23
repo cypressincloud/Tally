@@ -107,6 +107,17 @@ object MiuixWidgetEngine {
         val activeBigItemDailyCost: Double
     )
 
+    data class TodaySummarySnapshot(
+        val symbol: String,
+        val todayExpense: Double,
+        val todayIncome: Double,
+        val todayBalance: Double,
+        val todayCount: Int,
+        val monthExpense: Double,
+        val monthIncome: Double,
+        val monthBalance: Double
+    )
+
     fun isDarkMode(context: Context): Boolean {
         val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return mode == Configuration.UI_MODE_NIGHT_YES
@@ -143,6 +154,52 @@ object MiuixWidgetEngine {
         } else {
             "-${formatCompact(symbol, amount)}"
         }
+    }
+
+    fun formatIncomeSigned(symbol: String, amount: Double): String {
+        return if (amount < 0.005) {
+            formatCompact(symbol, 0.0)
+        } else {
+            "+${formatCompact(symbol, amount)}"
+        }
+    }
+
+    fun formatBalanceSigned(symbol: String, amount: Double): String {
+        return when {
+            amount > 0.005 -> "+${formatCompact(symbol, amount)}"
+            amount < -0.005 -> formatCompact(symbol, amount)
+            else -> formatCompact(symbol, 0.0)
+        }
+    }
+
+    fun loadTodaySummarySnapshot(context: Context): TodaySummarySnapshot {
+        val appCtx = context.applicationContext
+        val db = AppDatabase.getDatabase(appCtx)
+        val symbol = getCurrencySymbol(appCtx)
+
+        val today = LocalDate.now()
+        val ym = YearMonth.from(today)
+        val zone = ZoneId.systemDefault()
+        val startOfMonth = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val startOfToday = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endOfToday = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+
+        val todayExp = db.transactionDao().getTotalAmountByTypeSync(startOfToday, endOfToday, 0) ?: 0.0
+        val todayInc = db.transactionDao().getTotalAmountByTypeSync(startOfToday, endOfToday, 1) ?: 0.0
+        val todayCount = db.transactionDao().getMinimalTransactionsSync(startOfToday, endOfToday).orEmpty().size
+        val monthExp = db.transactionDao().getTotalAmountByTypeSync(startOfMonth, endOfToday, 0) ?: 0.0
+        val monthInc = db.transactionDao().getTotalAmountByTypeSync(startOfMonth, endOfToday, 1) ?: 0.0
+
+        return TodaySummarySnapshot(
+            symbol = symbol,
+            todayExpense = todayExp,
+            todayIncome = todayInc,
+            todayBalance = todayInc - todayExp,
+            todayCount = todayCount,
+            monthExpense = monthExp,
+            monthIncome = monthInc,
+            monthBalance = monthInc - monthExp
+        )
     }
 
     fun loadBudgetSnapshot(context: Context): BudgetSnapshot {
@@ -407,102 +464,21 @@ object MiuixWidgetEngine {
         )
     }
 
-    // ================= 真高斯模糊自定义背景底图引擎 =================
+    // ================= 默认纯色卡片背景 =================
 
     enum class BackdropShape(val widthPx: Int, val heightPx: Int, val radiusPx: Float) {
         WIDE_4X2(560, 248, 44f),
         SQUARE_2X2(300, 300, 48f),
-        BAR_4X1(560, 116, 42f)
+        BAR_4X1(560, 116, 42f),
+        COMPACT_2X1(280, 116, 40f)
     }
 
     /**
-     * 若用户在 App 内开启了自定义背景，生成真高斯模糊圆角玻璃底图贴在小组件底层；
-     * 否则自动回退到半透明毛玻璃背景 drawable。
+     * 统一使用默认纯色 Miuix 卡片背景，不再叠加模糊或自定义壁纸底图。
      */
     fun applyFrostedBackdrop(context: Context, views: RemoteViews, shape: BackdropShape) {
-        val blurBmp = renderFrostedWidgetBackdrop(context, shape)
-        if (blurBmp != null) {
-            views.setViewVisibility(R.id.iv_widget_blur_bg, View.VISIBLE)
-            views.setImageViewBitmap(R.id.iv_widget_blur_bg, blurBmp)
-            views.setInt(R.id.layout_widget_content, "setBackgroundResource", 0)
-        } else {
-            views.setViewVisibility(R.id.iv_widget_blur_bg, View.GONE)
-            views.setInt(R.id.layout_widget_content, "setBackgroundResource", R.drawable.bg_miuix_widget_card)
-        }
-    }
-
-    private fun renderFrostedWidgetBackdrop(context: Context, shape: BackdropShape): Bitmap? {
-        if (!ThemeConfig.isMiuixCustomBgActive(context)) return null
-        val src = MiuixWallpaperGlass.getBlurredWallpaper(context) ?: return null
-        if (src.isRecycled || src.width <= 0 || src.height <= 0) return null
-
-        val outW = shape.widthPx
-        val outH = shape.heightPx
-        val radius = shape.radiusPx
-        val isDark = isDarkMode(context)
-
-        return try {
-            val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            val destRectF = RectF(0f, 0f, outW.toFloat(), outH.toFloat())
-            val clipPath = Path().apply {
-                addRoundRect(destRectF, radius, radius, Path.Direction.CW)
-            }
-
-            canvas.save()
-            canvas.clipPath(clipPath)
-
-            // 1. Center-crop 真高斯模糊壁纸
-            val srcAspect = src.width.toFloat() / src.height.toFloat()
-            val dstAspect = outW.toFloat() / outH.toFloat()
-            val srcRect = if (srcAspect > dstAspect) {
-                val cropW = (src.height * dstAspect).toInt().coerceIn(1, src.width)
-                val left = (src.width - cropW) / 2
-                Rect(left, 0, left + cropW, src.height)
-            } else {
-                val cropH = (src.width / dstAspect).toInt().coerceIn(1, src.height)
-                val top = (src.height - cropH) / 2
-                Rect(0, top, src.width, top + cropH)
-            }
-            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(src, srcRect, destRectF, imgPaint)
-
-            // 2. 叠加 Miuix 柔和磨砂玻璃罩层（保证文字在任意自定义图片上都有清晰对比度）
-            val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, 0f, outW.toFloat(), outH.toFloat(),
-                    if (isDark) 0x6E161B26 else 0x80F8FAFF.toInt(),
-                    if (isDark) 0x8810141E.toInt() else 0x68EDF2FC,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRect(destRectF, veilPaint)
-
-            // 3. 顶部微弱液态玻璃反光层
-            val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, 0f, 0f, outH * 0.45f,
-                    if (isDark) 0x24FFFFFF else 0x45FFFFFF,
-                    0x00FFFFFF,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRect(destRectF, sheenPaint)
-            canvas.restore()
-
-            // 4. 外圈 1.5px 镜面高光描边
-            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-                color = if (isDark) 0x42FFFFFF else 0xB8FFFFFF.toInt()
-            }
-            val rimRect = RectF(1f, 1f, outW - 1f, outH - 1f)
-            canvas.drawRoundRect(rimRect, radius - 1f, radius - 1f, rimPaint)
-
-            out
-        } catch (_: Throwable) {
-            null
-        }
+        views.setViewVisibility(R.id.iv_widget_blur_bg, View.GONE)
+        views.setInt(R.id.layout_widget_content, "setBackgroundResource", R.drawable.bg_miuix_widget_card)
     }
 
     // ================= Canvas 高清矢量绘图 =================

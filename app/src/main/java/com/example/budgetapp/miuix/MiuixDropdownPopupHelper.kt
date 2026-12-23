@@ -39,7 +39,7 @@ import kotlin.math.max
  * 将项目内所有 Spinner 下拉框（控制中心磁贴 / 无障碍 / AI 悬浮窗及全部弹窗）统一为周期记账同款 Miuix SuperDropdown 浮层：
  * - 22dp 圆角卡片（自定义壁纸模式自动玻璃质感 + 细描边）
  * - 内容自适应宽度 + 左右边缘智能对齐（左侧控件左对齐、右侧控件右对齐，贴底悬浮窗自动向上弹出）
- * - 资产项采用「左图标与名称 + 右弱化余额 + 选中 ✓」分栏排布，层次清晰不挤占
+ * - 资产项采用「左图标与名称 + 右弱化余额」分栏排布，选中项以主题色高亮胶囊区分，层次清晰不挤占
  * - 48dp 舒展行高 + 14dp 选中态主色圆角高亮胶囊 + 锚点缩放淡入动效
  */
 object MiuixDropdownPopupHelper {
@@ -261,17 +261,6 @@ object MiuixDropdownPopupHelper {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 row.addView(tvLabel)
-            }
-
-            if (isSelected) {
-                val tvCheck = TextView(context).apply {
-                    text = "✓"
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(primaryColor)
-                    setPadding(dp(8), 0, 0, 0)
-                }
-                row.addView(tvCheck)
             }
 
             listContainer.addView(row)

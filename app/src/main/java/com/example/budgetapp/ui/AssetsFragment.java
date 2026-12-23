@@ -61,6 +61,7 @@ public class AssetsFragment extends Fragment {
     private int currentType = 0;
     private int currentMainTab = 0; // 0: 我的资产, 1: 我的大件
     private com.example.budgetapp.miuix.MiuixBigItemsHost.Controller bigItemsTabController;
+    private com.example.budgetapp.miuix.assets.MiuixAssetsPage miuixAssetsPage;
 
     // FAB 滚动隐藏相关
     private LinearLayout fabContainer;
@@ -74,6 +75,10 @@ public class AssetsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         config = new AssistantConfig(requireContext());
         viewModel = new ViewModelProvider(requireActivity()).get(FinanceViewModel.class);
+        if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(requireContext())) {
+            miuixAssetsPage = new com.example.budgetapp.miuix.assets.MiuixAssetsPage(requireActivity(), viewModel);
+            return miuixAssetsPage.getView();
+        }
 
         View view = inflater.inflate(R.layout.fragment_assets, container, false);
 
@@ -1716,10 +1721,8 @@ dialog.dismiss();
             holder.itemView.setOnClickListener(v -> {
                 // 【新增】分期类型点击跳转到详情页面
                 if (item.type == 4) {
-                    android.content.Intent intent = new android.content.Intent(
-                            v.getContext(), InstallmentDetailActivity.class);
-                    intent.putExtra("account_id", item.id);
-                    v.getContext().startActivity(intent);
+                    com.example.budgetapp.miuix.MiuixInstallmentDetailActivity.start(
+                            v.getContext(), item.id);
                 } else if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(v.getContext())) {
                     com.example.budgetapp.util.HapticUtils.tap(v, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION);
                     com.example.budgetapp.miuix.MiuixAssetEditorActivity.startForEditFromView(
@@ -1768,6 +1771,10 @@ dialog.dismiss();
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
+        if (!hidden && miuixAssetsPage != null) {
+            miuixAssetsPage.refresh();
+            return;
+        }
         if (!hidden && bigItemsTabController != null) {
             bigItemsTabController.notifyVisible();
         }
@@ -1776,6 +1783,10 @@ dialog.dismiss();
     @Override
     public void onResume() {
         super.onResume();
+        if (miuixAssetsPage != null) {
+            miuixAssetsPage.refresh();
+            return;
+        }
         SharedPreferences prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean isCustomBg = prefs.getInt("theme_mode", -1) == 3;
         updateFragmentTransparency(isCustomBg);
@@ -1800,6 +1811,7 @@ dialog.dismiss();
 
     @Override
     public void onDestroyView() {
+        miuixAssetsPage = null;
         // 移除监听器，防止内存泄漏
         if (rvAssets != null && fabScrollListener != null) {
             rvAssets.removeOnScrollListener(fabScrollListener);
