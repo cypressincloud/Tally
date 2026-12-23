@@ -227,12 +227,13 @@ class MiuixStatsPage(
     private val viewModel: FinanceViewModel,
 ) {
     private val appPrefs = activity.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    private val statsPrefs = activity.getSharedPreferences("stats_prefs", Context.MODE_PRIVATE)
     private val sectionPrefs = activity.getSharedPreferences("stats_section_prefs", Context.MODE_PRIVATE)
 
     private var refreshRevision by mutableIntStateOf(0)
     private var lastUiPrefsSignature: String = ""
     private val glassRefreshTick = mutableIntStateOf(0)
-    private var currentMode by mutableIntStateOf(1) // 0=年, 1=月, 2=周
+    private var currentMode by mutableIntStateOf(statsPrefs.getInt("stats_time_mode", 1).coerceIn(0, 2)) // 0=年, 1=月, 2=周
     private var anchorDate by mutableStateOf(LocalDate.now())
     private var activePeriodDate by mutableStateOf(LocalDate.now())
     private var isHeaderCollapsed by mutableStateOf(false)
@@ -678,8 +679,9 @@ class MiuixStatsPage(
                         textShadow = bareShadow,
                         onSelectMode = { newMode ->
                             if (newMode != selectedModeTab) {
-                                HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                // MiuixSlidingTabRow 内部已触发一次清脆的 TAB_FILTER 振动，此处不再重复振动
                                 selectedModeTab = newMode
+                                statsPrefs.edit().putInt("stats_time_mode", newMode).apply()
                                 val nextAnchor = activePeriodDate
                                 val targetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE)
                                 val prevTargetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE - 1)

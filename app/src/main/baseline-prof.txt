@@ -1,37 +1,51 @@
-# Baseline Profile for 柏芸记账 (BudgetApp)
-# Pre-compiles hot startup, Miuix Compose, Room DB, and RecyclerView rendering paths into AOT native code.
+# BudgetApp Baseline Profile — 冷启动与 5 大 Miuix 主模块热点路径 AOT 预编译
+# 覆盖：启动入口、记账日历四态、预算/资产/明细/统计主模块、核心 Miuix 主题与毛玻璃引擎、Room 数据库
 
-# Application & Main Navigation
 Lcom/example/budgetapp/MyApplication;
 Lcom/example/budgetapp/MainActivity;
 Lcom/example/budgetapp/MainActivity$*;
-
-# Core Database & ViewModel
+Lcom/example/budgetapp/viewmodel/FinanceViewModel;
+Lcom/example/budgetapp/viewmodel/FinanceViewModel$*;
 Lcom/example/budgetapp/database/AppDatabase;
 Lcom/example/budgetapp/database/AppDatabase_Impl;
 Lcom/example/budgetapp/database/Transaction;
+Lcom/example/budgetapp/database/TransactionDao;
 Lcom/example/budgetapp/database/TransactionDao_Impl;
 Lcom/example/budgetapp/database/AssetAccount;
+Lcom/example/budgetapp/database/AssetAccountDao;
 Lcom/example/budgetapp/database/AssetAccountDao_Impl;
-Lcom/example/budgetapp/viewmodel/FinanceViewModel;
-
-# Main Fragments & Adapters
-Lcom/example/budgetapp/ui/RecordFragment;
-Lcom/example/budgetapp/ui/CalendarAdapter;
-Lcom/example/budgetapp/ui/BillSliderAdapter;
-Lcom/example/budgetapp/ui/BudgetFragment;
-Lcom/example/budgetapp/ui/AssetsFragment;
-Lcom/example/budgetapp/ui/DetailsFragment;
-Lcom/example/budgetapp/ui/DetailsAdapter;
-Lcom/example/budgetapp/ui/StatsFragment;
-
-# Miuix Theme, Glass & Floating Nav Bar
-Lcom/example/budgetapp/miuix/BudgetMiuixThemeKt;
-Lcom/example/budgetapp/miuix/MiuixViewStyler;
-Lcom/example/budgetapp/miuix/MiuixWallpaperGlass;
-Lcom/example/budgetapp/miuix/MiuixFloatingNavBar;
-Lcom/example/budgetapp/miuix/MiuixFloatingNavBarKt;
-Lcom/example/budgetapp/miuix/MiuixAdaptiveScaffoldKt;
-Lcom/example/budgetapp/miuix/MiuixHazeScrollHost;
+Lcom/example/budgetapp/database/Goal;
+Lcom/example/budgetapp/database/LedgerEntity;
 Lcom/example/budgetapp/util/ThemeConfig;
+Lcom/example/budgetapp/util/LedgerManager;
 Lcom/example/budgetapp/util/HapticUtils;
+Lcom/example/budgetapp/util/CategoryManager;
+Lcom/example/budgetapp/util/TagManager;
+Lcom/example/budgetapp/util/AssetIconHelper;
+Lcom/example/budgetapp/miuix/MiuixAdaptiveScaffoldKt;
+Lcom/example/budgetapp/miuix/MiuixAdaptiveScaffoldKt$*;
+Lcom/example/budgetapp/miuix/MiuixFloatingNavBar;
+Lcom/example/budgetapp/miuix/MiuixFloatingNavBar$*;
+Lcom/example/budgetapp/miuix/MiuixWallpaperGlass;
+Lcom/example/budgetapp/miuix/MiuixViewStyler;
+Lcom/example/budgetapp/miuix/MiuixRecordEditorActivity;
+Lcom/example/budgetapp/miuix/MiuixRecordEditorActivity$*;
+Lcom/example/budgetapp/miuix/MiuixAssetEditorActivity;
+Lcom/example/budgetapp/miuix/MiuixInstallmentDetailActivity;
+Lcom/example/budgetapp/miuix/MiuixCardContainerTransformKt;
+Lcom/example/budgetapp/miuix/record/MiuixRecordPage;
+Lcom/example/budgetapp/miuix/record/MiuixRecordPage$*;
+Lcom/example/budgetapp/miuix/record/ThreeStateCalendarKt;
+Lcom/example/budgetapp/miuix/record/ThreeStateCalendarKt$*;
+Lcom/example/budgetapp/miuix/record/CalendarMotion;
+Lcom/example/budgetapp/miuix/record/RecordDayDetailTransition;
+Lcom/example/budgetapp/miuix/budget/MiuixBudgetPage;
+Lcom/example/budgetapp/miuix/budget/MiuixBudgetPage$*;
+Lcom/example/budgetapp/miuix/assets/MiuixAssetsPage;
+Lcom/example/budgetapp/miuix/assets/MiuixAssetsPage$*;
+Lcom/example/budgetapp/miuix/details/MiuixDetailsPage;
+Lcom/example/budgetapp/miuix/details/MiuixDetailsPage$*;
+Lcom/example/budgetapp/miuix/stats/MiuixStatsPage;
+Lcom/example/budgetapp/miuix/stats/MiuixStatsPage$*;
+Lcom/example/budgetapp/miuix/stats/MiuixStatsChartsKt;
+Lcom/example/budgetapp/miuix/stats/MiuixStatsChartsKt$*;

@@ -214,7 +214,9 @@ fun Modifier.miuixLiveGlass(
             } else {
                 coords.positionInWindow()
             }
-            if (pos.x != lastPosX || pos.y != lastPosY) {
+            val dx = kotlin.math.abs(pos.x - lastPosX)
+            val dy = kotlin.math.abs(pos.y - lastPosY)
+            if (lastPosX.isNaN() || dx >= 0.5f || dy >= 0.5f) {
                 lastPosX = pos.x
                 lastPosY = pos.y
                 positionTick++
@@ -227,11 +229,21 @@ fun Modifier.miuixLiveGlass(
             @Suppress("UNUSED_VARIABLE")
             val extTick = externalRefreshState?.value ?: 0
             val myCoords = myCoordsHolder.coords?.takeIf { it.isAttached } ?: return@drawBehind
+            if (size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
             val pageCoords = pageCoordsHolder?.coords?.takeIf { it.isAttached }
             val rPx = if (isCircle) size.minDimension * 0.5f else fixedRadiusPx
 
             if (pageCoords != null && pageCoords.findRootCoordinates() === myCoords.findRootCoordinates()) {
                 val localPos = pageCoords.localPositionOf(myCoords, Offset.Zero)
+                val hostW = pageCoords.size.width.toFloat()
+                val hostH = pageCoords.size.height.toFloat()
+                // 离屏卡片跳过 RenderNode 录制，降低横滑预加载页与滚出屏幕项的 GPU 模糊开销
+                if (hostW > 0f && hostH > 0f &&
+                    (localPos.x + size.width <= 0f || localPos.x >= hostW ||
+                        localPos.y + size.height <= 0f || localPos.y >= hostH)
+                ) {
+                    return@drawBehind
+                }
                 MiuixWallpaperGlass.drawLiveGlassOnCanvas(
                     canvas = drawContext.canvas.nativeCanvas,
                     hostView = hostView,
@@ -253,6 +265,14 @@ fun Modifier.miuixLiveGlass(
                 )
             } else {
                 val winPos = myCoords.positionInWindow()
+                val rootW = hostView.rootView.width.toFloat()
+                val rootH = hostView.rootView.height.toFloat()
+                if (rootW > 0f && rootH > 0f &&
+                    (winPos.x + size.width <= 0f || winPos.x >= rootW ||
+                        winPos.y + size.height <= 0f || winPos.y >= rootH)
+                ) {
+                    return@drawBehind
+                }
                 val scrPos = myCoords.positionOnScreen()
                 MiuixWallpaperGlass.drawLiveGlassOnCanvas(
                     canvas = drawContext.canvas.nativeCanvas,
