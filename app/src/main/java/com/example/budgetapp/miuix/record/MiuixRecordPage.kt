@@ -82,6 +82,7 @@ import com.example.budgetapp.R
 import com.example.budgetapp.aa.AaQuickRecordHelper
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.BudgetMiuixTheme
+import com.example.budgetapp.miuix.LocalMiuixGlassRefreshTick
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_SIZE_SP
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_WEIGHT
 import com.example.budgetapp.miuix.MiuixAaLedgerActivity
@@ -178,6 +179,7 @@ class MiuixRecordPage(
     private var renewalItems by mutableStateOf(assistantConfig.renewalList.toList())
     private var budgetRevision by mutableIntStateOf(0)
     private var yearDataRevision by mutableIntStateOf(0)
+    private val glassRefreshTick = mutableIntStateOf(0)
 
     private val titleDropDp = 44.dp
 
@@ -188,14 +190,22 @@ class MiuixRecordPage(
             id = R.id.miuix_record_content
             consumeWindowInsets = false
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { BudgetMiuixTheme { RecordContent() } }
+            setContent {
+                CompositionLocalProvider(LocalMiuixGlassRefreshTick provides glassRefreshTick) {
+                    BudgetMiuixTheme { RecordContent() }
+                }
+            }
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         // 前景透明顶栏（固定不随底栏 Tab 切换平移，仅承载标题与操作按钮，底板由底层统一绘制）
         addView(ComposeView(activity).apply {
             id = R.id.layout_top_bar
             consumeWindowInsets = false
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { BudgetMiuixTheme { RecordTopBar() } }
+            setContent {
+                CompositionLocalProvider(LocalMiuixGlassRefreshTick provides glassRefreshTick) {
+                    BudgetMiuixTheme { RecordTopBar() }
+                }
+            }
         }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // 顶层透明共享元素浮层：承载被点击日期数字跨日历与顶栏飞行过渡，零裁剪、不拦截触摸
         addView(ComposeView(activity).apply {
@@ -205,6 +215,9 @@ class MiuixRecordPage(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent { BudgetMiuixTheme { FlyingDayNumberOverlay() } }
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        MiuixWallpaperGlass.registerComposeGlassInvalidator(this) {
+            glassRefreshTick.intValue++
+        }
     }
 
     fun selectMonth(month: YearMonth) {
@@ -267,6 +280,7 @@ class MiuixRecordPage(
         budgetRevision++
         invalidateRecordYearMonthsCache()
         yearDataRevision++
+        glassRefreshTick.intValue++
     }
 
     private fun defaultFilter(): Int {
@@ -848,21 +862,6 @@ class MiuixRecordPage(
         val modeSetting = ThemeConfig.getMiuixColorMode(activity)
         val dark = isMiuixDarkTheme(modeSetting)
         val wallpaper = ThemeConfig.isMiuixCustomBgActive(activity)
-        if (wallpaper) {
-            val host = LocalView.current
-            DisposableEffect(host) {
-                val observer = host.viewTreeObserver
-                val listener = ViewTreeObserver.OnPreDrawListener {
-                    // The calendar moves the bill sheet by placement, without a native scroll event.
-                    if (host.isShown) MiuixWallpaperGlass.invalidateMovedGlassChildren(host)
-                    true
-                }
-                observer.addOnPreDrawListener(listener)
-                onDispose {
-                    if (observer.isAlive) observer.removeOnPreDrawListener(listener)
-                }
-            }
-        }
         val colors = MiuixTheme.colorScheme
         val monet = usesMiuixMonet(modeSetting)
         val calendarBackground = if (monet) colors.surface else if (dark) Color.Black else Color.White

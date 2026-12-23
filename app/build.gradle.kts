@@ -92,6 +92,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
 dependencies {
     // Shizuku 核心依赖
     val shizukuVersion = "13.1.5"
@@ -158,6 +162,7 @@ dependencies {
     // 11. Jetpack Compose & Miuix UI
     implementation(libs.activity.compose)
     implementation("androidx.compose.runtime:runtime-livedata:1.7.8")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation(libs.miuix)
     implementation(libs.miuix.icons)
     implementation("dev.chrisbanes.haze:haze:1.5.2")

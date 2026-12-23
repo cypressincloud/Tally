@@ -126,6 +126,7 @@ import com.example.budgetapp.miuix.MiuixTopBarActionEdgePadding
 import com.example.budgetapp.miuix.MiuixTopBarActionIconSize
 import com.example.budgetapp.miuix.MiuixTopBarActionSize
 import com.example.budgetapp.miuix.MiuixTopBarActionSpacing
+import com.example.budgetapp.miuix.MiuixTransactionRow
 import com.example.budgetapp.miuix.MiuixViewStyler
 import com.example.budgetapp.miuix.MiuixWallpaperGlass
 import com.example.budgetapp.miuix.miuixLiveGlass
@@ -724,7 +725,7 @@ class MiuixDetailsPage(
                         textShadow = bareShadow,
                         onSelectMode = { newMode ->
                             if (newMode != selectedModeTab) {
-                                HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                // MiuixSlidingTabRow 内部已触发一次清脆的 TAB_FILTER 振动，此处不再重复振动
                                 selectedModeTab = newMode
                                 detailsPrefs.edit().putInt("details_time_mode", newMode).apply()
                                 val nextAnchor = activePeriodDate
@@ -1255,6 +1256,12 @@ class MiuixDetailsPage(
         bottomPadding: androidx.compose.ui.unit.Dp,
         onTransactionClick: (Transaction, CardSourceBounds?) -> Unit,
     ) {
+        val expenseGreen = remember(refreshRevision) { Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green)) }
+        val incomeRed = remember(refreshRevision) { Color(MiuixViewStyler.resolveColor(activity, R.color.income_red)) }
+        val assetColorMap = remember(assetMap, refreshRevision) {
+            assetMap.mapValues { (_, acc) -> Color(ThemeConfig.resolveAssetDisplayColor(activity, acc)) }
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -1310,9 +1317,12 @@ class MiuixDetailsPage(
                                         color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
                                     )
                                 }
-                                DetailsTransactionRow(
+                                MiuixTransactionRow(
                                     tx = tx,
                                     assetMap = assetMap,
+                                    assetColorMap = assetColorMap,
+                                    expenseGreen = expenseGreen,
+                                    incomeRed = incomeRed,
                                     showCurrency = showCurrency,
                                     unifiedRemarkMode = unifiedRemarkMode,
                                     singleLineRemark = singleLineRemark,
@@ -1321,231 +1331,6 @@ class MiuixDetailsPage(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun DetailsTransactionRow(
-        tx: Transaction,
-        assetMap: Map<Int, AssetAccount>,
-        showCurrency: Boolean,
-        unifiedRemarkMode: Boolean,
-        singleLineRemark: Boolean,
-        onClick: (CardSourceBounds?) -> Unit,
-    ) {
-        val colors = MiuixTheme.colorScheme
-        val hostView = LocalView.current
-        var rowCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-
-        val isUnsettled = !tx.isSettled
-        val grayColor = Color(0xFF9E9E9E)
-        val primaryBlue = colors.primary
-        val expenseGreen = Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green))
-        val incomeRed = Color(MiuixViewStyler.resolveColor(activity, R.color.income_red))
-        val orangePending = Color(0xFFFF9500)
-
-        val symbol = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
-        val shownAmount = if (tx.type == 0) tx.effectiveAmount else tx.amount
-        val amountFormatted = String.format(Locale.CHINA, "%.2f", shownAmount)
-        val displayAmount = if (showCurrency) "$symbol $amountFormatted" else amountFormatted
-        val amountText = when (tx.type) {
-            2 -> "⇄ $displayAmount"
-            1 -> "+$displayAmount"
-            else -> if (tx.hasReimbursement() && shownAmount <= 0.004) displayAmount else "-$displayAmount"
-        }
-        val amountColor = when {
-            isUnsettled -> grayColor
-            tx.type == 2 -> primaryBlue
-            tx.type == 1 -> incomeRed
-            tx.hasReimbursement() && tx.effectiveAmount <= 0.004 -> colors.onSurfaceVariantSummary
-            else -> expenseGreen
-        }
-
-        val subLine = remember(tx, isUnsettled, showCurrency, symbol) {
-            val reimburseBadge: Pair<String, Color>? = when {
-                tx.type == 0 && tx.reimburseStatus == Transaction.REIMBURSE_PENDING -> {
-                    val label = if (tx.hasReimbursement()) {
-                        String.format(Locale.CHINA, "待报销·已抵%.2f", tx.reimbursedAmount)
-                    } else {
-                        "待报销"
-                    }
-                    label to orangePending
-                }
-                tx.hasReimbursement() -> {
-                    val label = if (tx.effectiveAmount <= 0.004) {
-                        String.format(Locale.CHINA, "已报销·原%.2f", tx.amount)
-                    } else {
-                        String.format(Locale.CHINA, "已抵%.2f·原%.2f", tx.reimbursedAmount, tx.amount)
-                    }
-                    label to primaryBlue
-                }
-                else -> null
-            }
-
-            val transferFeeBadge = if (tx.type == 2 && tx.transferFee > 0.004) {
-                String.format(Locale.CHINA, "手续费 %s%.2f", if (showCurrency) symbol else "", tx.transferFee)
-            } else {
-                null
-            }
-
-            val tagList = TagManager.parseTags(tx.tags)
-            if (tx.subCategory.isNullOrEmpty() && reimburseBadge == null && transferFeeBadge == null && tagList.isEmpty()) {
-                null
-            } else {
-                buildAnnotatedString {
-                    if (!tx.subCategory.isNullOrEmpty()) {
-                        append(tx.subCategory)
-                    }
-                    if (transferFeeBadge != null) {
-                        if (length > 0) append(" · ")
-                        withStyle(SpanStyle(color = if (isUnsettled) grayColor else primaryBlue)) {
-                            append(transferFeeBadge)
-                        }
-                    }
-                    if (tagList.isNotEmpty()) {
-                        val showCount = minOf(2, tagList.size)
-                        for (i in 0 until showCount) {
-                            if (length > 0) append(" ")
-                            withStyle(SpanStyle(color = if (isUnsettled) grayColor else primaryBlue)) {
-                                append("#${tagList[i]}")
-                            }
-                        }
-                        if (tagList.size > 2) {
-                            append(" +${tagList.size - 2}")
-                        }
-                    }
-                    if (reimburseBadge != null) {
-                        if (length > 0) append(" · ")
-                        withStyle(SpanStyle(color = if (isUnsettled) grayColor else reimburseBadge.second)) {
-                            append(reimburseBadge.first)
-                        }
-                    }
-                }
-            }
-        }
-
-        val noteText = remember(tx.date, tx.note, tx.remark, unifiedRemarkMode) {
-            if (unifiedRemarkMode) {
-                val timeStr = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(tx.date))
-                val cleanRemark = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
-                if (cleanRemark.isEmpty()) timeStr else "$timeStr $cleanRemark"
-            } else {
-                tx.note.orEmpty()
-            }
-        }
-
-        val assetAccount = assetMap[tx.assetId]
-        val targetAssetAccount = if (tx.type == 2 && tx.targetAssetId > 0) assetMap[tx.targetAssetId] else null
-        val assetDisplayName = when {
-            assetAccount != null && targetAssetAccount != null && !targetAssetAccount.name.isNullOrEmpty() ->
-                "${assetAccount.name} → ${targetAssetAccount.name}"
-            assetAccount != null -> assetAccount.name
-            else -> null
-        }
-        val hasRemarkOrPhoto = !tx.remark.isNullOrEmpty() || !tx.photoPath.isNullOrEmpty()
-        val fallbackStatusColor = if (hasRemarkOrPhoto) expenseGreen else incomeRed
-        val assetNameColor = when {
-            isUnsettled -> grayColor
-            assetAccount != null && unifiedRemarkMode -> Color(ThemeConfig.resolveAssetDisplayColor(activity, assetAccount))
-            else -> fallbackStatusColor
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { rowCoords = it }
-                .alpha(if (isUnsettled) 0.6f else 1f)
-                .clickable(enabled = !isUnsettled) {
-                    HapticUtils.tap(hostView, HapticUtils.Scope.BUTTON_ACTION)
-                    onClick(CardSourceBounds.fromLayoutCoordinates(rowCoords, 16f, hostView))
-                }
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            // 第一行：[一级分类] + [二级分类/手续费/#标签/报销]（同行右侧紧跟）  |  [金额]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = tx.category.orEmpty(),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isUnsettled) grayColor else colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subLine != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = subLine,
-                            fontSize = 12.sp,
-                            color = if (isUnsettled) grayColor else colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = amountText,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor,
-                    maxLines = 1
-                )
-            }
-
-            // 第二行：[备注]  |  [资产图标 + 资产名称 / 状态圆点]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = noteText,
-                    fontSize = 12.sp,
-                    color = if (isUnsettled) grayColor else colors.onSurfaceVariantSummary,
-                    maxLines = if (singleLineRemark) 1 else Int.MAX_VALUE,
-                    overflow = if (singleLineRemark) TextOverflow.Ellipsis else TextOverflow.Clip,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                if (assetAccount != null && !assetDisplayName.isNullOrEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (AssetIconHelper.hasSvgIcon(assetAccount.svgIcon)) {
-                            AndroidView(
-                                modifier = Modifier.size(16.dp),
-                                factory = { ctx ->
-                                    ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                                },
-                                update = { iv -> AssetIconHelper.bindSvgIcon(iv, assetAccount.svgIcon) }
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
-                        Text(
-                            text = assetDisplayName,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = assetNameColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(fallbackStatusColor)
-                    )
                 }
             }
         }

@@ -66,18 +66,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nlf.calendar.Solar
+import com.example.budgetapp.R
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.database.RenewalItem
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.FinanceColors
 import com.example.budgetapp.miuix.MiuixAssetTransferActivity
 import com.example.budgetapp.miuix.MiuixRecordEditorActivity
-import com.example.budgetapp.ui.DetailsAdapter
+import com.example.budgetapp.miuix.MiuixSubPageCard
+import com.example.budgetapp.miuix.MiuixTransactionRow
+import com.example.budgetapp.miuix.MiuixViewStyler
 import com.example.budgetapp.util.CreditCardBillingHelper
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.ThemeConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -348,15 +353,15 @@ internal fun ThreeStateCalendar(
         }
         val onBill by rememberUpdatedState(openBill)
         val onBillLongPress by rememberUpdatedState(billActions)
-        val billRows = remember {
-            DetailsAdapter().apply {
-                setOnTransactionClickListener { onBill(it) }
-                setOnTransactionCardClickListener { tx, cardView ->
-                    HapticUtils.tap(cardView, HapticUtils.Scope.BUTTON_ACTION)
-                    MiuixRecordEditorActivity.startForEditFromView(cardView.context, tx.id, cardView, 16f)
-                }
-                setOnTransactionLongClickListener { onBillLongPress(it) }
-            }
+        val context = LocalContext.current
+        val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+        val showCurrency = remember(bills) { appPrefs.getBoolean("enable_currency", false) }
+        val unifiedRemarkMode = remember(bills) { ThemeConfig.isUnifiedRemarkMode(context) }
+        val singleLineRemark = remember(bills) { ThemeConfig.isSingleLineRemarkEnabled(context) }
+        val expenseGreen = remember(context) { Color(MiuixViewStyler.resolveColor(context, R.color.expense_green)) }
+        val incomeRed = remember(context) { Color(MiuixViewStyler.resolveColor(context, R.color.income_red)) }
+        val assetColorMap = remember(assets) {
+            assets.mapValues { (_, acc) -> Color(ThemeConfig.resolveAssetDisplayColor(context, acc)) }
         }
         Layout(
             modifier = Modifier.fillMaxSize()
@@ -469,26 +474,44 @@ internal fun ThreeStateCalendar(
                             }
                         }
                     }
-                    itemsIndexed(bills, key = { _, bill -> bill.id }) { index, bill ->
-                        val startsGroup = index == 0
-                        AndroidView(
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(top = if (startsGroup) calendarSectionSpacing else 0.dp),
-                            factory = { context ->
-                                val holder = billRows.createTransactionRow(context, false)
-                                holder.itemView.apply { tag = holder }
-                            },
-                            onReset = {},
-                            update = { row ->
-                                billRows.bindTransactionRow(
-                                    row.tag as DetailsAdapter.ViewHolder,
-                                    bill,
-                                    assets[bill.assetId],
-                                    startsGroup,
-                                    index == bills.lastIndex
-                                )
+                    if (bills.isNotEmpty()) {
+                        item(key = "day_bills_card") {
+                            MiuixSubPageCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, top = calendarSectionSpacing, end = 16.dp),
+                                cornerRadius = 16.dp
+                            ) {
+                                bills.forEachIndexed { index, bill ->
+                                    if (index > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            thickness = 0.5.dp,
+                                            color = colors.dividerLine.copy(alpha = 0.55f)
+                                        )
+                                    }
+                                    MiuixTransactionRow(
+                                        tx = bill,
+                                        assetMap = assets,
+                                        assetColorMap = assetColorMap,
+                                        expenseGreen = expenseGreen,
+                                        incomeRed = incomeRed,
+                                        showCurrency = showCurrency,
+                                        unifiedRemarkMode = unifiedRemarkMode,
+                                        singleLineRemark = singleLineRemark,
+                                        onClick = { bounds ->
+                                            val isTransfer = bill.type == 2 || "资产互转" == bill.category
+                                            if (isTransfer) {
+                                                onBill(bill)
+                                            } else {
+                                                MiuixRecordEditorActivity.startForEditFromBounds(context, bill.id, bounds)
+                                            }
+                                        },
+                                        onLongClick = { onBillLongPress(bill) }
+                                    )
+                                }
                             }
-                        )
+                        }
                     }
                 }
                 Box(
