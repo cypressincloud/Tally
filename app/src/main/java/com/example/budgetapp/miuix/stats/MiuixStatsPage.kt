@@ -1379,7 +1379,9 @@ class MiuixStatsPage(
                     .padding(16.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1439,6 +1441,7 @@ class MiuixStatsPage(
                 {
                     Box(
                         modifier = Modifier
+                            .height(26.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (amortizeEnabled) primaryBlue.copy(alpha = 0.14f)
@@ -1449,7 +1452,8 @@ class MiuixStatsPage(
                                 indication = null,
                                 onClick = onToggleAmortize
                             )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (amortizeEnabled) "摊销视角 ⇄" else "现金流视角 ⇄",
