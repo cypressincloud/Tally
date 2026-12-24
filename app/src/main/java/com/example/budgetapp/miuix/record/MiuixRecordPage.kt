@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -82,6 +83,7 @@ import com.example.budgetapp.R
 import com.example.budgetapp.aa.AaQuickRecordHelper
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.BudgetMiuixTheme
+import com.example.budgetapp.miuix.CardSourceBounds
 import com.example.budgetapp.miuix.LocalMiuixGlassRefreshTick
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_SIZE_SP
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_WEIGHT
@@ -420,14 +422,17 @@ class MiuixRecordPage(
                                         )
                                     }
                                     if (activeTakeoverAaLedger != null) {
+                                        var aaBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                                         Box(
-                                            Modifier.graphicsLayer {
-                                                alpha = calT
-                                                val s = 0.72f + 0.28f * calT
-                                                scaleX = s
-                                                scaleY = s
-                                                transformOrigin = TransformOrigin.Center
-                                            }
+                                            Modifier
+                                                .onGloballyPositioned { aaBtnCoords = it }
+                                                .graphicsLayer {
+                                                    alpha = calT
+                                                    val s = 0.72f + 0.28f * calT
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    transformOrigin = TransformOrigin.Center
+                                                }
                                         ) {
                                             MiuixTopBarCircleButton(
                                                 imageVector = MiuixIcons.Regular.Community,
@@ -435,7 +440,8 @@ class MiuixRecordPage(
                                                 onClick = {
                                                     if (!dayTransition.isActive) {
                                                         HapticUtils.tap(hostView)
-                                                        MiuixAaLedgerActivity.start(activity, activeTakeoverAaLedger.id)
+                                                        val bounds = CardSourceBounds.fromLayoutCoordinates(aaBtnCoords, 21f, null)
+                                                        MiuixAaLedgerActivity.startFromBounds(activity, activeTakeoverAaLedger.id, bounds)
                                                     }
                                                 }
                                             )
@@ -468,31 +474,41 @@ class MiuixRecordPage(
                             }
                         }
 
-                        // 常驻唯一「+」添加按钮：转场全程保持 alpha=1、零重建零闪烁，随设置按钮收起平滑右移落位
-                        MiuixTopBarCircleButton(
-                            imageVector = MiuixIcons.Regular.Add,
-                            contentDescription = "记一笔",
-                            onClick = {
-                                if (dayTransition.isActive) {
-                                    HapticUtils.tap(hostView)
-                                    MiuixRecordEditorActivity.startForNew(activity, detailDate)
-                                } else {
-                                    quickRecord.accept(view)
-                                }
-                            },
-                            onLongClickLabel = if (!dayTransition.isActive) "AI 记账" else null,
-                            onLongClick = { if (!dayTransition.isActive) quickAi.asBoolean else false }
-                        )
+                        // 常驻唯一「+」添加按钮：点击时从圆形按钮一镜到底共享容器展开至编辑页
+                        var addBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        Box(modifier = Modifier.onGloballyPositioned { addBtnCoords = it }) {
+                            MiuixTopBarCircleButton(
+                                imageVector = MiuixIcons.Regular.Add,
+                                contentDescription = "记一笔",
+                                onClick = {
+                                    // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
+                                    val bounds = CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                    if (dayTransition.isActive) {
+                                        HapticUtils.tap(hostView)
+                                        MiuixRecordEditorActivity.startForNewFromBounds(activity, detailDate, bounds)
+                                    } else if (prefs.getInt("quick_record_mode", 0) == 1) {
+                                        HapticUtils.tap(hostView)
+                                        MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
+                                    } else {
+                                        quickRecord.accept(view)
+                                    }
+                                },
+                                onLongClickLabel = if (!dayTransition.isActive) "AI 记账" else null,
+                                onLongClick = { if (!dayTransition.isActive) quickAi.asBoolean else false }
+                            )
+                        }
 
                         // 右侧「设置」按钮槽位：原地中心缩放淡出并同步收起宽度，带动「+」平滑滑动
                         if (showSettings) {
                             val settingsFraction = (1f - dayP).coerceIn(0f, 1f)
                             val settingsT = dayTransition.calendarActionsAlpha
+                            var settingsBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                             Layout(
                                 content = {
                                     Box(
                                         modifier = Modifier
                                             .padding(start = MiuixTopBarActionSpacing)
+                                            .onGloballyPositioned { settingsBtnCoords = it }
                                             .graphicsLayer {
                                                 alpha = settingsT
                                                 val s = 0.72f + 0.28f * settingsT
@@ -506,7 +522,14 @@ class MiuixRecordPage(
                                             contentDescription = "设置",
                                             onClick = {
                                                 if (!dayTransition.isActive) {
-                                                    activity.startActivity(Intent(activity, SettingsActivity::class.java))
+                                                    val bounds = CardSourceBounds.fromLayoutCoordinates(settingsBtnCoords, 21f, null)
+                                                    val intent = Intent(activity, SettingsActivity::class.java).apply {
+                                                        bounds?.writeToIntent(this)
+                                                    }
+                                                    activity.startActivity(intent)
+                                                    if (bounds != null) {
+                                                        CardSourceBounds.disableActivityTransition(activity, isOpen = true)
+                                                    }
                                                 }
                                             }
                                         )
@@ -880,7 +903,7 @@ class MiuixRecordPage(
                 val yearContentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
-                    top = with(density) { baseTopBarHeightPx.toDp() } + MiuixModuleContentTopSpacing,
+                    top = MiuixModuleContentTopSpacing,
                     bottom = bottomClearance
                 )
                 val defaultWeekHeaderHeightPx = with(density) { (MiuixModuleContentTopSpacing + 32.dp).roundToPx() }
@@ -890,11 +913,11 @@ class MiuixRecordPage(
                 val transitionGeometry = with(density) {
                     yearTransitionGeometry(
                         contentWidth = constraints.maxWidth.toFloat(),
-                        contentHeight = constraints.maxHeight.toFloat(),
-                        weekHeaderHeight = (baseTopBarHeightPx + weekHeaderHeightPx).toFloat(),
+                        contentHeight = (constraints.maxHeight - baseTopBarHeightPx).coerceAtLeast(1).toFloat(),
+                        weekHeaderHeight = weekHeaderHeightPx.toFloat(),
                         yearPaddingLeft = 12.dp.toPx(),
                         yearPaddingRight = 12.dp.toPx(),
-                        yearPaddingTop = baseTopBarHeightPx.toFloat() + MiuixModuleContentTopSpacing.toPx(),
+                        yearPaddingTop = MiuixModuleContentTopSpacing.toPx(),
                         yearPaddingBottom = bottomClearance.toPx(),
                         tileHorizontalPadding = 10.dp.toPx(),
                         monthHorizontalPadding = 16.dp.toPx(),
@@ -959,7 +982,7 @@ class MiuixRecordPage(
                             openBill = { openBill.accept(it) },
                             billActions = { billActions.accept(it) }
                         )
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
                             if (stage != YearStage.MONTH) {
                                 RecordYearOverview(
                                     modifier = Modifier.fillMaxSize(),
@@ -986,11 +1009,14 @@ class MiuixRecordPage(
                     if (weekHeaderHeightPx != weekHeader.height) weekHeaderHeightPx = weekHeader.height
                     val yearBackdrop = measurables[0].measure(bounds)
                     val calendar = measurables[1].measure(bounds)
-                    val yearOverview = measurables[2].measure(bounds)
+                    val yearHeight = (bounds.maxHeight - baseTopBarHeightPx).coerceAtLeast(0)
+                    val yearOverview = measurables[2].measure(
+                        bounds.copy(minHeight = yearHeight, maxHeight = yearHeight)
+                    )
                     layout(bounds.maxWidth, bounds.maxHeight) {
                         yearBackdrop.placeRelative(0, 0)
                         calendar.placeRelative(0, 0)
-                        yearOverview.placeRelative(0, 0)
+                        yearOverview.placeRelative(0, baseTopBarHeightPx)
                         if (dayTransition.calendarGridAlpha > 0.005f) {
                             weekHeader.placeRelative(0, baseTopBarHeightPx)
                         }

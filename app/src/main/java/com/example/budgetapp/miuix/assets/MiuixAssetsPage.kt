@@ -226,30 +226,39 @@ class MiuixAssetsPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
                 ) {
-                    MiuixTopBarCircleButton(
-                        imageVector = MiuixViewStyler.miuixTransferIcon(),
-                        contentDescription = "转移资产",
-                        onClick = {
-                            HapticUtils.tap(hostView)
-                            if (cachedAccounts.size < 2) {
-                                Toast.makeText(activity, "至少需要两个资产账户才能进行转移", Toast.LENGTH_SHORT).show()
-                            } else {
-                                MiuixAssetTransferActivity.start(activity)
+                    var transferBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { transferBtnCoords = it }) {
+                        MiuixTopBarCircleButton(
+                            imageVector = MiuixViewStyler.miuixTransferIcon(),
+                            contentDescription = "转移资产",
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                if (cachedAccounts.size < 2) {
+                                    Toast.makeText(activity, "至少需要两个资产账户才能进行转移", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val bounds = CardSourceBounds.fromLayoutCoordinates(transferBtnCoords, 21f, null)
+                                    MiuixAssetTransferActivity.startFromBounds(activity, bounds)
+                                }
                             }
-                        }
-                    )
-                    MiuixTopBarCircleButton(
-                        imageVector = MiuixIcons.Regular.Add,
-                        contentDescription = if (currentMainTab == 1) "添加大件" else "添加资产",
-                        onClick = {
-                            HapticUtils.tap(hostView)
-                            if (currentMainTab == 1) {
-                                MiuixBigItemEditorActivity.startForNew(activity)
-                            } else {
-                                MiuixAssetEditorActivity.startForNew(activity, currentType)
+                        )
+                    }
+                    var addBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { addBtnCoords = it }) {
+                        MiuixTopBarCircleButton(
+                            imageVector = MiuixIcons.Regular.Add,
+                            contentDescription = if (currentMainTab == 1) "添加大件" else "添加资产",
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                if (currentMainTab == 1) {
+                                    MiuixBigItemEditorActivity.startForNewFromBounds(activity, bounds)
+                                } else {
+                                    MiuixAssetEditorActivity.startForNewFromBounds(activity, currentType, bounds)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -386,21 +395,21 @@ class MiuixAssetsPage(
                     HapticUtils.tap(hostView)
                     switchTypeTo(1)
                 },
-                onLongClickLiability = {
+                onLongClickLiability = { bounds ->
                     HapticUtils.longPress(hostView)
-                    MiuixDebtLentActivity.start(activity, MiuixDebtLentActivity.MODE_LIABILITY)
+                    MiuixDebtLentActivity.startFromBounds(activity, MiuixDebtLentActivity.MODE_LIABILITY, bounds)
                 },
                 onClickLent = {
                     HapticUtils.tap(hostView)
                     switchTypeTo(2)
                 },
-                onLongClickLent = {
+                onLongClickLent = { bounds ->
                     HapticUtils.longPress(hostView)
-                    MiuixDebtLentActivity.start(activity, MiuixDebtLentActivity.MODE_LENT)
+                    MiuixDebtLentActivity.startFromBounds(activity, MiuixDebtLentActivity.MODE_LENT, bounds)
                 },
-                onClickPendingReimburse = {
+                onClickPendingReimburse = { bounds ->
                     HapticUtils.tap(hostView)
-                    MiuixReimburseActivity.start(activity)
+                    MiuixReimburseActivity.startFromBounds(activity, bounds)
                 }
             )
 
@@ -526,10 +535,10 @@ class MiuixAssetsPage(
         pendingReimburseText: String,
         onClickAssets: () -> Unit,
         onClickLiability: () -> Unit,
-        onLongClickLiability: () -> Unit,
+        onLongClickLiability: (CardSourceBounds?) -> Unit,
         onClickLent: () -> Unit,
-        onLongClickLent: () -> Unit,
-        onClickPendingReimburse: () -> Unit,
+        onLongClickLent: (CardSourceBounds?) -> Unit,
+        onClickPendingReimburse: (CardSourceBounds?) -> Unit,
     ) {
         val colors = MiuixTheme.colorScheme
         val expenseGreen = Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green))
@@ -583,13 +592,19 @@ class MiuixAssetsPage(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                 ) {
+                    var liabilityCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .onGloballyPositioned { liabilityCoords = it }
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
                                 onClick = onClickLiability,
-                                onLongClick = onLongClickLiability
+                                onLongClick = {
+                                    onLongClickLiability(
+                                        CardSourceBounds.fromLayoutCoordinates(liabilityCoords, 12f, null)
+                                    )
+                                }
                             )
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -606,13 +621,19 @@ class MiuixAssetsPage(
                         )
                     }
 
+                    var lentCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .onGloballyPositioned { lentCoords = it }
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
                                 onClick = onClickLent,
-                                onLongClick = onLongClickLent
+                                onLongClick = {
+                                    onLongClickLent(
+                                        CardSourceBounds.fromLayoutCoordinates(lentCoords, 12f, null)
+                                    )
+                                }
                             )
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -629,11 +650,24 @@ class MiuixAssetsPage(
                         )
                     }
 
+                    var reimburseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .onGloballyPositioned { reimburseCoords = it }
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onClickPendingReimburse)
+                            .combinedClickable(
+                                onClick = {
+                                    onClickPendingReimburse(
+                                        CardSourceBounds.fromLayoutCoordinates(reimburseCoords, 12f, null)
+                                    )
+                                },
+                                onLongClick = {
+                                    onClickPendingReimburse(
+                                        CardSourceBounds.fromLayoutCoordinates(reimburseCoords, 12f, null)
+                                    )
+                                }
+                            )
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {

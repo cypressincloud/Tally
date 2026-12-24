@@ -153,6 +153,20 @@ class MiuixAssetEditorActivity : ComponentActivity() {
         }
 
         @JvmStatic
+        fun startForNewFromBounds(context: Context, initType: Int, bounds: CardSourceBounds?) {
+            pendingEditAsset = null
+            val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {
+                putExtra(EXTRA_ASSET_ID, -1)
+                putExtra(EXTRA_INIT_TYPE, initType)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
+
+        @JvmStatic
         fun startForEdit(context: Context, assetId: Int) {
             pendingEditAsset = null
             val intent = Intent(context, MiuixAssetEditorActivity::class.java).apply {

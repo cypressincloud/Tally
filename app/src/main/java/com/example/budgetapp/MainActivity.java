@@ -334,7 +334,9 @@ public class MainActivity extends AppCompatActivity {
                 recordTab.setOnLongClickListener(v -> {
                     if (com.example.budgetapp.util.LedgerManager.isMultiLedgerEnabled(MainActivity.this)) {
                         com.example.budgetapp.util.HapticUtils.longPress(v);
-                        com.example.budgetapp.miuix.MiuixLedgerManagerActivity.start(MainActivity.this);
+                        com.example.budgetapp.miuix.CardSourceBounds bounds =
+                                com.example.budgetapp.miuix.CardSourceBounds.fromView(v, 24f);
+                        com.example.budgetapp.miuix.MiuixLedgerManagerActivity.startFromBounds(MainActivity.this, bounds);
                     }
                     return true;
                 });
@@ -347,8 +349,16 @@ public class MainActivity extends AppCompatActivity {
                     boolean isMinimalist = getSafeBoolean(prefs, "minimalist_mode", false);
 
                     if (isMinimalist) {
+                        com.example.budgetapp.miuix.CardSourceBounds bounds =
+                                com.example.budgetapp.miuix.CardSourceBounds.fromView(v, 24f);
                         Intent intent = new Intent(MainActivity.this, SettingsActivity.class);
+                        if (bounds != null) {
+                            bounds.writeToIntent(intent);
+                        }
                         startActivity(intent);
+                        if (bounds != null) {
+                            com.example.budgetapp.miuix.CardSourceBounds.disableActivityTransition(MainActivity.this, true);
+                        }
                     }
                     return true;
                 });

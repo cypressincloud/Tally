@@ -405,8 +405,18 @@ private sealed class MiuixTimelineEntry(val timestamp: Long) {
 object MiuixBudgetHistoryEntry {
     @JvmStatic
     fun attach(activity: ComponentActivity, viewModel: FinanceViewModel) {
+        val sourceBounds = CardSourceBounds.readFromIntent(activity.intent)
+        CardSourceBounds.disableActivityTransition(activity, isOpen = true)
         activity.setContent {
-            MiuixBudgetHistoryScreen(viewModel = viewModel, onBack = { activity.finish() })
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    activity.finish()
+                    CardSourceBounds.disableActivityTransition(activity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixBudgetHistoryScreen(viewModel = viewModel, onBack = { controller.dismiss() })
+            }
         }
     }
 }

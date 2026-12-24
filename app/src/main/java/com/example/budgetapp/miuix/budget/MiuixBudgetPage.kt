@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -64,6 +66,7 @@ import com.example.budgetapp.database.AppDatabase
 import com.example.budgetapp.database.Goal
 import com.example.budgetapp.database.Transaction
 import com.example.budgetapp.miuix.BudgetMiuixTheme
+import com.example.budgetapp.miuix.CardSourceBounds
 import com.example.budgetapp.miuix.LocalMiuixGlassRefreshTick
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_SIZE_SP
 import com.example.budgetapp.miuix.MIUIX_MODULE_TITLE_WEIGHT
@@ -211,14 +214,24 @@ class MiuixBudgetPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
                 ) {
-                    MiuixTopBarCircleButton(
-                        imageVector = MiuixViewStyler.miuixHistoryIcon(),
-                        contentDescription = "预算历史",
-                        onClick = {
-                            HapticUtils.tap(hostView)
-                            activity.startActivity(Intent(activity, BudgetHistoryActivity::class.java))
-                        }
-                    )
+                    var historyBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { historyBtnCoords = it }) {
+                        MiuixTopBarCircleButton(
+                            imageVector = MiuixViewStyler.miuixHistoryIcon(),
+                            contentDescription = "预算历史",
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(historyBtnCoords, 21f, null)
+                                val intent = Intent(activity, BudgetHistoryActivity::class.java).apply {
+                                    bounds?.writeToIntent(this)
+                                }
+                                activity.startActivity(intent)
+                                if (bounds != null) {
+                                    CardSourceBounds.disableActivityTransition(activity, isOpen = true)
+                                }
+                            }
+                        )
+                    }
                     MiuixTopBarCircleButton(
                         imageVector = MiuixIcons.Regular.Add,
                         contentDescription = "添加目标",

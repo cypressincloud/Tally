@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -105,6 +106,27 @@ class MiuixFinancialReportActivity : ComponentActivity() {
             }
             context.startActivity(intent)
         }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startFromBounds(
+            context: Context,
+            bounds: CardSourceBounds?,
+            isYearly: Boolean = false,
+            year: Int = LocalDate.now().year,
+            month: Int = LocalDate.now().monthValue
+        ) {
+            val intent = Intent(context, MiuixFinancialReportActivity::class.java).apply {
+                putExtra(EXTRA_IS_YEARLY, isYearly)
+                putExtra(EXTRA_YEAR, year)
+                putExtra(EXTRA_MONTH, month)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,14 +136,24 @@ class MiuixFinancialReportActivity : ComponentActivity() {
         val initYearly = intent.getBooleanExtra(EXTRA_IS_YEARLY, false)
         val initYear = intent.getIntExtra(EXTRA_YEAR, today.year)
         val initMonth = intent.getIntExtra(EXTRA_MONTH, today.monthValue).coerceIn(1, 12)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixFinancialReportScreen(
-                initialYearly = initYearly,
-                initialYear = initYear,
-                initialMonth = initMonth,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixFinancialReportActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixFinancialReportScreen(
+                    initialYearly = initYearly,
+                    initialYear = initYear,
+                    initialMonth = initMonth,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 }

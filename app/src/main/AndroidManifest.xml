@@ -86,7 +86,7 @@
             android:name=".miuix.MiuixReimburseActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixBigItemEditorActivity"
@@ -104,7 +104,7 @@
             android:name=".miuix.MiuixFinancialReportActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixDuplicateCleanupActivity"
@@ -169,7 +169,7 @@
         <activity
             android:name=".ui.SettingsActivity"
             android:label="设置"
-            android:theme="@style/Theme.BudgetApp"
+            android:theme="@style/Theme.BudgetApp.CardTransform"
             android:exported="false"/>
 
         <activity
@@ -266,7 +266,7 @@
 
         <activity
             android:name=".ui.BudgetHistoryActivity"
-            android:theme="@style/Theme.BudgetApp"
+            android:theme="@style/Theme.BudgetApp.CardTransform"
             android:exported="false" />
 
         <activity
@@ -295,13 +295,13 @@
             android:name=".miuix.MiuixDateDetailActivity"
             android:label="当日账单"
             android:exported="false"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixLedgerManagerActivity"
             android:label="多账本"
             android:exported="true"
-            android:theme="@style/Theme.BudgetApp">
+            android:theme="@style/Theme.BudgetApp.CardTransform">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -317,7 +317,7 @@
             android:label="AA 账本"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixAaExpenseEditorActivity"
@@ -358,14 +358,14 @@
             android:label="资产转移"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixDebtLentActivity"
             android:label="负债与借出"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixOnboardingActivity"
