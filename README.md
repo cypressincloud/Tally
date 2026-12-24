@@ -189,3 +189,9 @@ budgetapp/
 - [OkHttp](https://github.com/square/okhttp) & [ZXing](https://github.com/zxing/zxing) — Apache 2.0
 - [MPAndroidChart](https://github.com/PhilJay/MPAndroidChart) & [Apache POI](https://poi.apache.org/) — Apache 2.0
 - [lunar-java](https://github.com/6tail/lunar-java) — MIT ｜ [AndroidSVG](https://github.com/BigBadaboom/androidsvg) — Apache 2.0 ｜ [Shizuku API](https://github.com/RikkaApps/Shizuku-API) — Apache 2.0
+
+---
+
+## 开源许可
+
+本项目基于 [Apache License 2.0](LICENSE) 开源。
