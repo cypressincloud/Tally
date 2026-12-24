@@ -3,6 +3,7 @@ package com.example.budgetapp.miuix.stats
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import android.widget.Toast
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -121,6 +122,7 @@ import com.example.budgetapp.miuix.MiuixTopBarActionSpacing
 import com.example.budgetapp.miuix.MiuixViewStyler
 import com.example.budgetapp.miuix.MiuixWallpaperGlass
 import com.example.budgetapp.miuix.miuixLiveGlass
+import com.example.budgetapp.util.AmortizationHelper
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.LedgerManager
 import com.example.budgetapp.util.TagManager
@@ -234,6 +236,7 @@ class MiuixStatsPage(
     private var lastUiPrefsSignature: String = ""
     private val glassRefreshTick = mutableIntStateOf(0)
     private var currentMode by mutableIntStateOf(statsPrefs.getInt("stats_time_mode", 1).coerceIn(0, 2)) // 0=年, 1=月, 2=周
+    private var isAmortizeViewEnabled by mutableStateOf(statsPrefs.getBoolean("stats_amortize_view", false))
     private var anchorDate by mutableStateOf(LocalDate.now())
     private var activePeriodDate by mutableStateOf(LocalDate.now())
     private var isHeaderCollapsed by mutableStateOf(false)
@@ -402,8 +405,8 @@ class MiuixStatsPage(
                 null, null, null, null, null
             )
         }
-        val settledCacheKey = remember(ledgerId, currentMode, anchorDate, settledPos) {
-            cacheKeyFor(ledgerId, currentMode, anchorDate, settledPos)
+        val settledCacheKey = remember(ledgerId, currentMode, anchorDate, settledPos, isAmortizeViewEnabled) {
+            cacheKeyFor(ledgerId, currentMode, anchorDate, settledPos, isAmortizeViewEnabled)
         }
         val settledPeriodDate = remember(currentMode, anchorDate, settledPos) {
             dateForPosition(currentMode, anchorDate, settledPos)
@@ -413,12 +416,21 @@ class MiuixStatsPage(
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(currentLive, settledCacheKey, lifecycleOwner) {
             var pendingJob: Job? = null
+            val amortizeSnapshot = isAmortizeViewEnabled
             val observer = Observer<List<Transaction>?> { raw ->
                 if (raw == null) return@Observer
                 pendingJob?.cancel()
                 pendingJob = scope.launch {
-                    val built = withContext(Dispatchers.Default) {
-                        computeStatsModel(currentMode, settledPeriodDate, raw)
+                    val built = withContext(Dispatchers.IO) {
+                        val effective = applyAmortizeIfNeeded(
+                            activity.applicationContext,
+                            raw,
+                            currentMode,
+                            settledPeriodDate,
+                            ledgerId,
+                            amortizeSnapshot
+                        )
+                        computeStatsModel(currentMode, settledPeriodDate, effective)
                     }
                     putPageModel(settledCacheKey, built)
                 }
@@ -431,17 +443,19 @@ class MiuixStatsPage(
         }
 
         // 后台预取左右相邻页（同时支持上周期环比数据）+ 预热另外两个时间维度，切换年/月/周零闪烁
-        LaunchedEffect(settledPos, currentMode, anchorDate, ledgerId) {
+        LaunchedEffect(settledPos, currentMode, anchorDate, ledgerId, isAmortizeViewEnabled) {
             val appCtx = activity.applicationContext
+            val amortizeSnapshot = isAmortizeViewEnabled
             for (neighbor in listOf(settledPos - 1, settledPos + 1)) {
                 if (neighbor !in 0 until STATS_TOTAL_PAGES) continue
-                val key = cacheKeyFor(ledgerId, currentMode, anchorDate, neighbor)
+                val key = cacheKeyFor(ledgerId, currentMode, anchorDate, neighbor, amortizeSnapshot)
                 if (pageModels.containsKey(key)) continue
                 val built = withContext(Dispatchers.IO) {
                     val range = computeTimeRange(currentMode, anchorDate, neighbor)
                     val date = dateForPosition(currentMode, anchorDate, neighbor)
                     val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
-                    computeStatsModel(currentMode, date, list)
+                    val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, date, ledgerId, amortizeSnapshot)
+                    computeStatsModel(currentMode, date, effective)
                 }
                 putPageModel(key, built)
             }
@@ -449,13 +463,14 @@ class MiuixStatsPage(
             for (otherMode in 0..2) {
                 if (otherMode == currentMode) continue
                 for (pos in listOf(STATS_CENTER_PAGE, STATS_CENTER_PAGE - 1)) {
-                    val key = cacheKeyFor(ledgerId, otherMode, curDate, pos)
+                    val key = cacheKeyFor(ledgerId, otherMode, curDate, pos, amortizeSnapshot)
                     if (pageModels.containsKey(key)) continue
                     val built = withContext(Dispatchers.IO) {
                         val range = computeTimeRange(otherMode, curDate, pos)
                         val date = dateForPosition(otherMode, curDate, pos)
                         val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
-                        computeStatsModel(otherMode, date, list)
+                        val effective = applyAmortizeIfNeeded(appCtx, list, otherMode, date, ledgerId, amortizeSnapshot)
+                        computeStatsModel(otherMode, date, effective)
                     }
                     putPageModel(key, built)
                 }
@@ -584,7 +599,7 @@ class MiuixStatsPage(
                     val pageListState = rememberLazyListState()
                     val isSettledPage = page == settledPos
                     val pageDate = dateForPosition(currentMode, anchorDate, page)
-                    val key = cacheKeyFor(ledgerId, currentMode, anchorDate, page)
+                    val key = cacheKeyFor(ledgerId, currentMode, anchorDate, page, isAmortizeViewEnabled)
                     val pageModel = pageModels[key]
 
                     // 当前静止页实时上报滚动位置；左右相邻页在离屏时自动对齐同一纵向滚动位置，实现无缝横滑对比
@@ -611,10 +626,13 @@ class MiuixStatsPage(
 
                     LaunchedEffect(key) {
                         if (pageModels.containsKey(key)) return@LaunchedEffect
+                        val appCtx = activity.applicationContext
+                        val amortizeSnapshot = isAmortizeViewEnabled
                         val built = withContext(Dispatchers.IO) {
                             val range = computeTimeRange(currentMode, anchorDate, page)
-                            val list = queryRangeSync(activity.applicationContext, range.first, range.second, ledgerId)
-                            computeStatsModel(currentMode, pageDate, list)
+                            val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                            val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, pageDate, ledgerId, amortizeSnapshot)
+                            computeStatsModel(currentMode, pageDate, effective)
                         }
                         if (!pageModels.containsKey(key)) {
                             putPageModel(key, built)
@@ -622,15 +640,18 @@ class MiuixStatsPage(
                     }
 
                     // 上周期汇总（用于周期环比概览）
-                    val prevKey = cacheKeyFor(ledgerId, currentMode, anchorDate, page - 1)
+                    val prevKey = cacheKeyFor(ledgerId, currentMode, anchorDate, page - 1, isAmortizeViewEnabled)
                     val prevModel = pageModels[prevKey]
                     LaunchedEffect(prevKey) {
                         if (page - 1 < 0 || pageModels.containsKey(prevKey)) return@LaunchedEffect
+                        val appCtx = activity.applicationContext
+                        val amortizeSnapshot = isAmortizeViewEnabled
                         val built = withContext(Dispatchers.IO) {
                             val range = computeTimeRange(currentMode, anchorDate, page - 1)
                             val prevDate = dateForPosition(currentMode, anchorDate, page - 1)
-                            val list = queryRangeSync(activity.applicationContext, range.first, range.second, ledgerId)
-                            computeStatsModel(currentMode, prevDate, list)
+                            val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                            val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, prevDate, ledgerId, amortizeSnapshot)
+                            computeStatsModel(currentMode, prevDate, effective)
                         }
                         if (!pageModels.containsKey(prevKey)) {
                             putPageModel(prevKey, built)
@@ -644,6 +665,44 @@ class MiuixStatsPage(
                         vis = sectionVis,
                         currencySymbol = sym,
                         hideOvertime = hideOvertime,
+                        amortizeEnabled = isAmortizeViewEnabled,
+                        onToggleAmortize = {
+                            HapticUtils.tap(hostView)
+                            val nextAmortize = !isAmortizeViewEnabled
+                            statsPrefs.edit().putBoolean("stats_amortize_view", nextAmortize).apply()
+                            Toast.makeText(
+                                activity,
+                                if (nextAmortize) "已切换至摊销视角（大额按月均摊）" else "已切换至现金流视角",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            val curPage = pagerState.currentPage
+                            val curKey = cacheKeyFor(ledgerId, currentMode, anchorDate, curPage, nextAmortize)
+                            val prevToggleKey = cacheKeyFor(ledgerId, currentMode, anchorDate, curPage - 1, nextAmortize)
+                            scope.launch {
+                                val appCtx = activity.applicationContext
+                                if (!pageModels.containsKey(curKey)) {
+                                    val built = withContext(Dispatchers.IO) {
+                                        val range = computeTimeRange(currentMode, anchorDate, curPage)
+                                        val date = dateForPosition(currentMode, anchorDate, curPage)
+                                        val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                                        val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, date, ledgerId, nextAmortize)
+                                        computeStatsModel(currentMode, date, effective)
+                                    }
+                                    putPageModel(curKey, built)
+                                }
+                                if (curPage - 1 >= 0 && !pageModels.containsKey(prevToggleKey)) {
+                                    val prevBuilt = withContext(Dispatchers.IO) {
+                                        val range = computeTimeRange(currentMode, anchorDate, curPage - 1)
+                                        val prevDate = dateForPosition(currentMode, anchorDate, curPage - 1)
+                                        val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                                        val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, prevDate, ledgerId, nextAmortize)
+                                        computeStatsModel(currentMode, prevDate, effective)
+                                    }
+                                    putPageModel(prevToggleKey, prevBuilt)
+                                }
+                                isAmortizeViewEnabled = nextAmortize
+                            }
+                        },
                         barePrimaryColor = barePrimaryColor,
                         bareSecondaryColor = bareSecondaryColor,
                         bareShadow = bareShadow,
@@ -683,15 +742,18 @@ class MiuixStatsPage(
                                 selectedModeTab = newMode
                                 statsPrefs.edit().putInt("stats_time_mode", newMode).apply()
                                 val nextAnchor = activePeriodDate
-                                val targetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE)
-                                val prevTargetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE - 1)
+                                val amortizeSnapshot = isAmortizeViewEnabled
+                                val targetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE, amortizeSnapshot)
+                                val prevTargetKey = cacheKeyFor(ledgerId, newMode, nextAnchor, STATS_CENTER_PAGE - 1, amortizeSnapshot)
                                 scope.launch {
                                     // 若目标维度尚未命中缓存，先在后台准备好数据再切换内容，避免白屏闪烁
+                                    val appCtx = activity.applicationContext
                                     if (!pageModels.containsKey(targetKey)) {
                                         val built = withContext(Dispatchers.IO) {
                                             val range = computeTimeRange(newMode, nextAnchor, STATS_CENTER_PAGE)
-                                            val list = queryRangeSync(activity.applicationContext, range.first, range.second, ledgerId)
-                                            computeStatsModel(newMode, nextAnchor, list)
+                                            val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                                            val effective = applyAmortizeIfNeeded(appCtx, list, newMode, nextAnchor, ledgerId, amortizeSnapshot)
+                                            computeStatsModel(newMode, nextAnchor, effective)
                                         }
                                         putPageModel(targetKey, built)
                                     }
@@ -699,8 +761,9 @@ class MiuixStatsPage(
                                         val prevBuilt = withContext(Dispatchers.IO) {
                                             val range = computeTimeRange(newMode, nextAnchor, STATS_CENTER_PAGE - 1)
                                             val prevDate = dateForPosition(newMode, nextAnchor, STATS_CENTER_PAGE - 1)
-                                            val list = queryRangeSync(activity.applicationContext, range.first, range.second, ledgerId)
-                                            computeStatsModel(newMode, prevDate, list)
+                                            val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                                            val effective = applyAmortizeIfNeeded(appCtx, list, newMode, prevDate, ledgerId, amortizeSnapshot)
+                                            computeStatsModel(newMode, prevDate, effective)
                                         }
                                         putPageModel(prevTargetKey, prevBuilt)
                                     }
@@ -731,13 +794,16 @@ class MiuixStatsPage(
                             val d = activePeriodDate
                             MiuixDatePickerHelper.showDatePicker(activity, d.year, d.monthValue, d.dayOfMonth) { y, m, day ->
                                 val picked = LocalDate.of(y, m, day)
-                                val targetKey = cacheKeyFor(ledgerId, currentMode, picked, STATS_CENTER_PAGE)
+                                val amortizeSnapshot = isAmortizeViewEnabled
+                                val targetKey = cacheKeyFor(ledgerId, currentMode, picked, STATS_CENTER_PAGE, amortizeSnapshot)
                                 scope.launch {
+                                    val appCtx = activity.applicationContext
                                     if (!pageModels.containsKey(targetKey)) {
                                         val built = withContext(Dispatchers.IO) {
                                             val range = computeTimeRange(currentMode, picked, STATS_CENTER_PAGE)
-                                            val list = queryRangeSync(activity.applicationContext, range.first, range.second, ledgerId)
-                                            computeStatsModel(currentMode, picked, list)
+                                            val list = queryRangeSync(appCtx, range.first, range.second, ledgerId)
+                                            val effective = applyAmortizeIfNeeded(appCtx, list, currentMode, picked, ledgerId, amortizeSnapshot)
+                                            computeStatsModel(currentMode, picked, effective)
                                         }
                                         putPageModel(targetKey, built)
                                     }
@@ -1102,6 +1168,8 @@ class MiuixStatsPage(
         vis: StatsSectionVisibility,
         currencySymbol: String,
         hideOvertime: Boolean,
+        amortizeEnabled: Boolean,
+        onToggleAmortize: () -> Unit,
         barePrimaryColor: Color,
         bareSecondaryColor: Color,
         bareShadow: Shadow?,
@@ -1156,7 +1224,9 @@ class MiuixStatsPage(
                         currencySymbol = currencySymbol,
                         expenseGreen = expenseGreen,
                         incomeRed = incomeRed,
-                        primaryBlue = primaryBlue
+                        primaryBlue = primaryBlue,
+                        amortizeEnabled = amortizeEnabled,
+                        onToggleAmortize = onToggleAmortize
                     )
                 }
             }
@@ -1335,6 +1405,8 @@ class MiuixStatsPage(
         expenseGreen: Color,
         incomeRed: Color,
         primaryBlue: Color,
+        amortizeEnabled: Boolean,
+        onToggleAmortize: () -> Unit,
     ) {
         val colors = MiuixTheme.colorScheme
         val balance = model.totalIncome - model.totalExpense
@@ -1361,7 +1433,34 @@ class MiuixStatsPage(
             else -> "较上月"
         }
 
-        StatsSectionCard(title = "周期概览") {
+        StatsSectionCard(
+            title = "周期概览",
+            trailing = if (model.mode != 2) {
+                {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (amortizeEnabled) primaryBlue.copy(alpha = 0.14f)
+                                else colors.onSurfaceVariantSummary.copy(alpha = 0.10f)
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onToggleAmortize
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (amortizeEnabled) "摊销视角 ⇄" else "现金流视角 ⇄",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (amortizeEnabled) primaryBlue else colors.onSurfaceVariantSummary
+                        )
+                    }
+                }
+            } else null
+        ) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 OverviewMetricColumn(
                     label = "总支出",
@@ -2158,9 +2257,36 @@ class MiuixStatsPage(
         return startMs to endMs
     }
 
-    private fun cacheKeyFor(ledgerId: Long, mode: Int, anchor: LocalDate, position: Int): String {
+    private fun applyAmortizeIfNeeded(
+        appCtx: Context,
+        raw: List<Transaction>,
+        mode: Int,
+        periodDate: LocalDate,
+        ledgerId: Long,
+        amortize: Boolean,
+    ): List<Transaction> {
+        if (!amortize || mode == 2) return raw
+        val amortizedAll = try {
+            AppDatabase.getDatabase(appCtx)
+                .transactionDao()
+                .getAmortizedExpenseTransactionsByLedgerSync(ledgerId)
+                .orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        return AmortizationHelper.applyAmortizationView(raw, amortizedAll, mode, periodDate)
+    }
+
+    private fun cacheKeyFor(
+        ledgerId: Long,
+        mode: Int,
+        anchor: LocalDate,
+        position: Int,
+        amortize: Boolean = isAmortizeViewEnabled,
+    ): String {
         val range = computeTimeRange(mode, anchor, position)
-        return "$ledgerId|$mode|${range.first}|${range.second}"
+        val amortizeFlag = if (mode != 2 && amortize) 1 else 0
+        return "$ledgerId|$mode|$amortizeFlag|${range.first}|${range.second}"
     }
 
     private fun formatCompactPeriodTitle(mode: Int, date: LocalDate): String = when (mode) {
