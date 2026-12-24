@@ -147,6 +147,19 @@ class MiuixRecordEditorActivity : ComponentActivity() {
         }
 
         @JvmStatic
+        fun startForNewFromBounds(context: Context, date: LocalDate, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixRecordEditorActivity::class.java).apply {
+                putExtra(EXTRA_TX_ID, -1)
+                putExtra(EXTRA_EPOCH_DAY, date.toEpochDay())
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
+
+        @JvmStatic
         fun startForEdit(context: Context, transactionId: Int) {
             val intent = Intent(context, MiuixRecordEditorActivity::class.java).apply {
                 putExtra(EXTRA_TX_ID, transactionId)

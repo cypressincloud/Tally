@@ -1044,21 +1044,27 @@ class MiuixDetailsPage(
                 }
 
                 if (showQuickButton) {
-                    DetailsTopBarActionButton(
-                        imageVector = MiuixIcons.Regular.Add,
-                        contentDescription = "记一笔",
-                        scrollProgress = scrollProgress,
-                        isCustomBg = isCustomBg,
-                        isDark = isDark,
-                        onClick = {
-                            HapticUtils.tap(hostView)
-                            handleQuickRecordClick()
-                        },
-                        onLongClick = {
-                            HapticUtils.longPress(hostView)
-                            openAiChat()
-                        }
-                    )
+                    var addBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { addBtnCoords = it }) {
+                        DetailsTopBarActionButton(
+                            imageVector = MiuixIcons.Regular.Add,
+                            contentDescription = "记一笔",
+                            scrollProgress = scrollProgress,
+                            isCustomBg = isCustomBg,
+                            isDark = isDark,
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
+                                handleQuickRecordClick(
+                                    CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                )
+                            },
+                            onLongClick = {
+                                HapticUtils.longPress(hostView)
+                                openAiChat()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1356,12 +1362,12 @@ class MiuixDetailsPage(
         MiuixRecordEditorActivity.startForEditFromBounds(activity, tx.id, bounds)
     }
 
-    private fun handleQuickRecordClick() {
+    private fun handleQuickRecordClick(bounds: CardSourceBounds? = null) {
         val quickMode = appPrefs.getInt("quick_record_mode", 0)
         when (quickMode) {
-            1 -> MiuixRecordEditorActivity.startForNew(activity, LocalDate.now())
+            1 -> MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
             2 -> openAiChat()
-            else -> MiuixDateDetailActivity.start(activity, LocalDate.now())
+            else -> MiuixDateDetailActivity.startFromBounds(activity, LocalDate.now(), bounds)
         }
     }
 

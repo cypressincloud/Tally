@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -60,15 +61,25 @@ class MiuixAssetTransferActivity : ComponentActivity() {
         val prefillToAssetId = intent.getIntExtra(EXTRA_TO_ASSET_ID, -1)
         val prefillAmount = intent.getDoubleExtra(EXTRA_PREFILL_AMOUNT, 0.0)
         val prefillNote = intent.getStringExtra(EXTRA_PREFILL_NOTE) ?: ""
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixAssetTransferScreen(
-                viewModel = viewModel,
-                prefillToAssetId = prefillToAssetId,
-                prefillAmount = prefillAmount,
-                prefillNote = prefillNote,
-                onFinish = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixAssetTransferActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixAssetTransferScreen(
+                    viewModel = viewModel,
+                    prefillToAssetId = prefillToAssetId,
+                    prefillAmount = prefillAmount,
+                    prefillNote = prefillNote,
+                    onFinish = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -80,6 +91,17 @@ class MiuixAssetTransferActivity : ComponentActivity() {
         @JvmStatic
         fun start(context: Context) {
             context.startActivity(Intent(context, MiuixAssetTransferActivity::class.java))
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixAssetTransferActivity::class.java).apply {
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
         }
 
         @JvmStatic

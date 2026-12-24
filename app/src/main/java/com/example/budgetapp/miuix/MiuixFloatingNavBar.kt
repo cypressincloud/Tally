@@ -22,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Popup
@@ -447,10 +449,13 @@ private fun MiuixFloatingNavOverlay(
                             label = "navItemTint"
                         )
 
+                        var tabCoords by remember(tab.destinationId) { mutableStateOf<LayoutCoordinates?>(null) }
+
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .onGloballyPositioned { tabCoords = it }
                                 .clip(CircleShape)
                                 .combinedClickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -472,10 +477,11 @@ private fun MiuixFloatingNavOverlay(
                                         if (tab.destinationId == R.id.nav_record) {
                                             val ctx = hostView.context
                                             if (multiLedgerEnabled || LedgerManager.isMultiLedgerEnabled(ctx)) {
-                                                // 长按「记账」图标直接进入多账本管理页
+                                                // 长按「记账」图标直接进入多账本管理页（共享容器展开动画，不移动底栏图标）
                                                 showLedgerPopover = false
                                                 com.example.budgetapp.util.HapticUtils.longPress(hostView)
-                                                MiuixLedgerManagerActivity.start(ctx)
+                                                val bounds = CardSourceBounds.fromLayoutCoordinates(tabCoords, 28f, null)
+                                                MiuixLedgerManagerActivity.startFromBounds(ctx, bounds)
                                             }
                                         } else if (tab.destinationId == R.id.nav_stats) {
                                             val ctx = hostView.context
@@ -487,7 +493,20 @@ private fun MiuixFloatingNavOverlay(
                                             }
                                             if (isMinimalist) {
                                                 com.example.budgetapp.util.HapticUtils.longPress(hostView)
-                                                ctx.startActivity(Intent(ctx, SettingsActivity::class.java))
+                                                val bounds = CardSourceBounds.fromLayoutCoordinates(tabCoords, 28f, null)
+                                                val intent = Intent(ctx, SettingsActivity::class.java).apply {
+                                                    bounds?.writeToIntent(this)
+                                                }
+                                                ctx.startActivity(intent)
+                                                var cur: Context? = ctx
+                                                while (cur is android.content.ContextWrapper && cur !is android.app.Activity) {
+                                                    cur = cur.baseContext
+                                                }
+                                                (cur as? android.app.Activity)?.let { act ->
+                                                    if (bounds != null) {
+                                                        CardSourceBounds.disableActivityTransition(act, isOpen = true)
+                                                    }
+                                                }
                                             }
                                         }
                                     }

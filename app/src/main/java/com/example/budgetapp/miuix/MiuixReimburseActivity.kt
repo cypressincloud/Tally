@@ -65,9 +65,29 @@ import java.util.Locale
 class MiuixReimburseActivity : ComponentActivity() {
 
     companion object {
+        private fun findActivity(context: Context?): android.app.Activity? {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) return cur
+                cur = cur.baseContext
+            }
+            return cur as? android.app.Activity
+        }
+
         @JvmStatic
         fun start(context: Context) {
-            context.startActivity(Intent(context, MiuixReimburseActivity::class.java))
+            startFromBounds(context, null)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixReimburseActivity::class.java).apply {
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            findActivity(context)?.let { act ->
+                CardSourceBounds.disableActivityTransition(act, isOpen = true)
+            }
         }
     }
 
@@ -75,12 +95,21 @@ class MiuixReimburseActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         MiuixViewStyler.applySystemBars(this)
         val viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
 
         setContent {
-            MiuixReimburseScreen(
-                viewModel = viewModel,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this, isOpen = false)
+                }
+            ) { controller ->
+                MiuixReimburseScreen(
+                    viewModel = viewModel,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 }

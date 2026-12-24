@@ -1005,17 +1005,21 @@ class MiuixStatsPage(
                 horizontalArrangement = Arrangement.spacedBy(MiuixTopBarActionSpacing)
             ) {
                 if (!hideReportBtn) {
-                    StatsTopBarActionButton(
-                        imageVector = MiuixStatsSectionDialogHelper.FinancialReportIcon,
-                        contentDescription = "财务体检报告",
-                        scrollProgress = scrollProgress,
-                        isCustomBg = isCustomBg,
-                        isDark = isDark,
-                        onClick = {
-                            HapticUtils.tap(hostView)
-                            MiuixFinancialReportActivity.start(activity)
-                        }
-                    )
+                    var reportBtnCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { reportBtnCoords = it }) {
+                        StatsTopBarActionButton(
+                            imageVector = MiuixStatsSectionDialogHelper.FinancialReportIcon,
+                            contentDescription = "财务体检报告",
+                            scrollProgress = scrollProgress,
+                            isCustomBg = isCustomBg,
+                            isDark = isDark,
+                            onClick = {
+                                HapticUtils.tap(hostView)
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(reportBtnCoords, 21f, null)
+                                MiuixFinancialReportActivity.startFromBounds(activity, bounds)
+                            }
+                        )
+                    }
                 }
                 StatsTopBarActionButton(
                     imageVector = MiuixStatsSectionDialogHelper.StatsSectionsIcon,

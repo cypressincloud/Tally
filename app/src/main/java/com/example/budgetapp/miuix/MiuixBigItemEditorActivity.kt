@@ -81,6 +81,17 @@ class MiuixBigItemEditorActivity : ComponentActivity() {
         }
 
         @JvmStatic
+        fun startForNewFromBounds(context: Context, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixBigItemEditorActivity::class.java).apply {
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
+        }
+
+        @JvmStatic
         fun startForEdit(context: Context, itemId: Int) {
             val intent = Intent(context, MiuixBigItemEditorActivity::class.java).apply {
                 putExtra(EXTRA_ITEM_ID, itemId)

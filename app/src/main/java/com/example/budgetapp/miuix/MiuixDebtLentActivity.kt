@@ -88,13 +88,22 @@ class MiuixDebtLentActivity : ComponentActivity() {
 
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
         val mode = intent.getIntExtra(EXTRA_MODE, MODE_LENT)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
 
         setContent {
-            MiuixDebtLentRoot(
-                mode = mode,
-                viewModel = viewModel,
-                onFinish = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this, isOpen = false)
+                }
+            ) { controller ->
+                MiuixDebtLentRoot(
+                    mode = mode,
+                    viewModel = viewModel,
+                    onFinish = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -103,12 +112,30 @@ class MiuixDebtLentActivity : ComponentActivity() {
         const val MODE_LIABILITY = 1
         const val MODE_LENT = 2
 
+        private fun findActivity(context: Context?): android.app.Activity? {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) return cur
+                cur = cur.baseContext
+            }
+            return cur as? android.app.Activity
+        }
+
         @JvmStatic
         fun start(context: Context, mode: Int) {
+            startFromBounds(context, mode, null)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, mode: Int, bounds: CardSourceBounds?) {
             val intent = Intent(context, MiuixDebtLentActivity::class.java).apply {
                 putExtra(EXTRA_MODE, mode)
+                bounds?.writeToIntent(this)
             }
             context.startActivity(intent)
+            findActivity(context)?.let { act ->
+                CardSourceBounds.disableActivityTransition(act, isOpen = true)
+            }
         }
     }
 }

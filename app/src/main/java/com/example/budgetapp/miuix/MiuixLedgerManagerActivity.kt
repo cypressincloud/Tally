@@ -80,14 +80,23 @@ class MiuixLedgerManagerActivity : ComponentActivity() {
 
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
         handleIncomingIntent(intent)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
 
         setContent {
-            MiuixLedgerManagerScreen(
-                viewModel = viewModel,
-                initialJoinLink = incomingJoinLink,
-                onConsumeJoinLink = { incomingJoinLink = "" },
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this, isOpen = false)
+                }
+            ) { controller ->
+                MiuixLedgerManagerScreen(
+                    viewModel = viewModel,
+                    initialJoinLink = incomingJoinLink,
+                    onConsumeJoinLink = { incomingJoinLink = "" },
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -105,10 +114,29 @@ class MiuixLedgerManagerActivity : ComponentActivity() {
     }
 
     companion object {
+        private fun findActivity(context: Context?): android.app.Activity? {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) return cur
+                cur = cur.baseContext
+            }
+            return cur as? android.app.Activity
+        }
+
         @JvmStatic
         fun start(context: Context) {
-            val intent = Intent(context, MiuixLedgerManagerActivity::class.java)
+            startFromBounds(context, null)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixLedgerManagerActivity::class.java).apply {
+                bounds?.writeToIntent(this)
+            }
             context.startActivity(intent)
+            findActivity(context)?.let { act ->
+                CardSourceBounds.disableActivityTransition(act, isOpen = true)
+            }
         }
     }
 }

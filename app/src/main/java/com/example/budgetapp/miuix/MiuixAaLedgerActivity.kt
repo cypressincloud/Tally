@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -104,13 +105,23 @@ class MiuixAaLedgerActivity : ComponentActivity() {
         }
 
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixAaLedgerScreen(
-                ledgerId = ledgerId,
-                viewModel = viewModel,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixAaLedgerActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixAaLedgerScreen(
+                    ledgerId = ledgerId,
+                    viewModel = viewModel,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -123,6 +134,18 @@ class MiuixAaLedgerActivity : ComponentActivity() {
                 putExtra(EXTRA_LEDGER_ID, ledgerId)
             }
             context.startActivity(intent)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, ledgerId: Long, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixAaLedgerActivity::class.java).apply {
+                putExtra(EXTRA_LEDGER_ID, ledgerId)
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
         }
     }
 }

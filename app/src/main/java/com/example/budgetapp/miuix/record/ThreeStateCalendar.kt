@@ -42,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -516,7 +518,18 @@ internal fun ThreeStateCalendar(
                 }
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (yearTransition.stage == YearStage.MONTH) Modifier.clipToBounds() else Modifier)
+                        .then(
+                            if (yearTransition.stage == YearStage.MONTH) {
+                                Modifier.clipToBounds()
+                            } else {
+                                // 年/月视图缩放时在顶栏底边裁剪，防止月历网格越过标题栏
+                                Modifier.drawWithContent {
+                                    clipRect(top = -weekHeaderHeightPx.toFloat()) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                }
+                            }
+                        )
                         .graphicsLayer {
                             if (yearTransition.stage != YearStage.MONTH) {
                                 val progress = yearTransition.motionProgress

@@ -1,5 +1,6 @@
 package com.example.budgetapp.miuix
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -90,13 +91,23 @@ class MiuixDateDetailActivity : ComponentActivity() {
         viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
         val epochDay = intent.getLongExtra(EXTRA_EPOCH_DAY, LocalDate.now().toEpochDay())
         val targetDate = LocalDate.ofEpochDay(epochDay)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
+        CardSourceBounds.disableActivityTransition(this, isOpen = true)
 
         setContent {
-            MiuixDateDetailScreen(
-                date = targetDate,
-                viewModel = viewModel,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this@MiuixDateDetailActivity, isOpen = false)
+                }
+            ) { controller ->
+                MiuixDateDetailScreen(
+                    date = targetDate,
+                    viewModel = viewModel,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -109,6 +120,18 @@ class MiuixDateDetailActivity : ComponentActivity() {
                 putExtra(EXTRA_EPOCH_DAY, date.toEpochDay())
             }
             context.startActivity(intent)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, date: LocalDate, bounds: CardSourceBounds?) {
+            val intent = Intent(context, MiuixDateDetailActivity::class.java).apply {
+                putExtra(EXTRA_EPOCH_DAY, date.toEpochDay())
+                bounds?.writeToIntent(this)
+            }
+            context.startActivity(intent)
+            if (bounds != null && context is Activity) {
+                CardSourceBounds.disableActivityTransition(context, isOpen = true)
+            }
         }
     }
 }
