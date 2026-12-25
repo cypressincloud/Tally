@@ -994,49 +994,13 @@ private fun MiuixHyperIslandSettingsPage(onBack: () -> Unit) {
 
             if (islandEnabled) {
                 item {
-                    SmallTitle(text = "权限与体验")
+                    SmallTitle(text = "权限")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
                             title = if (islandPermOk) "实时通知权限" else "去开启实时通知权限",
                             summary = if (islandPermOk) "已授权 · 点击可前往系统设置管理" else "开启后记账成功与 AI 识图将自动上岛",
                             onClick = {
                                 com.example.budgetapp.util.HyperIslandHelper.openPermissionSettings(context)
-                            }
-                        )
-                        SuperArrow(
-                            title = "预览超级岛效果",
-                            summary = "发送一条模拟“识图 → 入账”胶囊体验上岛效果",
-                            onClick = {
-                                val permNow = com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)
-                                islandPermOk = permNow
-                                if (!permNow) {
-                                    com.example.budgetapp.util.HyperIslandHelper.openPermissionSettings(context)
-                                } else {
-                                    com.example.budgetapp.util.BookkeepingToastHelper.showMessage(
-                                        context,
-                                        "请上滑返回桌面查看顶部超级岛效果"
-                                    )
-                                    val previewHandler = android.os.Handler(android.os.Looper.getMainLooper())
-                                    previewHandler.postDelayed({
-                                        com.example.budgetapp.util.HyperIslandHelper.showProgress(
-                                            context,
-                                            "识别中",
-                                            "AI 截屏识图中…",
-                                            "正在识别订单截图"
-                                        )
-                                    }, 1600L)
-                                    previewHandler.postDelayed({
-                                        com.example.budgetapp.util.HyperIslandHelper.showBookkeepingResultForPreview(
-                                            context,
-                                            "截屏记账",
-                                            0,
-                                            16.04,
-                                            "餐饮",
-                                            "午餐",
-                                            "军哥烧鹅"
-                                        )
-                                    }, 3600L)
-                                }
                             }
                         )
                     }

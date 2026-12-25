@@ -283,36 +283,10 @@ public final class HyperIslandHelper {
             String subCategory,
             String remark
     ) {
-        return showBookkeepingResultInternal(context, sourceLabel, txType, amount, category, subCategory, remark, false);
-    }
-
-    /** 供设置页预览按钮强制上岛（不拦截前台状态） */
-    public static boolean showBookkeepingResultForPreview(
-            Context context,
-            String sourceLabel,
-            int txType,
-            double amount,
-            String category,
-            String subCategory,
-            String remark
-    ) {
-        return showBookkeepingResultInternal(context, sourceLabel, txType, amount, category, subCategory, remark, true);
-    }
-
-    private static boolean showBookkeepingResultInternal(
-            Context context,
-            String sourceLabel,
-            int txType,
-            double amount,
-            String category,
-            String subCategory,
-            String remark,
-            boolean forceInForeground
-    ) {
         if (context == null || !isEnabled(context) || !canPostPromoted(context)) {
             return false;
         }
-        if (!forceInForeground && isAppInForeground(context)) {
+        if (isAppInForeground(context)) {
             return false;
         }
         String sign;
