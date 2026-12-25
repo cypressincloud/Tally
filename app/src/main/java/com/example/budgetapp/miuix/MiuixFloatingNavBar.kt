@@ -6,6 +6,8 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -340,6 +342,12 @@ private fun MiuixFloatingNavOverlay(
     val isDark = isMiuixDarkTheme(colorMode)
     val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurSourceView != null
     var showLedgerPopover by remember { mutableStateOf(false) }
+    var mountLedgerPopover by remember { mutableStateOf(false) }
+    LaunchedEffect(showLedgerPopover) {
+        if (showLedgerPopover) {
+            mountLedgerPopover = true
+        }
+    }
 
     BudgetMiuixTheme(miuixColorMode = colorMode) {
         val onSurfaceColor = MiuixTheme.colorScheme.onSurface
@@ -549,13 +557,19 @@ private fun MiuixFloatingNavOverlay(
                 }
             }
 
-            if (showLedgerPopover) {
+            if (mountLedgerPopover) {
                 LedgerQuickSwitcherPopup(
+                    visible = showLedgerPopover,
                     isDark = isDark,
                     activeLedgerId = activeLedgerId,
                     ledgers = ledgers,
                     hostView = hostView,
-                    onDismiss = { showLedgerPopover = false },
+                    onDismissRequest = { showLedgerPopover = false },
+                    onDismissFinished = {
+                        if (!showLedgerPopover) {
+                            mountLedgerPopover = false
+                        }
+                    },
                     onSelectLedger = { ledgerId ->
                         showLedgerPopover = false
                         onSelectLedger(ledgerId)
@@ -568,19 +582,45 @@ private fun MiuixFloatingNavOverlay(
 
 @Composable
 private fun LedgerQuickSwitcherPopup(
+    visible: Boolean,
     isDark: Boolean,
     activeLedgerId: Long,
     ledgers: List<LedgerEntity>,
     hostView: View,
-    onDismiss: () -> Unit,
+    onDismissRequest: () -> Unit,
+    onDismissFinished: () -> Unit,
     onSelectLedger: (Long) -> Unit
 ) {
     val density = LocalDensity.current
-    val yOffsetPx = with(density) { 74.dp.roundToPx() }
-    val xOffsetPx = with(density) { 4.dp.roundToPx() }
+    // 外层预留阴影与微回弹空间（16dp 水平 / 18dp 垂直），避免 PopupWindow 裁切阴影或弹簧过冲
+    val padH = 16.dp
+    val padV = 18.dp
+    val yOffsetPx = with(density) { (74.dp - padV).roundToPx() }
+    val xOffsetPx = with(density) { (4.dp - padH).roundToPx() }
+    val riseOffsetPx = with(density) { 18.dp.toPx() }
     val visibleLedgers = remember(ledgers) { ledgers.filter { !it.isArchived } }
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
+    val animProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = 380f
+                )
+            )
+        } else {
+            animProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = 180,
+                    easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+                )
+            )
+            onDismissFinished()
+        }
+    }
 
     val primaryColor = MiuixTheme.colorScheme.primary
     val onSurface = MiuixTheme.colorScheme.onSurface
@@ -595,88 +635,89 @@ private fun LedgerQuickSwitcherPopup(
     val borderColor = MiuixTheme.colorScheme.outline.copy(alpha = if (isCustomBg) 0.35f else if (isDark) 0.28f else 0.16f)
     val selectedRowBg = primaryColor.copy(alpha = if (isDark) 0.20f else 0.11f)
 
-    val animProgress by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = 520f),
-        label = "ledgerPopupScale"
-    )
-
     Popup(
         alignment = Alignment.BottomStart,
         offset = IntOffset(xOffsetPx, -yOffsetPx),
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true)
     ) {
-        Column(
-            modifier = Modifier
-                .graphicsLayer {
-                    val s = 0.88f + 0.12f * animProgress
-                    scaleX = s
-                    scaleY = s
-                    alpha = animProgress.coerceIn(0f, 1f)
-                    transformOrigin = TransformOrigin(0.14f, 1f)
-                }
-                .widthIn(min = 196.dp, max = 252.dp)
-                .shadow(
-                    elevation = if (isDark) 18.dp else 12.dp,
-                    shape = popupShape,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.14f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f)
-                )
-                .clip(popupShape)
-                .background(surfaceBg)
-                .border(width = 0.8.dp, color = borderColor, shape = popupShape)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+        Box(
+            modifier = Modifier.padding(horizontal = padH, vertical = padV)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 296.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // 1. 总账本
-                val isTotalSelected = activeLedgerId == LedgerManager.TOTAL_LEDGER_ID
-                LedgerQuickItemRow(
-                    title = "总账本",
-                    badge = "汇总",
-                    isSelected = isTotalSelected,
-                    primaryColor = primaryColor,
-                    onSurface = onSurface,
-                    onSurfaceVariant = onSurfaceVariant,
-                    selectedBg = selectedRowBg,
-                    onClick = {
-                        com.example.budgetapp.util.HapticUtils.tap(
-                            hostView,
-                            com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
-                        )
-                        onSelectLedger(LedgerManager.TOTAL_LEDGER_ID)
+                    .graphicsLayer {
+                        val p = animProgress.value
+                        scaleX = 0.65f + 0.35f * p
+                        scaleY = 0.55f + 0.45f * p
+                        translationY = riseOffsetPx * (1f - p)
+                        alpha = (p / 0.65f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.16f, 1f)
                     }
-                )
-
-                // 2. 各未归档账本（普通账本 & AA 账本）
-                visibleLedgers.forEach { ledger ->
-                    val isSelected = !ledger.isAaMode && activeLedgerId == ledger.id
+                    .widthIn(min = 196.dp, max = 252.dp)
+                    .shadow(
+                        elevation = if (isDark) 18.dp else 12.dp,
+                        shape = popupShape,
+                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f)
+                    )
+                    .clip(popupShape)
+                    .background(surfaceBg)
+                    .border(width = 0.8.dp, color = borderColor, shape = popupShape)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 296.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    // 1. 总账本
+                    val isTotalSelected = activeLedgerId == LedgerManager.TOTAL_LEDGER_ID
                     LedgerQuickItemRow(
-                        title = ledger.name.ifBlank { "未命名账本" },
-                        badge = if (ledger.isAaMode) "AA" else null,
-                        isSelected = isSelected,
+                        title = "总账本",
+                        badge = "汇总",
+                        isSelected = isTotalSelected,
                         primaryColor = primaryColor,
                         onSurface = onSurface,
                         onSurfaceVariant = onSurfaceVariant,
                         selectedBg = selectedRowBg,
                         onClick = {
+                            if (!visible) return@LedgerQuickItemRow
                             com.example.budgetapp.util.HapticUtils.tap(
                                 hostView,
                                 com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
                             )
-                            if (ledger.isAaMode) {
-                                onDismiss()
-                                MiuixAaLedgerActivity.start(hostView.context, ledger.id)
-                            } else {
-                                onSelectLedger(ledger.id)
-                            }
+                            onSelectLedger(LedgerManager.TOTAL_LEDGER_ID)
                         }
                     )
+
+                    // 2. 各未归档账本（普通账本 & AA 账本）
+                    visibleLedgers.forEach { ledger ->
+                        val isSelected = !ledger.isAaMode && activeLedgerId == ledger.id
+                        LedgerQuickItemRow(
+                            title = ledger.name.ifBlank { "未命名账本" },
+                            badge = if (ledger.isAaMode) "AA" else null,
+                            isSelected = isSelected,
+                            primaryColor = primaryColor,
+                            onSurface = onSurface,
+                            onSurfaceVariant = onSurfaceVariant,
+                            selectedBg = selectedRowBg,
+                            onClick = {
+                                if (!visible) return@LedgerQuickItemRow
+                                com.example.budgetapp.util.HapticUtils.tap(
+                                    hostView,
+                                    com.example.budgetapp.util.HapticUtils.Scope.NAV_BAR
+                                )
+                                if (ledger.isAaMode) {
+                                    onDismissRequest()
+                                    MiuixAaLedgerActivity.start(hostView.context, ledger.id)
+                                } else {
+                                    onSelectLedger(ledger.id)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
