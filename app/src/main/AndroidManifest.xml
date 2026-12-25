@@ -98,7 +98,7 @@
             android:name=".miuix.MiuixTagDetailActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixFinancialReportActivity"
@@ -337,7 +337,7 @@
             android:name=".miuix.MiuixCategoryListActivity"
             android:label="分类明细"
             android:exported="false"
-            android:theme="@style/Theme.BudgetApp" />
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
 
         <activity
             android:name=".miuix.MiuixAssetEditorActivity"

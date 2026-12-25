@@ -144,21 +144,29 @@ public class AiAccountingClient {
         ensureTextReady();
         String safeQuestion = AiPrivacySanitizer.sanitizeForCloudAi(question);
         String safeLedgerContext = AiPrivacySanitizer.sanitizeForCloudAi(ledgerContext);
+        android.content.SharedPreferences appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+        boolean currencyEnabled = appPrefs.getBoolean("enable_currency", false);
+        String chartUnit = currencyEnabled ? appPrefs.getString("default_currency_symbol", "¥") : "";
+        if (chartUnit == null) chartUnit = "";
+        String currencyRule = currencyEnabled
+                ? ("金额货币单位统一使用「" + chartUnit + "」。")
+                : "用户已关闭货币符号显示，图表 unit 留空字符串 \"\"。";
+
         String systemPrompt = "你是「柏芸记账」个人财务与查账助手。严格依据下方【本机账本真实数据】回答用户问题。\n"
                 + "规则：\n"
                 + "1. 严禁编造数据中不存在的账单、金额、分类或日期；数据不足时直接说明。\n"
-                + "2. 口径约定：资产互转/信用卡还款（type=2）属于账户内部资金流转，不计入真实消费支出。\n"
+                + "2. 口径约定：资产互转/信用卡还款（type=2）属于账户内部资金流转，不计入真实消费支出。" + currencyRule + "\n"
                 + "3. 输出采用清晰克制的轻量 Markdown：\n"
                 + "   - 首行用 1 句话直给核心结论，关键金额、涨跌幅、占比用 **加粗** 标出。\n"
                 + "   - 分点展开用「### 1. 简短标题」，每点下 1~2 条「- 」短句并尽量引用具体数字对比，不写空话或大段文字。\n"
                 + "   - 如需建议，收敛在末尾「### 建议」中给出 1~2 条可执行动作。\n"
                 + "4. 整体文字控制在 150~300 字，不输出宽 Markdown 表格。\n"
                 + "5. 图形化可视化（自动判断）：当问题涉及占比、趋势、月度/分类对比、大额排行、预算或目标进度且真实数据 >= 2 项时，请在回答最末尾附加 **1 个** ```chart 代码块（严格合法 JSON，所有数字必须 100% 来自下方真实数据，禁止编造；若数据不足或纯文字问答则不输出）。支持以下 5 种 type：\n"
-                + "   - 环形占比：{\"type\":\"donut\",\"title\":\"标题\",\"subtitle\":\"副标题\",\"unit\":\"¥\",\"items\":[{\"label\":\"餐饮\",\"value\":520}]}\n"
-                + "   - 趋势折线：{\"type\":\"line\",\"title\":\"标题\",\"unit\":\"¥\",\"labels\":[\"1日\",\"2日\"],\"values\":[35,80],\"referenceValue\":100,\"referenceLabel\":\"日均预算\"}\n"
-                + "   - 对比柱状：{\"type\":\"bar\",\"title\":\"标题\",\"unit\":\"¥\",\"labels\":[\"餐饮\",\"交通\"],\"series\":[{\"name\":\"本月\",\"values\":[520,180]},{\"name\":\"上月\",\"values\":[460,210]}]}\n"
-                + "   - 横向排行：{\"type\":\"rank\",\"title\":\"标题\",\"unit\":\"¥\",\"items\":[{\"label\":\"名称\",\"subLabel\":\"日期/分类\",\"value\":320}]}\n"
-                + "   - 进度指标：{\"type\":\"progress\",\"title\":\"标题\",\"unit\":\"¥\",\"items\":[{\"label\":\"本月预算\",\"current\":1200,\"target\":2000,\"hint\":\"日均可用 53 元\",\"status\":\"normal\"}]}\n\n"
+                + "   - 环形占比：{\"type\":\"donut\",\"title\":\"标题\",\"subtitle\":\"副标题\",\"unit\":\"" + chartUnit + "\",\"items\":[{\"label\":\"餐饮\",\"value\":520}]}\n"
+                + "   - 趋势折线：{\"type\":\"line\",\"title\":\"标题\",\"unit\":\"" + chartUnit + "\",\"labels\":[\"1日\",\"2日\"],\"values\":[35,80],\"referenceValue\":100,\"referenceLabel\":\"日均预算\"}\n"
+                + "   - 对比柱状：{\"type\":\"bar\",\"title\":\"标题\",\"unit\":\"" + chartUnit + "\",\"labels\":[\"餐饮\",\"交通\"],\"series\":[{\"name\":\"本月\",\"values\":[520,180]},{\"name\":\"上月\",\"values\":[460,210]}]}\n"
+                + "   - 横向排行：{\"type\":\"rank\",\"title\":\"标题\",\"unit\":\"" + chartUnit + "\",\"items\":[{\"label\":\"名称\",\"subLabel\":\"日期/分类\",\"value\":320}]}\n"
+                + "   - 进度指标：{\"type\":\"progress\",\"title\":\"标题\",\"unit\":\"" + chartUnit + "\",\"items\":[{\"label\":\"本月预算\",\"current\":1200,\"target\":2000,\"hint\":\"日均可用 53\",\"status\":\"normal\"}]}\n\n"
                 + safeLedgerContext;
 
         JSONArray messages = new JSONArray();

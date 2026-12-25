@@ -271,6 +271,7 @@ class MiuixStatsPage(
                     BudgetMiuixTheme { StatsRootScreen() }
                 }
             }
+            CardSourceBounds.markHazeHost(this)
         }
         // 顶层：独立标题与右侧按钮（R.id.tv_top_title），确保 MainActivity 切换 Tab 时标题栏固定不平移
         val topBarCompose = ComposeView(activity).apply {
@@ -1262,24 +1263,29 @@ class MiuixStatsPage(
             // 3. 支出构成
             if (vis.expensePie && model.expenseSlices.isNotEmpty()) {
                 item(key = "sec_expense_pie") {
-                    StatsSectionCard(title = "支出构成") {
-                        StatsDonutPieSection(
-                            centerTitle = "总支出",
-                            totalAmount = model.totalExpense,
-                            slices = model.expenseSlices,
-                            currencySymbol = currencySymbol,
-                            onSliceClick = { slice ->
-                                HapticUtils.tap(hostView)
-                                MiuixCategoryListActivity.start(
-                                    activity,
-                                    slice.label,
-                                    0,
-                                    model.mode,
-                                    model.periodDate,
-                                    slice.mergedCategories
-                                )
-                            }
-                        )
+                    var expensePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { expensePieCardCoords = it }) {
+                        StatsSectionCard(title = "支出构成") {
+                            StatsDonutPieSection(
+                                centerTitle = "总支出",
+                                totalAmount = model.totalExpense,
+                                slices = model.expenseSlices,
+                                currencySymbol = currencySymbol,
+                                cardCoords = expensePieCardCoords,
+                                onSliceClick = { slice, bounds ->
+                                    HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                    MiuixCategoryListActivity.startFromBounds(
+                                        activity,
+                                        slice.label,
+                                        0,
+                                        model.mode,
+                                        model.periodDate,
+                                        slice.mergedCategories,
+                                        bounds
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1287,24 +1293,29 @@ class MiuixStatsPage(
             // 4. 收入构成
             if (vis.incomePie && model.incomeSlices.isNotEmpty()) {
                 item(key = "sec_income_pie") {
-                    StatsSectionCard(title = "收入构成") {
-                        StatsDonutPieSection(
-                            centerTitle = "总收入",
-                            totalAmount = model.totalIncome,
-                            slices = model.incomeSlices,
-                            currencySymbol = currencySymbol,
-                            onSliceClick = { slice ->
-                                HapticUtils.tap(hostView)
-                                MiuixCategoryListActivity.start(
-                                    activity,
-                                    slice.label,
-                                    1,
-                                    model.mode,
-                                    model.periodDate,
-                                    slice.mergedCategories
-                                )
-                            }
-                        )
+                    var incomePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Box(modifier = Modifier.onGloballyPositioned { incomePieCardCoords = it }) {
+                        StatsSectionCard(title = "收入构成") {
+                            StatsDonutPieSection(
+                                centerTitle = "总收入",
+                                totalAmount = model.totalIncome,
+                                slices = model.incomeSlices,
+                                currencySymbol = currencySymbol,
+                                cardCoords = incomePieCardCoords,
+                                onSliceClick = { slice, bounds ->
+                                    HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                    MiuixCategoryListActivity.startFromBounds(
+                                        activity,
+                                        slice.label,
+                                        1,
+                                        model.mode,
+                                        model.periodDate,
+                                        slice.mergedCategories,
+                                        bounds
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1723,12 +1734,18 @@ class MiuixStatsPage(
                             color = colors.dividerLine.copy(alpha = 0.5f)
                         )
                     }
+                    var tagRowCoords by remember(item.tag) { mutableStateOf<LayoutCoordinates?>(null) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                HapticUtils.tap(hostView)
-                                MiuixTagDetailActivity.start(activity, item.tag)
+                            .onGloballyPositioned { tagRowCoords = it }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(tagRowCoords, 12f, hostView)
+                                MiuixTagDetailActivity.startFromBounds(activity, item.tag, bounds)
                             }
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

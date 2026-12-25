@@ -118,6 +118,26 @@ data class CardSourceBounds(
     }
 
     companion object {
+        private const val TAG_HAZE_HOST = 0x48415A45
+
+        /**
+         * 标记包含 Haze（hazeSource / hazeEffect）的宿主 ComposeView：
+         * 禁止对其执行软件 Canvas 的 hostView.draw(canvas) 离屏截图，避免污染 Haze 内部硬件 RenderEffect 导致标题栏掉模糊。
+         */
+        @JvmStatic
+        fun markHazeHost(hostView: View?) {
+            hostView?.setTag(TAG_HAZE_HOST, java.lang.Boolean.TRUE)
+        }
+
+        private fun isHazeHost(view: View?): Boolean {
+            var cur: Any? = view
+            while (cur is View) {
+                if (cur.getTag(TAG_HAZE_HOST) == java.lang.Boolean.TRUE) return true
+                cur = cur.parent
+            }
+            return false
+        }
+
         private const val EXTRA_HAS_BOUNDS = "miuix_card_transform_has_bounds"
         private const val EXTRA_LEFT = "miuix_card_transform_left"
         private const val EXTRA_TOP = "miuix_card_transform_top"
@@ -130,6 +150,7 @@ data class CardSourceBounds(
         private const val EXTRA_START_SURFACE_COLOR_ARGB = "miuix_card_transform_start_surface_color_argb"
 
         private fun captureViewSnapshot(view: View): String? = runCatching {
+            if (isHazeHost(view)) return null
             val w = view.width
             val h = view.height
             if (w <= 0 || h <= 0 || w > 2400 || h > 2400) return null
@@ -141,6 +162,7 @@ data class CardSourceBounds(
 
         private fun captureComposeRegionSnapshot(hostView: View?, coords: LayoutCoordinates): String? = runCatching {
             if (hostView == null || !coords.isAttached) return null
+            if (isHazeHost(hostView)) return null
             val rootRect = coords.boundsInRoot()
             val w = rootRect.width.roundToInt()
             val h = rootRect.height.roundToInt()
