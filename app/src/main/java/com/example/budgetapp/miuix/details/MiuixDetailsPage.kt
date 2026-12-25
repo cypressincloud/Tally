@@ -276,6 +276,7 @@ class MiuixDetailsPage(
                     BudgetMiuixTheme { DetailsRootScreen() }
                 }
             }
+            CardSourceBounds.markHazeHost(this)
         }
         // 顶层：独立标题与右侧按钮（R.id.tv_top_title），确保 MainActivity 切换 Tab 时标题栏固定不平移
         val topBarCompose = ComposeView(activity).apply {

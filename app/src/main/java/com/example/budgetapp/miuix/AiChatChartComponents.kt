@@ -427,8 +427,31 @@ private fun formatChartValue(value: Double, unit: String): String {
     else "$sign$unit$num"
 }
 
+private fun resolveAppChartUnit(context: android.content.Context, rawUnit: String): String {
+    val trimmed = rawUnit.trim()
+    // 非货币类单位（百分比、笔数、天数等）原样保留
+    if (trimmed == "%" || trimmed == "天" || trimmed == "笔" || trimmed == "次" || trimmed == "个" || trimmed == "月") {
+        return trimmed
+    }
+    val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+    val enabled = prefs.getBoolean("enable_currency", false)
+    if (!enabled) return ""
+    return prefs.getString("default_currency_symbol", "¥") ?: "¥"
+}
+
 @Composable
 private fun AiChartCard(spec: AiChartSpec) {
+    val context = LocalContext.current
+    val resolvedUnit = remember(context, spec.unit) { resolveAppChartUnit(context, spec.unit) }
+    val adaptedSpec = remember(spec, resolvedUnit) {
+        if (spec.unit == resolvedUnit) spec else when (spec) {
+            is AiChartSpec.Donut -> spec.copy(unit = resolvedUnit)
+            is AiChartSpec.Line -> spec.copy(unit = resolvedUnit)
+            is AiChartSpec.Bar -> spec.copy(unit = resolvedUnit)
+            is AiChartSpec.Rank -> spec.copy(unit = resolvedUnit)
+            is AiChartSpec.Progress -> spec.copy(unit = resolvedUnit)
+        }
+    }
     MiuixSubPageCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp
@@ -438,14 +461,14 @@ private fun AiChartCard(spec: AiChartSpec) {
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 13.dp)
         ) {
-            AiChartHeader(title = spec.title, subtitle = spec.subtitle)
+            AiChartHeader(title = adaptedSpec.title, subtitle = adaptedSpec.subtitle)
             Spacer(modifier = Modifier.height(10.dp))
-            when (spec) {
-                is AiChartSpec.Donut -> DonutChartBody(spec)
-                is AiChartSpec.Line -> LineChartBody(spec)
-                is AiChartSpec.Bar -> BarChartBody(spec)
-                is AiChartSpec.Rank -> RankChartBody(spec)
-                is AiChartSpec.Progress -> ProgressChartBody(spec)
+            when (adaptedSpec) {
+                is AiChartSpec.Donut -> DonutChartBody(adaptedSpec)
+                is AiChartSpec.Line -> LineChartBody(adaptedSpec)
+                is AiChartSpec.Bar -> BarChartBody(adaptedSpec)
+                is AiChartSpec.Rank -> RankChartBody(adaptedSpec)
+                is AiChartSpec.Progress -> ProgressChartBody(adaptedSpec)
             }
         }
     }

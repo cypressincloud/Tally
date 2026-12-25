@@ -61,12 +61,30 @@ class MiuixTagDetailActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_TAG_NAME = "extra_tag_name"
 
+        private fun findActivity(context: Context?): android.app.Activity? {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) return cur
+                cur = cur.baseContext
+            }
+            return cur as? android.app.Activity
+        }
+
         @JvmStatic
         fun start(context: Context, tagName: String) {
+            startFromBounds(context, tagName, null)
+        }
+
+        @JvmStatic
+        fun startFromBounds(context: Context, tagName: String, bounds: CardSourceBounds?) {
             val intent = Intent(context, MiuixTagDetailActivity::class.java).apply {
                 putExtra(EXTRA_TAG_NAME, TagManager.normalizeTag(tagName))
+                bounds?.writeToIntent(this)
             }
             context.startActivity(intent)
+            findActivity(context)?.let { act ->
+                CardSourceBounds.disableActivityTransition(act, isOpen = true)
+            }
         }
     }
 
@@ -75,13 +93,22 @@ class MiuixTagDetailActivity : ComponentActivity() {
         MiuixViewStyler.applySystemBars(this)
         val initialTag = intent.getStringExtra(EXTRA_TAG_NAME).orEmpty()
         val viewModel = ViewModelProvider(this)[FinanceViewModel::class.java]
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
 
         setContent {
-            MiuixTagDetailScreen(
-                initialTag = initialTag,
-                viewModel = viewModel,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this, isOpen = false)
+                }
+            ) { controller ->
+                MiuixTagDetailScreen(
+                    initialTag = initialTag,
+                    viewModel = viewModel,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 }

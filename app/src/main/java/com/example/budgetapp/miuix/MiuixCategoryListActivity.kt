@@ -84,17 +84,26 @@ class MiuixCategoryListActivity : ComponentActivity() {
         val timeMode = intent.getIntExtra(EXTRA_TIME_MODE, 1)
         val epochDay = intent.getLongExtra(EXTRA_EPOCH_DAY, LocalDate.now().toEpochDay())
         val selectedDate = LocalDate.ofEpochDay(epochDay)
+        val sourceBounds = CardSourceBounds.readFromIntent(intent)
 
         setContent {
-            MiuixCategoryListScreen(
-                category = category,
-                mergedCategories = mergedCategories,
-                type = type,
-                timeMode = timeMode,
-                selectedDate = selectedDate,
-                viewModel = viewModel,
-                onBack = { finish() }
-            )
+            MiuixCardExpandContainer(
+                sourceBounds = sourceBounds,
+                onDismissed = {
+                    finish()
+                    CardSourceBounds.disableActivityTransition(this, isOpen = false)
+                }
+            ) { controller ->
+                MiuixCategoryListScreen(
+                    category = category,
+                    mergedCategories = mergedCategories,
+                    type = type,
+                    timeMode = timeMode,
+                    selectedDate = selectedDate,
+                    viewModel = viewModel,
+                    onBack = { controller.dismiss() }
+                )
+            }
         }
     }
 
@@ -104,6 +113,15 @@ class MiuixCategoryListActivity : ComponentActivity() {
         const val EXTRA_TYPE = "extra_type"
         const val EXTRA_TIME_MODE = "extra_time_mode"
         const val EXTRA_EPOCH_DAY = "extra_epoch_day"
+
+        private fun findActivity(context: Context?): android.app.Activity? {
+            var cur = context
+            while (cur is android.content.ContextWrapper) {
+                if (cur is android.app.Activity) return cur
+                cur = cur.baseContext
+            }
+            return cur as? android.app.Activity
+        }
 
         @JvmStatic
         @JvmOverloads
@@ -115,6 +133,20 @@ class MiuixCategoryListActivity : ComponentActivity() {
             selectedDate: LocalDate,
             mergedCategories: ArrayList<String>? = null
         ) {
+            startFromBounds(context, category, type, timeMode, selectedDate, mergedCategories, null)
+        }
+
+        @JvmStatic
+        @JvmOverloads
+        fun startFromBounds(
+            context: Context,
+            category: String,
+            type: Int,
+            timeMode: Int,
+            selectedDate: LocalDate,
+            mergedCategories: ArrayList<String>? = null,
+            bounds: CardSourceBounds? = null
+        ) {
             val intent = Intent(context, MiuixCategoryListActivity::class.java).apply {
                 putExtra(EXTRA_CATEGORY, category)
                 if (!mergedCategories.isNullOrEmpty()) {
@@ -123,8 +155,12 @@ class MiuixCategoryListActivity : ComponentActivity() {
                 putExtra(EXTRA_TYPE, type)
                 putExtra(EXTRA_TIME_MODE, timeMode)
                 putExtra(EXTRA_EPOCH_DAY, selectedDate.toEpochDay())
+                bounds?.writeToIntent(this)
             }
             context.startActivity(intent)
+            findActivity(context)?.let { act ->
+                CardSourceBounds.disableActivityTransition(act, isOpen = true)
+            }
         }
     }
 }

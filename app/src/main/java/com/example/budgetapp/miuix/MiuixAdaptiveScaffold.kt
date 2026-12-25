@@ -751,6 +751,12 @@ fun MiuixAdaptiveScaffold(
                 )
             }
 
+            val scaffoldHostView = LocalView.current
+            DisposableEffect(scaffoldHostView) {
+                CardSourceBounds.markHazeHost(scaffoldHostView)
+                onDispose { }
+            }
+
             CompositionLocalProvider(LocalMiuixWallpaperPageCoords provides pageCoordsHolder) {
             Box(
                 modifier = Modifier

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +45,12 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
+import com.example.budgetapp.miuix.CardSourceBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -352,11 +360,15 @@ internal fun StatsDonutPieSection(
     totalAmount: Double,
     slices: List<PieSliceModel>,
     currencySymbol: String,
-    onSliceClick: (PieSliceModel) -> Unit,
+    onSliceClick: (PieSliceModel, CardSourceBounds?) -> Unit,
     modifier: Modifier = Modifier,
+    cardCoords: LayoutCoordinates? = null,
 ) {
     val colors = MiuixTheme.colorScheme
+    val hostView = LocalView.current
     var highlightedIndex by remember(slices) { mutableIntStateOf(-1) }
+    var donutCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val rowCoordsMap = remember(slices) { mutableStateMapOf<Int, LayoutCoordinates>() }
 
     val sweepAnim = remember(slices) { Animatable(0f) }
     LaunchedEffect(slices) {
@@ -376,6 +388,7 @@ internal fun StatsDonutPieSection(
             Canvas(
                 modifier = Modifier
                     .size(180.dp)
+                    .onGloballyPositioned { donutCoords = it }
                     .pointerInput(slices) {
                         detectTapGestures { offset ->
                             val cx = size.width / 2f
@@ -396,7 +409,13 @@ internal fun StatsDonutPieSection(
                                 val sweep = slices[i].ratio * 360f
                                 if (angle >= acc && angle <= acc + sweep) {
                                     if (highlightedIndex == i) {
-                                        onSliceClick(slices[i])
+                                        val rowCoords = rowCoordsMap[i]
+                                        val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                            rowCoords ?: cardCoords ?: donutCoords,
+                                            if (rowCoords != null) 12f else 16f,
+                                            hostView
+                                        )
+                                        onSliceClick(slices[i], bounds)
                                     } else {
                                         highlightedIndex = i
                                     }
@@ -467,18 +486,25 @@ internal fun StatsDonutPieSection(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 分类占比列表（点击直达分类明细）
+        // 分类占比列表（点击从当前分类行平滑展开至消费清单）
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             slices.forEachIndexed { idx, slice ->
                 val isSelected = idx == highlightedIndex
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { rowCoordsMap[idx] = it }
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (isSelected) slice.color.copy(alpha = 0.10f) else Color.Transparent
                         )
-                        .clickable { onSliceClick(slice) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            val bounds = CardSourceBounds.fromLayoutCoordinates(rowCoordsMap[idx], 12f, hostView)
+                            onSliceClick(slice, bounds)
+                        }
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
