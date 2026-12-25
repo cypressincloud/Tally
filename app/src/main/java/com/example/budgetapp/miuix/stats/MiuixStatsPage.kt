@@ -891,6 +891,7 @@ class MiuixStatsPage(
         onClick: () -> Unit,
     ) {
         val colors = MiuixTheme.colorScheme
+        val interactionSource = remember { MutableInteractionSource() }
         val btnModifier = if (isCustomBg) {
             Modifier
                 .size(MiuixTopBarActionSize)
@@ -917,7 +918,11 @@ class MiuixStatsPage(
         }
 
         Box(
-            modifier = btnModifier.combinedClickable(onClick = onClick),
+            modifier = btnModifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1014,8 +1019,8 @@ class MiuixStatsPage(
                             isCustomBg = isCustomBg,
                             isDark = isDark,
                             onClick = {
-                                HapticUtils.tap(hostView)
-                                val bounds = CardSourceBounds.fromLayoutCoordinates(reportBtnCoords, 21f, null)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(reportBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                 MiuixFinancialReportActivity.startFromBounds(activity, bounds)
                             }
                         )
@@ -1028,7 +1033,7 @@ class MiuixStatsPage(
                     isCustomBg = isCustomBg,
                     isDark = isDark,
                     onClick = {
-                        HapticUtils.tap(hostView)
+                        HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
                         MiuixStatsSectionDialogHelper.show(activity) {
                             sectionVis = readSectionVisibility()
                             refreshRevision++

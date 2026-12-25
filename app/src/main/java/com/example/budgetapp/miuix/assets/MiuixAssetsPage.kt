@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -236,7 +238,7 @@ class MiuixAssetsPage(
                                 if (cachedAccounts.size < 2) {
                                     Toast.makeText(activity, "至少需要两个资产账户才能进行转移", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    val bounds = CardSourceBounds.fromLayoutCoordinates(transferBtnCoords, 21f, null)
+                                    val bounds = CardSourceBounds.fromLayoutCoordinates(transferBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                     MiuixAssetTransferActivity.startFromBounds(activity, bounds)
                                 }
                             }
@@ -249,8 +251,8 @@ class MiuixAssetsPage(
                             contentDescription = if (currentMainTab == 1) "添加大件" else "添加资产",
                             onClick = {
                                 HapticUtils.tap(hostView)
-                                // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
-                                val bounds = CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                // 按钮快照原地固定淡出/淡入，不跟随容器横向飞移
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                 if (currentMainTab == 1) {
                                     MiuixBigItemEditorActivity.startForNewFromBounds(activity, bounds)
                                 } else {
@@ -541,6 +543,7 @@ class MiuixAssetsPage(
         onClickPendingReimburse: (CardSourceBounds?) -> Unit,
     ) {
         val colors = MiuixTheme.colorScheme
+        val hostView = LocalView.current
         val expenseGreen = Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green))
         val incomeRed = Color(MiuixViewStyler.resolveColor(activity, R.color.income_red))
         val pendingOrange = Color(0xFFFF9500)
@@ -556,12 +559,17 @@ class MiuixAssetsPage(
                     .fillMaxWidth()
                     .padding(top = 16.dp, bottom = 18.dp)
             ) {
+                val assetsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onClickAssets)
+                        .clickable(
+                            interactionSource = assetsInteraction,
+                            indication = null,
+                            onClick = onClickAssets
+                        )
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -593,16 +601,23 @@ class MiuixAssetsPage(
                         .padding(horizontal = 12.dp)
                 ) {
                     var liabilityCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    val liabilityInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .onGloballyPositioned { liabilityCoords = it }
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
+                                interactionSource = liabilityInteraction,
+                                indication = null,
                                 onClick = onClickLiability,
                                 onLongClick = {
                                     onLongClickLiability(
-                                        CardSourceBounds.fromLayoutCoordinates(liabilityCoords, 12f, null)
+                                        CardSourceBounds.fromLayoutCoordinates(
+                                            liabilityCoords, 12f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = colors.surfaceContainer.toArgb()
+                                        )
                                     )
                                 }
                             )
@@ -622,16 +637,23 @@ class MiuixAssetsPage(
                     }
 
                     var lentCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    val lentInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .onGloballyPositioned { lentCoords = it }
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
+                                interactionSource = lentInteraction,
+                                indication = null,
                                 onClick = onClickLent,
                                 onLongClick = {
                                     onLongClickLent(
-                                        CardSourceBounds.fromLayoutCoordinates(lentCoords, 12f, null)
+                                        CardSourceBounds.fromLayoutCoordinates(
+                                            lentCoords, 12f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = colors.surfaceContainer.toArgb()
+                                        )
                                     )
                                 }
                             )
@@ -651,20 +673,31 @@ class MiuixAssetsPage(
                     }
 
                     var reimburseCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    val reimburseInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .onGloballyPositioned { reimburseCoords = it }
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
+                                interactionSource = reimburseInteraction,
+                                indication = null,
                                 onClick = {
                                     onClickPendingReimburse(
-                                        CardSourceBounds.fromLayoutCoordinates(reimburseCoords, 12f, null)
+                                        CardSourceBounds.fromLayoutCoordinates(
+                                            reimburseCoords, 12f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = colors.surfaceContainer.toArgb()
+                                        )
                                     )
                                 },
                                 onLongClick = {
                                     onClickPendingReimburse(
-                                        CardSourceBounds.fromLayoutCoordinates(reimburseCoords, 12f, null)
+                                        CardSourceBounds.fromLayoutCoordinates(
+                                            reimburseCoords, 12f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = colors.surfaceContainer.toArgb()
+                                        )
                                     )
                                 }
                             )

@@ -47,6 +47,12 @@ public class BackupData {
 
     public List<Transaction> records;
 
+    /**
+     * 第三方记账应用导入时，与 records 同下标对应的原账本名称（无账本信息时为 null 或空字符串）。
+     * 仅在内存导入流程中使用，不参与本应用全量备份序列化。
+     */
+    public transient List<String> recordLedgerNames;
+
     public BackupData() {}
 
     public BackupData(List<Transaction> records, List<AssetAccount> assets, List<Goal> goals) {

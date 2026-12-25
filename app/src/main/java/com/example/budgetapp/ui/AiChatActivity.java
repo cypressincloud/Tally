@@ -116,6 +116,33 @@ public class AiChatActivity extends AppCompatActivity {
     private ActivityResultLauncher<Intent> imagePickerLauncher;
     private ActivityResultLauncher<Intent> speechRecognizerLauncher;
     private ActivityResultLauncher<Intent> audioRecorderLauncher;
+    private com.example.budgetapp.miuix.CardTransformController cardTransformController;
+    private boolean isCardDismissing = false;
+
+    public static void startFromBounds(Context context, com.example.budgetapp.miuix.CardSourceBounds bounds) {
+        Intent intent = new Intent(context, AiChatActivity.class);
+        if (bounds != null) {
+            bounds.writeToIntent(intent);
+        }
+        context.startActivity(intent);
+        Context cur = context;
+        while (cur instanceof android.content.ContextWrapper && !(cur instanceof android.app.Activity)) {
+            cur = ((android.content.ContextWrapper) cur).getBaseContext();
+        }
+        if (cur instanceof android.app.Activity) {
+            com.example.budgetapp.miuix.CardSourceBounds.disableActivityTransition((android.app.Activity) cur, true);
+        }
+    }
+
+    @Override
+    public void finish() {
+        if (cardTransformController != null && !isCardDismissing) {
+            isCardDismissing = true;
+            cardTransformController.dismiss();
+            return;
+        }
+        super.finish();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -226,6 +253,15 @@ public class AiChatActivity extends AppCompatActivity {
             }
         });
         handleIncomingIntent(getIntent());
+        com.example.budgetapp.miuix.MiuixCardViewTransformHelper.wrapActivityContent(
+                this,
+                controller -> cardTransformController = controller,
+                () -> {
+                    isCardDismissing = true;
+                    AiChatActivity.super.finish();
+                    com.example.budgetapp.miuix.CardSourceBounds.disableActivityTransition(AiChatActivity.this, false);
+                }
+        );
     }
 
     private void startInternalRecording() {
@@ -582,10 +618,11 @@ public class AiChatActivity extends AppCompatActivity {
                     answer = "暂时没有查询到相关结果，请换个问法试试。";
                 }
                 final String finalAnswer = answer.trim();
+                final String historyAnswer = com.example.budgetapp.miuix.AiChatChartParser.stripChartBlocks(finalAnswer);
                 runOnUiThread(() -> {
                     isRefreshing = false;
                     notifyRefreshStateChanged();
-                    recentQaHistory.add(new String[]{question, finalAnswer});
+                    recentQaHistory.add(new String[]{question, historyAnswer});
                     while (recentQaHistory.size() > 4) {
                         recentQaHistory.remove(0);
                     }
@@ -1522,20 +1559,32 @@ public class AiChatActivity extends AppCompatActivity {
         private final TextView tvContent;
         private final ImageView ivImage;
         private final ImageButton btnRefresh;
+        private final ViewGroup layoutChartContainer;
 
         TextMessageViewHolder(@NonNull View itemView) {
             super(itemView);
             tvContent = itemView.findViewById(R.id.tv_chat_text);
             ivImage = itemView.findViewById(R.id.iv_chat_image);
             btnRefresh = itemView.findViewById(R.id.btn_refresh);
+            layoutChartContainer = itemView.findViewById(R.id.layout_ai_chart_container);
         }
 
         void bind(ChatMessage message) {
             if (message.isMine) {
+                tvContent.setVisibility(View.VISIBLE);
                 tvContent.setText(message.content);
+                com.example.budgetapp.miuix.AiChatChartHost.bindCharts(layoutChartContainer, null);
             } else {
-                tvContent.setText(com.example.budgetapp.util.MarkdownTextRenderer.render(
-                        tvContent.getContext(), message.content));
+                com.example.budgetapp.miuix.ParsedAiMessage parsed =
+                        com.example.budgetapp.miuix.AiChatChartParser.parse(message.content);
+                if (parsed.getDisplayText().isEmpty() && !parsed.getCharts().isEmpty()) {
+                    tvContent.setVisibility(View.GONE);
+                } else {
+                    tvContent.setVisibility(View.VISIBLE);
+                    tvContent.setText(com.example.budgetapp.util.MarkdownTextRenderer.render(
+                            tvContent.getContext(), parsed.getDisplayText()));
+                }
+                com.example.budgetapp.miuix.AiChatChartHost.bindCharts(layoutChartContainer, parsed.getCharts());
             }
             if (message.image != null) {
                 ivImage.setVisibility(View.VISIBLE);

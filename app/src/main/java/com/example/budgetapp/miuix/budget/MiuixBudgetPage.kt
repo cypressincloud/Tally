@@ -221,7 +221,7 @@ class MiuixBudgetPage(
                             contentDescription = "预算历史",
                             onClick = {
                                 HapticUtils.tap(hostView)
-                                val bounds = CardSourceBounds.fromLayoutCoordinates(historyBtnCoords, 21f, null)
+                                val bounds = CardSourceBounds.fromLayoutCoordinates(historyBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                 val intent = Intent(activity, BudgetHistoryActivity::class.java).apply {
                                     bounds?.writeToIntent(this)
                                 }

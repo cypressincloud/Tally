@@ -7,7 +7,7 @@
     android:paddingVertical="8dp">
 
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginEnd="14dp"
         android:orientation="vertical">
@@ -34,5 +34,12 @@
             android:textColor="?android:attr/textColorPrimary"
             android:textIsSelectable="true"
             android:textSize="14.5sp" />
+
+        <FrameLayout
+            android:id="@+id/layout_ai_chart_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
