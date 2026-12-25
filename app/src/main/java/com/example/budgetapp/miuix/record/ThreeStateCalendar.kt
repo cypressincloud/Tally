@@ -354,7 +354,6 @@ internal fun ThreeStateCalendar(
             RoundedCornerShape(bottomStart = calendarCorner, bottomEnd = calendarCorner)
         }
         val onBill by rememberUpdatedState(openBill)
-        val onBillLongPress by rememberUpdatedState(billActions)
         val context = LocalContext.current
         val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
         val showCurrency = remember(bills) { appPrefs.getBoolean("enable_currency", false) }
@@ -508,8 +507,7 @@ internal fun ThreeStateCalendar(
                                             } else {
                                                 MiuixRecordEditorActivity.startForEditFromBounds(context, bill.id, bounds)
                                             }
-                                        },
-                                        onLongClick = { onBillLongPress(bill) }
+                                        }
                                     )
                                 }
                             }
