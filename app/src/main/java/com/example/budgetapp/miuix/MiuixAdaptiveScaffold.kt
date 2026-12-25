@@ -535,6 +535,7 @@ fun MiuixTopBarCircleButton(
     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
     val progress = LocalMiuixTopBarBlurProgress.current
     val isDark = LocalMiuixTopBarIsDark.current || ThemeConfig.isMiuixEffectiveDark(context)
+    val interactionSource = remember { MutableInteractionSource() }
     val icon: @Composable () -> Unit = {
         Icon(
             imageVector = imageVector,
@@ -544,26 +545,28 @@ fun MiuixTopBarCircleButton(
         )
     }
     val wrappedOnClick: () -> Unit = {
-        com.example.budgetapp.util.HapticUtils.tap(hostView)
+        com.example.budgetapp.util.HapticUtils.tick(hostView, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION)
         onClick()
     }
     val button: @Composable () -> Unit = {
-        if (onLongClick == null) {
-            IconButton(onClick = wrappedOnClick, modifier = Modifier.size(MiuixTopBarActionSize), content = icon)
-        } else {
-            Box(
-                Modifier.size(MiuixTopBarActionSize).combinedClickable(
+        Box(
+            Modifier
+                .size(MiuixTopBarActionSize)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
                     role = Role.Button,
                     onClick = wrappedOnClick,
                     onLongClickLabel = onLongClickLabel,
-                    onLongClick = {
-                        com.example.budgetapp.util.HapticUtils.longPress(hostView)
-                        onLongClick()
-                    }
+                    onLongClick = if (onLongClick != null) {
+                        {
+                            com.example.budgetapp.util.HapticUtils.longPress(hostView)
+                            onLongClick()
+                        }
+                    } else null
                 ),
-                contentAlignment = Alignment.Center
-            ) { icon() }
-        }
+            contentAlignment = Alignment.Center
+        ) { icon() }
     }
 
     if (isCustomBg) {

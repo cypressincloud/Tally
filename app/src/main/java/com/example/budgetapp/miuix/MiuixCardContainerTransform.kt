@@ -17,18 +17,21 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -47,6 +50,8 @@ import com.example.budgetapp.util.ThemeConfig
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -91,7 +96,9 @@ data class CardSourceBounds(
     val width: Int,
     val height: Int,
     val cornerRadiusDp: Float = 16f,
-    val snapshotKey: String? = null
+    val snapshotKey: String? = null,
+    val pinSnapshotInPlace: Boolean = false,
+    val startSurfaceColorArgb: Int? = null
 ) {
     fun writeToIntent(intent: Intent) {
         intent.putExtra(EXTRA_HAS_BOUNDS, true)
@@ -100,6 +107,11 @@ data class CardSourceBounds(
         intent.putExtra(EXTRA_WIDTH, width)
         intent.putExtra(EXTRA_HEIGHT, height)
         intent.putExtra(EXTRA_RADIUS_DP, cornerRadiusDp)
+        intent.putExtra(EXTRA_PIN_SNAPSHOT_IN_PLACE, pinSnapshotInPlace)
+        if (startSurfaceColorArgb != null) {
+            intent.putExtra(EXTRA_HAS_START_SURFACE_COLOR, true)
+            intent.putExtra(EXTRA_START_SURFACE_COLOR_ARGB, startSurfaceColorArgb)
+        }
         if (!snapshotKey.isNullOrEmpty()) {
             intent.putExtra(EXTRA_SNAPSHOT_KEY, snapshotKey)
         }
@@ -113,6 +125,9 @@ data class CardSourceBounds(
         private const val EXTRA_HEIGHT = "miuix_card_transform_height"
         private const val EXTRA_RADIUS_DP = "miuix_card_transform_radius_dp"
         private const val EXTRA_SNAPSHOT_KEY = "miuix_card_transform_snapshot_key"
+        private const val EXTRA_PIN_SNAPSHOT_IN_PLACE = "miuix_card_transform_pin_snapshot_in_place"
+        private const val EXTRA_HAS_START_SURFACE_COLOR = "miuix_card_transform_has_start_surface_color"
+        private const val EXTRA_START_SURFACE_COLOR_ARGB = "miuix_card_transform_start_surface_color_argb"
 
         private fun captureViewSnapshot(view: View): String? = runCatching {
             val w = view.width
@@ -157,7 +172,9 @@ data class CardSourceBounds(
         fun fromLayoutCoordinates(
             coords: LayoutCoordinates?,
             cornerRadiusDp: Float = 16f,
-            hostView: View? = null
+            hostView: View? = null,
+            pinSnapshotInPlace: Boolean = false,
+            startSurfaceColorArgb: Int? = null
         ): CardSourceBounds? {
             if (coords == null || !coords.isAttached) return null
             val rect = coords.boundsInWindow()
@@ -171,7 +188,9 @@ data class CardSourceBounds(
                 width = w,
                 height = h,
                 cornerRadiusDp = cornerRadiusDp,
-                snapshotKey = snapKey
+                snapshotKey = snapKey,
+                pinSnapshotInPlace = pinSnapshotInPlace,
+                startSurfaceColorArgb = startSurfaceColorArgb
             )
         }
 
@@ -181,13 +200,18 @@ data class CardSourceBounds(
             val w = intent.getIntExtra(EXTRA_WIDTH, 0)
             val h = intent.getIntExtra(EXTRA_HEIGHT, 0)
             if (w <= 0 || h <= 0) return null
+            val hasStartColor = intent.getBooleanExtra(EXTRA_HAS_START_SURFACE_COLOR, false)
             return CardSourceBounds(
                 left = intent.getIntExtra(EXTRA_LEFT, 0),
                 top = intent.getIntExtra(EXTRA_TOP, 0),
                 width = w,
                 height = h,
                 cornerRadiusDp = intent.getFloatExtra(EXTRA_RADIUS_DP, 16f),
-                snapshotKey = intent.getStringExtra(EXTRA_SNAPSHOT_KEY)
+                snapshotKey = intent.getStringExtra(EXTRA_SNAPSHOT_KEY),
+                pinSnapshotInPlace = intent.getBooleanExtra(EXTRA_PIN_SNAPSHOT_IN_PLACE, false),
+                startSurfaceColorArgb = if (hasStartColor) {
+                    intent.getIntExtra(EXTRA_START_SURFACE_COLOR_ARGB, 0)
+                } else null
             )
         }
 
@@ -237,7 +261,11 @@ fun MiuixCardExpandContainer(
                         targetValue = 0f,
                         animationSpec = spring(
                             dampingRatio = 0.96f,
-                            stiffness = if (sourceBounds != null) 480f else 420f
+                            stiffness = when {
+                                sourceBounds == null -> 420f
+                                sourceBounds.pinSnapshotInPlace -> 300f
+                                else -> 480f
+                            }
                         )
                     )
                     onDismissed()
@@ -252,8 +280,16 @@ fun MiuixCardExpandContainer(
         progress.animateTo(
             targetValue = 1f,
             animationSpec = spring(
-                dampingRatio = if (sourceBounds != null) 0.90f else 0.92f,
-                stiffness = if (sourceBounds != null) 380f else 380f
+                dampingRatio = when {
+                    sourceBounds == null -> 0.92f
+                    sourceBounds.pinSnapshotInPlace -> 0.94f
+                    else -> 0.90f
+                },
+                stiffness = when {
+                    sourceBounds == null -> 380f
+                    sourceBounds.pinSnapshotInPlace -> 220f
+                    else -> 380f
+                }
             )
         )
     }
@@ -340,9 +376,11 @@ fun MiuixCardExpandContainer(
             }
             (hwPx ?: defaultPx).coerceIn(minPx, maxPx)
         }
-        val startCornerRadiusPx = remember(sourceBounds.cornerRadiusDp, density) {
-            with(density) { sourceBounds.cornerRadiusDp.coerceAtLeast(16f).dp.toPx() }
+        val startCornerRadiusPx = remember(sourceBounds.cornerRadiusDp, sourceBounds.pinSnapshotInPlace, density) {
+            val minDp = if (sourceBounds.pinSnapshotInPlace) 12f else 16f
+            with(density) { sourceBounds.cornerRadiusDp.coerceAtLeast(minDp).dp.toPx() }
         }
+        val isCircleOrPillAnchor = sourceBounds.pinSnapshotInPlace && sourceBounds.cornerRadiusDp >= 20f
         val snapshotExtraLiftPx = remember(density, isCustomBg) {
             with(density) { (if (isCustomBg) 10.dp else 24.dp).toPx() }
         }
@@ -366,14 +404,55 @@ fun MiuixCardExpandContainer(
                     .background(Color.Black.copy(alpha = (if (isCustomBg) 0.18f else 0.28f) * p))
             )
 
-            // 2. 共享容器当前窗口坐标矩形：从 sourceBounds 平滑插值到全屏 (0, 0, fullW, fullH)
-            val curLeft = sourceBounds.left * (1f - p)
-            val curTop = sourceBounds.top * (1f - p)
-            val curW = sourceBounds.width + (fullW - sourceBounds.width) * p
-            val curH = sourceBounds.height + (fullH - sourceBounds.height) * p
-            // 动画全程保持明显圆角：从卡片圆角 (16dp) 平滑过渡至屏幕物理大圆角 (~38dp)，
-            // 仅在完全静止铺满屏幕 (p >= 0.998) 时释放裁剪。
-            val curRadiusPx = startCornerRadiusPx + (screenCornerRadiusPx - startCornerRadiusPx) * p
+            // 2. 共享容器当前窗口坐标矩形：
+            // - 按钮/底栏胶囊/汇总块（pinSnapshotInPlace = true）：
+            //   以按钮自身几何中心 (cx, cy) 为不动圆心，四边沿自身轮廓向外等距对称膨胀（Minkowski 等距扩散）：
+            //   圆形按钮全程保持以自身为圆心的正圆自然膨大，底栏胶囊保持以自身为中心的横向胶囊自然膨大，
+            //   末段 (p: 0.72 -> 1.0) 平滑收口贴合屏幕物理大圆角；收回时严格逆向聚拢落回原按钮本身。
+            // - 普通列表卡片（pinSnapshotInPlace = false）：保持经典卡片容器线性展开。
+            val curLeft: Float
+            val curTop: Float
+            val curRight: Float
+            val curBottom: Float
+            val curRadiusPx: Float
+            if (sourceBounds.pinSnapshotInPlace) {
+                val cx = sourceBounds.left + sourceBounds.width * 0.5f
+                val cy = sourceBounds.top + sourceBounds.height * 0.5f
+                val startHalfW = sourceBounds.width * 0.5f
+                val startHalfH = sourceBounds.height * 0.5f
+                val maxHalfW = maxOf(cx, fullW - cx)
+                val maxHalfH = maxOf(cy, fullH - cy)
+                val maxDist = hypot(maxHalfW.toDouble(), maxHalfH.toDouble()).toFloat()
+                val d = maxDist * p.pow(1.18f)
+
+                val rawLeft = cx - (startHalfW + d)
+                val rawTop = cy - (startHalfH + d)
+                val rawRight = cx + (startHalfW + d)
+                val rawBottom = cy + (startHalfH + d)
+
+                val settleT = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                val settle = settleT * settleT * (3f - 2f * settleT)
+
+                curLeft = rawLeft * (1f - settle)
+                curTop = rawTop * (1f - settle)
+                curRight = rawRight + (fullW - rawRight) * settle
+                curBottom = rawBottom + (fullH - rawBottom) * settle
+
+                val bloomRadius = if (isCircleOrPillAnchor) {
+                    minOf(startHalfW + d, startHalfH + d)
+                } else {
+                    startCornerRadiusPx + d * 0.35f
+                }
+                curRadiusPx = bloomRadius * (1f - settle) + screenCornerRadiusPx * settle
+            } else {
+                curLeft = sourceBounds.left * (1f - p)
+                curTop = sourceBounds.top * (1f - p)
+                curRight = curLeft + sourceBounds.width + (fullW - sourceBounds.width) * p
+                curBottom = curTop + sourceBounds.height + (fullH - sourceBounds.height) * p
+                curRadiusPx = startCornerRadiusPx + (screenCornerRadiusPx - startCornerRadiusPx) * p
+            }
+            val curW = (curRight - curLeft).coerceAtLeast(1f)
+            val curH = (curBottom - curTop).coerceAtLeast(1f)
 
             // 纯 GPU Outline.Rounded 视口裁剪：
             // - 整帧零重新布局（满帧 120fps）；
@@ -384,12 +463,12 @@ fun MiuixCardExpandContainer(
                     layoutDirection: LayoutDirection,
                     density: Density
                 ): Outline {
-                    val left = curLeft.coerceIn(0f, size.width)
-                    val top = curTop.coerceIn(0f, size.height)
-                    val right = (curLeft + curW).coerceIn(left, size.width)
-                    val bottom = (curTop + curH).coerceIn(top, size.height)
+                    val left = if (sourceBounds.pinSnapshotInPlace) curLeft else curLeft.coerceIn(0f, size.width)
+                    val top = if (sourceBounds.pinSnapshotInPlace) curTop else curTop.coerceIn(0f, size.height)
+                    val right = if (sourceBounds.pinSnapshotInPlace) curRight else curRight.coerceIn(left, size.width)
+                    val bottom = if (sourceBounds.pinSnapshotInPlace) curBottom else curBottom.coerceIn(top, size.height)
                     val maxR = minOf(right - left, bottom - top) * 0.5f
-                    val r = curRadiusPx.coerceIn(0f, maxR)
+                    val r = curRadiusPx.coerceIn(0f, maxR.coerceAtLeast(0f))
                     return Outline.Rounded(
                         RoundRect(
                             left = left,
@@ -412,9 +491,10 @@ fun MiuixCardExpandContainer(
                 0f
             }
 
-            // 目标页内容交叉淡入曲线：在旧快照即将消隐时再平滑浮现，杜绝双层文字重影
-            val contentStart = if (isCustomBg) 0.18f else 0.12f
-            val contentSpan = if (isCustomBg) 0.28f else 0.32f
+            // 目标页内容交叉淡入曲线：在旧快照即将消隐时再平滑浮现，杜绝双层文字重影；
+            // 按钮/底栏锚点在 p <= 0.18 时先将目标页内容完全淡出，确保收回末段容器底色 100% 融进按钮所在背景（如记账页纯白顶栏）
+            val contentStart = if (isCustomBg || sourceBounds.pinSnapshotInPlace) 0.18f else 0.12f
+            val contentSpan = if (isCustomBg) 0.28f else if (sourceBounds.pinSnapshotInPlace) 0.26f else 0.32f
             val contentT = ((p - contentStart) / contentSpan).coerceIn(0f, 1f)
             val contentAlpha = contentT * contentT * (3f - 2f * contentT)
 
@@ -427,6 +507,17 @@ fun MiuixCardExpandContainer(
                 0f
             }
 
+            val startPortalSurface = when {
+                sourceBounds.startSurfaceColorArgb != null -> Color(sourceBounds.startSurfaceColorArgb)
+                sourceBounds.pinSnapshotInPlace -> surfaceBg
+                else -> cardSurface
+            }
+            val colorP = if (sourceBounds.pinSnapshotInPlace) {
+                ((p - 0.18f) / 0.50f).coerceIn(0f, 1f)
+            } else {
+                p
+            }
+
             val portalModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -434,7 +525,7 @@ fun MiuixCardExpandContainer(
                     shape = portalShape
                 }
                 .let { mod ->
-                    if (isCustomBg) mod else mod.background(lerp(cardSurface, surfaceBg, p))
+                    if (isCustomBg) mod else mod.background(lerp(startPortalSurface, surfaceBg, colorP))
                 }
 
             Box(modifier = portalModifier) {
@@ -471,23 +562,81 @@ fun MiuixCardExpandContainer(
                     content(controller)
                 }
 
-                // 原来数据层：锚定在展开容器顶部，随容器上滑并叠加轻微上浮位移同时降低透明度
+                // 原来数据层：
+                // - pinSnapshotInPlace = true（按钮/底栏/汇总项）：严格原地固定（零位移、零缩放），纯原地淡出/淡入；
+                // - pinSnapshotInPlace = false（列表卡片）：锚定在展开容器顶部，随容器上滑并叠加轻微上浮位移同时淡出。
                 if (snapshotImageBitmap != null && snapshotAlpha > 0.005f) {
-                    val snapX = curLeft + (curW - sourceBounds.width) * 0.5f
-                    val snapY = curTop - snapshotExtraLiftPx * snapT
-                    Image(
-                        bitmap = snapshotImageBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier
-                            .offset { IntOffset(snapX.roundToInt(), snapY.roundToInt()) }
-                            .size(width = sourceWidthDp, height = sourceHeightDp)
-                            .graphicsLayer {
-                                alpha = snapshotAlpha
-                            }
+                    if (sourceBounds.pinSnapshotInPlace) {
+                        Image(
+                            bitmap = snapshotImageBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier
+                                .offset { IntOffset(sourceBounds.left, sourceBounds.top) }
+                                .size(width = sourceWidthDp, height = sourceHeightDp)
+                                .clip(RoundedCornerShape(sourceBounds.cornerRadiusDp.dp))
+                                .graphicsLayer {
+                                    alpha = snapshotAlpha
+                                }
+                        )
+                    } else {
+                        val snapX = curLeft + (curW - sourceBounds.width) * 0.5f
+                        val snapY = curTop - snapshotExtraLiftPx * snapT
+                        Image(
+                            bitmap = snapshotImageBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier
+                                .offset { IntOffset(snapX.roundToInt(), snapY.roundToInt()) }
+                                .size(width = sourceWidthDp, height = sourceHeightDp)
+                                .graphicsLayer {
+                                    alpha = snapshotAlpha
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 为传统 XML Activity（如 AiChatActivity）包裹 MiuixCardExpandContainer，复用同一套容器展开/收回与原地快照动画。
+ */
+object MiuixCardViewTransformHelper {
+    @JvmStatic
+    fun wrapActivityContent(
+        activity: androidx.activity.ComponentActivity,
+        onControllerReady: java.util.function.Consumer<CardTransformController>,
+        onDismissed: Runnable
+    ) {
+        val contentParent = activity.findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        if (contentParent.childCount <= 0) return
+        val existingChild = contentParent.getChildAt(0) ?: return
+        contentParent.removeView(existingChild)
+
+        val sourceBounds = CardSourceBounds.readFromIntent(activity.intent)
+        val composeView = androidx.compose.ui.platform.ComposeView(activity).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setContent {
+                MiuixCardExpandContainer(
+                    sourceBounds = sourceBounds,
+                    onDismissed = { onDismissed.run() }
+                ) { controller ->
+                    onControllerReady.accept(controller)
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { existingChild },
+                        modifier = Modifier.fillMaxSize(),
+                        update = { view ->
+                            androidx.core.view.ViewCompat.requestApplyInsets(view)
+                        }
                     )
                 }
             }
         }
+        contentParent.addView(composeView)
     }
 }

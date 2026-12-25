@@ -897,6 +897,7 @@ class MiuixDetailsPage(
         onLongClick: (() -> Unit)? = null,
     ) {
         val colors = MiuixTheme.colorScheme
+        val interactionSource = remember { MutableInteractionSource() }
         val btnModifier = if (isCustomBg) {
             Modifier
                 .size(MiuixTopBarActionSize)
@@ -924,6 +925,8 @@ class MiuixDetailsPage(
 
         Box(
             modifier = btnModifier.combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
@@ -1027,7 +1030,7 @@ class MiuixDetailsPage(
                         isCustomBg = isCustomBg,
                         isDark = isDark,
                         onClick = {
-                            HapticUtils.tap(hostView)
+                            HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
                             showFilterSheet()
                         }
                     )
@@ -1053,15 +1056,17 @@ class MiuixDetailsPage(
                             isCustomBg = isCustomBg,
                             isDark = isDark,
                             onClick = {
-                                HapticUtils.tap(hostView)
-                                // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
+                                HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                // 按钮快照原地固定淡出/淡入，不跟随容器横向飞移
                                 handleQuickRecordClick(
-                                    CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                    CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                 )
                             },
                             onLongClick = {
                                 HapticUtils.longPress(hostView)
-                                openAiChat()
+                                openAiChat(
+                                    CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
+                                )
                             }
                         )
                     }
@@ -1366,15 +1371,15 @@ class MiuixDetailsPage(
         val quickMode = appPrefs.getInt("quick_record_mode", 0)
         when (quickMode) {
             1 -> MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
-            2 -> openAiChat()
+            2 -> openAiChat(bounds)
             else -> MiuixDateDetailActivity.startFromBounds(activity, LocalDate.now(), bounds)
         }
     }
 
-    private fun openAiChat() {
+    private fun openAiChat(bounds: CardSourceBounds? = null) {
         val config = AiConfig.load(activity)
         if (config.isEnabledAndReady()) {
-            activity.startActivity(Intent(activity, AiChatActivity::class.java))
+            AiChatActivity.startFromBounds(activity, bounds)
         } else {
             Toast.makeText(
                 activity,

@@ -18,77 +18,104 @@ public class ExternalImportHelper {
         String key;
         String date;      // 格式: "2026-01-22 16:51:10"
         String category;  // 格式: "三餐"
+        String subCategory;
         String type;      // 格式: "支出" 或 "收入"
         double money;     // 格式: 30.0
+        String remark;
+        String bookName;
+        String book;
+        String ledger;
+        String ledgerName;
         // 其他字段(currency, username等)我们不需要，Gson会自动忽略
     }
 
     /**
-     * 解析外部 JSON 字符串并转换为当前项目的 Transaction 对象列表
+     * 解析外部 JSON 字符串并转换为包含多账本信息的 BackupData
      */
-    public static List<Transaction> parseExternalData(String jsonString) {
+    public static com.example.budgetapp.BackupData parseExternalBackupData(String jsonString) {
         List<Transaction> resultList = new ArrayList<>();
-        
+        List<String> ledgerNames = new ArrayList<>();
+
         if (TextUtils.isEmpty(jsonString)) {
-            return resultList;
+            com.example.budgetapp.BackupData empty = new com.example.budgetapp.BackupData(resultList, new ArrayList<>());
+            empty.recordLedgerNames = ledgerNames;
+            return empty;
         }
 
-        // 使用 Gson 解析 JSON 数组
         Gson gson = new Gson();
         List<ExternalRecord> externalList;
         try {
             externalList = gson.fromJson(jsonString, new TypeToken<List<ExternalRecord>>(){}.getType());
         } catch (Exception e) {
             e.printStackTrace();
-            return resultList; // 解析失败返回空列表
+            com.example.budgetapp.BackupData empty = new com.example.budgetapp.BackupData(resultList, new ArrayList<>());
+            empty.recordLedgerNames = ledgerNames;
+            return empty;
         }
 
         if (externalList == null || externalList.isEmpty()) {
-            return resultList;
+            com.example.budgetapp.BackupData empty = new com.example.budgetapp.BackupData(resultList, new ArrayList<>());
+            empty.recordLedgerNames = ledgerNames;
+            return empty;
         }
 
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+        SimpleDateFormat dateFormatNoSec = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
 
         for (ExternalRecord record : externalList) {
             try {
                 Transaction transaction = new Transaction();
 
-                // --- 1. 日期转换 ---
                 if (record.date != null) {
-                    transaction.date = dateFormat.parse(record.date).getTime();
+                    String cleanDate = record.date.trim().replace("/", "-");
+                    try {
+                        transaction.date = dateFormat.parse(cleanDate).getTime();
+                    } catch (ParseException e) {
+                        transaction.date = dateFormatNoSec.parse(cleanDate).getTime();
+                    }
                 } else {
-                    transaction.date = System.currentTimeMillis(); 
+                    transaction.date = System.currentTimeMillis();
                 }
 
-                // --- 2. 类型转换 ---
-                // 假设你的项目中：0 = 支出, 1 = 收入
                 if ("支出".equals(record.type)) {
-                    transaction.type = 0; 
+                    transaction.type = 0;
                 } else if ("收入".equals(record.type)) {
                     transaction.type = 1;
+                } else if ("转账".equals(record.type)) {
+                    transaction.type = 2;
                 } else {
-                    transaction.type = 0; // 默认作为支出
+                    transaction.type = 0;
                 }
 
-                // --- 3. 基础字段映射 ---
-                // 确保分类不为空
                 transaction.category = TextUtils.isEmpty(record.category) ? "其他" : record.category;
-                transaction.amount = record.money;
-                
-                // --- 4. 补充默认值 ---
-                // 外部数据没有备注，我们留空
-                transaction.note = ""; 
-                transaction.remark = ""; // 也可以把 record.key 存入 remark 方便排查
-                transaction.assetId = 0; // 默认为 0，表示不关联具体资产账户
+                transaction.subCategory = record.subCategory != null ? record.subCategory.trim() : "";
+                transaction.amount = Math.abs(record.money);
+                transaction.note = record.remark != null ? record.remark.trim() : "";
+                transaction.remark = "";
+                transaction.assetId = 0;
+
+                String ln = !TextUtils.isEmpty(record.bookName) ? record.bookName
+                        : !TextUtils.isEmpty(record.book) ? record.book
+                        : !TextUtils.isEmpty(record.ledgerName) ? record.ledgerName
+                        : !TextUtils.isEmpty(record.ledger) ? record.ledger : "";
 
                 resultList.add(transaction);
-
+                ledgerNames.add(ln != null ? ln.trim() : "");
             } catch (ParseException e) {
                 e.printStackTrace();
-                // 日期格式错误则跳过该条
             }
         }
 
-        return resultList;
+        com.example.budgetapp.BackupData data = new com.example.budgetapp.BackupData(resultList, new ArrayList<>());
+        data.recordLedgerNames = ledgerNames;
+        return data;
+    }
+
+    /**
+     * 解析外部 JSON 字符串并转换为当前项目的 Transaction 对象列表
+     */
+    public static List<Transaction> parseExternalData(String jsonString) {
+        com.example.budgetapp.BackupData data = parseExternalBackupData(jsonString);
+        return data.records != null ? data.records : new ArrayList<>();
     }
 }

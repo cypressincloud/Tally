@@ -147,6 +147,7 @@ fun MiuixBackupRestorePage(
                     SuperArrow(title = "导入数据 (Zip)", onClick = { onAction("import_zip") })
                     SuperArrow(title = "导出账单 (Excel)", onClick = { onAction("export_excel") })
                     SuperArrow(title = "导入账单 (Excel)", onClick = { onAction("import_excel") })
+                    SuperArrow(title = "导出账单模板 (CSV)", onClick = { onAction("export_template") })
                 }
             }
 
@@ -161,7 +162,7 @@ fun MiuixBackupRestorePage(
             item {
                 SmallTitle(text = "从其他记账应用导入")
                 MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                    SuperArrow(title = "钱迹 (JSON)", onClick = { onAction("import_external") })
+                    SuperArrow(title = "钱迹 (JSON/CSV)", onClick = { onAction("import_external") })
                     SuperArrow(title = "蜜蜂记账 (CSV)", onClick = { onAction("import_beecount") })
                     SuperArrow(title = "一木记账 (xls)", onClick = { onAction("import_yimu") })
                     SuperArrow(title = "咔皮记账 (xlsx)", onClick = { onAction("import_kapi") })

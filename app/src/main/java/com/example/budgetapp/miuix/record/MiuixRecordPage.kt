@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -338,6 +339,10 @@ class MiuixRecordPage(
         val dark = isMiuixDarkTheme(modeSetting)
         val wallpaper = ThemeConfig.isMiuixCustomBgActive(activity)
         val colors = MiuixTheme.colorScheme
+        val monet = usesMiuixMonet(modeSetting)
+        val recordTopBarBgArgb = remember(colors, dark, monet) {
+            (if (monet) colors.surface else if (dark) Color.Black else Color.White).toArgb()
+        }
         val density = LocalDensity.current
         val dayP = dayTransition.progress
         val titleDropPx = with(density) { titleDropDp.toPx() }
@@ -440,7 +445,11 @@ class MiuixRecordPage(
                                                 onClick = {
                                                     if (!dayTransition.isActive) {
                                                         HapticUtils.tap(hostView)
-                                                        val bounds = CardSourceBounds.fromLayoutCoordinates(aaBtnCoords, 21f, null)
+                                                        val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                                            aaBtnCoords, 21f, hostView,
+                                                            pinSnapshotInPlace = true,
+                                                            startSurfaceColorArgb = recordTopBarBgArgb
+                                                        )
                                                         MiuixAaLedgerActivity.startFromBounds(activity, activeTakeoverAaLedger.id, bounds)
                                                     }
                                                 }
@@ -481,20 +490,58 @@ class MiuixRecordPage(
                                 imageVector = MiuixIcons.Regular.Add,
                                 contentDescription = "记一笔",
                                 onClick = {
-                                    // 不传 hostView 快照，保持右上角「+」按钮本体静止不跟随容器横向飞移
-                                    val bounds = CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, null)
+                                    // 按钮快照原地固定淡出/淡入，不跟随容器横向飞移
                                     if (dayTransition.isActive) {
                                         HapticUtils.tap(hostView)
+                                        val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                            addBtnCoords, 21f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = recordTopBarBgArgb
+                                        )
                                         MiuixRecordEditorActivity.startForNewFromBounds(activity, detailDate, bounds)
                                     } else if (prefs.getInt("quick_record_mode", 0) == 1) {
                                         HapticUtils.tap(hostView)
+                                        val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                            addBtnCoords, 21f, hostView,
+                                            pinSnapshotInPlace = true,
+                                            startSurfaceColorArgb = recordTopBarBgArgb
+                                        )
                                         MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
+                                    } else if (prefs.getInt("quick_record_mode", 0) == 2) {
+                                        if (com.example.budgetapp.ai.AiConfig.load(activity).isEnabledAndReady()) {
+                                            HapticUtils.tap(hostView)
+                                            val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                                addBtnCoords, 21f, hostView,
+                                                pinSnapshotInPlace = true,
+                                                startSurfaceColorArgb = recordTopBarBgArgb
+                                            )
+                                            com.example.budgetapp.ui.AiChatActivity.startFromBounds(activity, bounds)
+                                        } else {
+                                            quickRecord.accept(view)
+                                        }
                                     } else {
                                         quickRecord.accept(view)
                                     }
                                 },
                                 onLongClickLabel = if (!dayTransition.isActive) "AI 记账" else null,
-                                onLongClick = { if (!dayTransition.isActive) quickAi.asBoolean else false }
+                                onLongClick = {
+                                    if (!dayTransition.isActive) {
+                                        if (com.example.budgetapp.ai.AiConfig.load(activity).isEnabledAndReady()) {
+                                            HapticUtils.longPress(hostView)
+                                            val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                                addBtnCoords, 21f, hostView,
+                                                pinSnapshotInPlace = true,
+                                                startSurfaceColorArgb = recordTopBarBgArgb
+                                            )
+                                            com.example.budgetapp.ui.AiChatActivity.startFromBounds(activity, bounds)
+                                            true
+                                        } else {
+                                            quickAi.asBoolean
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                }
                             )
                         }
 
@@ -522,7 +569,11 @@ class MiuixRecordPage(
                                             contentDescription = "设置",
                                             onClick = {
                                                 if (!dayTransition.isActive) {
-                                                    val bounds = CardSourceBounds.fromLayoutCoordinates(settingsBtnCoords, 21f, null)
+                                                    val bounds = CardSourceBounds.fromLayoutCoordinates(
+                                                        settingsBtnCoords, 21f, hostView,
+                                                        pinSnapshotInPlace = true,
+                                                        startSurfaceColorArgb = recordTopBarBgArgb
+                                                    )
                                                     val intent = Intent(activity, SettingsActivity::class.java).apply {
                                                         bounds?.writeToIntent(this)
                                                     }
