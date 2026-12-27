@@ -900,6 +900,9 @@ private fun RecordSummaryCard(background: Color, content: @Composable () -> Unit
 }
 
 private fun formatSummary(amount: Double, forceMinus: Boolean = false): String {
+    if (com.example.budgetapp.util.PrivacyMaskManager.isMasked) {
+        return com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+    }
     val prefix = if (forceMinus || amount < 0) "-" else "+"
     val result = prefix + String.format(Locale.US, "%.2f", abs(amount))
     return if (result.length > 8) result.substringBefore('.') else result

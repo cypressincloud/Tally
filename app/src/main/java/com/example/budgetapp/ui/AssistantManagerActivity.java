@@ -378,7 +378,7 @@ public class AssistantManagerActivity extends AppCompatActivity {
     }
 
     private void enableKeepAliveAndAccessibility() {
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             ShizukuManager.grantBackgroundKeepAlive(this);
             boolean success = ShizukuManager.enableAccessibilityService(this);
 
@@ -401,7 +401,7 @@ public class AssistantManagerActivity extends AppCompatActivity {
                 }
                 updateShizukuStatusDisplay();
             });
-        }).start();
+        });
     }
 
     private void showShizukuNotRunningDialog() {

@@ -110,6 +110,7 @@ import com.example.budgetapp.ui.SettingsActivity
 import com.example.budgetapp.ui.CalendarMonthPagerAdapter
 import com.example.budgetapp.util.AssistantConfig
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.PrivacyMaskManager.privacyMaskDoubleTap
 import com.example.budgetapp.util.LedgerManager
 import com.example.budgetapp.util.MonthlyBudget
 import com.example.budgetapp.util.ThemeConfig
@@ -361,6 +362,7 @@ class MiuixRecordPage(
                     Modifier.fillMaxWidth()
                         .statusBarsPadding()
                         .height(expandedHeaderHeight)
+                        .privacyMaskDoubleTap(activity)
                 ) {
                 // 顶行操作栏：左返回键（详情态淡入）+ 右侧操作按钮（日历态 ↔ 详情态交叉切换）
                 Row(
@@ -508,7 +510,7 @@ class MiuixRecordPage(
                                         )
                                         MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
                                     } else if (prefs.getInt("quick_record_mode", 0) == 2) {
-                                        if (com.example.budgetapp.ai.AiConfig.load(activity).isEnabledAndReady()) {
+                                        if (com.example.budgetapp.ai.AiConfig.isEnabledQuickCheck(activity)) {
                                             HapticUtils.tap(hostView)
                                             val bounds = CardSourceBounds.fromLayoutCoordinates(
                                                 addBtnCoords, 21f, hostView,
@@ -526,7 +528,7 @@ class MiuixRecordPage(
                                 onLongClickLabel = if (!dayTransition.isActive) "AI 记账" else null,
                                 onLongClick = {
                                     if (!dayTransition.isActive) {
-                                        if (com.example.budgetapp.ai.AiConfig.load(activity).isEnabledAndReady()) {
+                                        if (com.example.budgetapp.ai.AiConfig.isEnabledQuickCheck(activity)) {
                                             HapticUtils.longPress(hostView)
                                             val bounds = CardSourceBounds.fromLayoutCoordinates(
                                                 addBtnCoords, 21f, hostView,

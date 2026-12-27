@@ -375,7 +375,7 @@ private fun MiuixAssetEditorForm(
     }
     var categoryIndex by remember(existing?.id) {
         val idx = if (isAssetCategoryEnabled && !existing?.assetCategory.isNullOrEmpty()) {
-            assetCategories.indexOf(existing?.assetCategory).coerceAtLeast(0)
+            assetCategories.indexOf(existing.assetCategory).coerceAtLeast(0)
         } else 0
         mutableIntStateOf(idx)
     }
@@ -430,18 +430,18 @@ private fun MiuixAssetEditorForm(
     var creditBillingEnabled by remember(existing?.id) { mutableStateOf(hasCreditConfig) }
     var creditLimitText by remember(existing?.id) {
         mutableStateOf(
-            if (hasCreditConfig && existing != null && existing.creditLimit > 0.0) {
+            if (hasCreditConfig && existing.creditLimit > 0.0) {
                 String.format(Locale.US, "%.2f", existing.creditLimit)
             } else ""
         )
     }
     val dayOfMonthOptions = remember { (1..31).map { if (it >= 29) "每月 ${it} 日（小月取月末）" else "每月 ${it} 日" } }
     var billingDayIndex by remember(existing?.id) {
-        mutableIntStateOf(if (hasCreditConfig && existing != null) (existing.billingDay - 1).coerceIn(0, 30) else 0)
+        mutableIntStateOf(if (hasCreditConfig) (existing.billingDay - 1).coerceIn(0, 30) else 0)
     }
     var repaymentDayType by remember(existing?.id) {
         mutableIntStateOf(
-            if (hasCreditConfig && existing?.repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+            if (hasCreditConfig && existing.repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
                 CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL
             } else {
                 CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY
@@ -450,27 +450,27 @@ private fun MiuixAssetEditorForm(
     }
     var fixedRepayDayIndex by remember(existing?.id) {
         mutableIntStateOf(
-            if (hasCreditConfig && existing != null && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) {
+            if (hasCreditConfig && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_FIXED_DAY) {
                 (existing.repaymentDayValue - 1).coerceIn(0, 30)
             } else 9
         )
     }
     var offsetRepayDaysText by remember(existing?.id) {
         mutableStateOf(
-            if (hasCreditConfig && existing != null && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
+            if (hasCreditConfig && repaymentDayType == CreditCardBillingHelper.REPAY_TYPE_DAYS_AFTER_BILL) {
                 existing.repaymentDayValue.coerceIn(1, 60).toString()
             } else "20"
         )
     }
     var repayHighlightHex by remember(existing?.id) {
         mutableStateOf(
-            if (hasCreditConfig && existing != null) CreditCardBillingHelper.resolveRepaymentHighlightHex(existing)
+            if (hasCreditConfig) CreditCardBillingHelper.resolveRepaymentHighlightHex(existing)
             else CreditCardBillingHelper.DEFAULT_HIGHLIGHT_HEX
         )
     }
     var billHighlightHex by remember(existing?.id) {
         mutableStateOf(
-            if (hasCreditConfig && existing != null) CreditCardBillingHelper.resolveBillingHighlightHex(existing)
+            if (hasCreditConfig) CreditCardBillingHelper.resolveBillingHighlightHex(existing)
             else CreditCardBillingHelper.DEFAULT_BILLING_HIGHLIGHT_HEX
         )
     }

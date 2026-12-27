@@ -117,7 +117,7 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
                 0xFF000000.toInt(),
                 0xE6000000.toInt(),
                 0x8C000000.toInt(),
-                0x33000000.toInt(),
+                0x33000000,
                 0x00000000
             ),
             floatArrayOf(0f, 0.45f, 0.65f, 0.82f, 0.93f, 1f),
@@ -189,7 +189,6 @@ class MiuixTopBarBlurView @JvmOverloads constructor(
             try {
                 val drawTarget: View = if (
                     (source is android.widget.ScrollView || source is androidx.core.widget.NestedScrollView) &&
-                    source is android.view.ViewGroup &&
                     source.childCount > 0
                 ) {
                     source.getChildAt(0)

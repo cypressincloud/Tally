@@ -51,6 +51,7 @@ public final class BgeEmbedder {
     private volatile boolean ready = false;
     private volatile boolean loading = false;
     private volatile long lastLoadAttempt = 0L;
+    private volatile long lastUsedAt = 0L;
     private final AtomicBoolean warmedUp = new AtomicBoolean(false);
 
     private BgeEmbedder(Context ctx) {
@@ -167,6 +168,7 @@ public final class BgeEmbedder {
 
     /** 同步编码，调用方需自行保证不在主线程。synchronized：OrtSession 非线程安全 */
     public synchronized float[] embedSync(String text) {
+        lastUsedAt = System.currentTimeMillis();
         if (!ready) {
             ensureLoaded();
             if (!ready) return null;
@@ -269,13 +271,46 @@ public final class BgeEmbedder {
         return out;
     }
 
-    public void close() {
+    /**
+     * 若当前已创建实例且满足空闲时间阈值，则在推理串行线程释放 OrtSession（回收 40~70MB Native 内存）。
+     * 下次触发无障碍/AI 分类时会自动按需重新加载。
+     */
+    public static void releaseIfLoadedAsync(long minIdleMs) {
+        BgeEmbedder inst = INSTANCE;
+        if (inst == null || !inst.ready) return;
+        inst.releaseSessionAsync(minIdleMs);
+    }
+
+    public void releaseSessionAsync(long minIdleMs) {
+        if (!ready) return;
+        exec.execute(() -> releaseSessionIfIdle(minIdleMs));
+    }
+
+    private synchronized void releaseSessionIfIdle(long minIdleMs) {
+        if (!ready || session == null) return;
+        long idle = System.currentTimeMillis() - lastUsedAt;
+        if (minIdleMs > 0L && lastUsedAt > 0L && idle < minIdleMs) {
+            return;
+        }
+        try {
+            session.close();
+            Log.i(TAG, "released idle OrtSession after " + idle + "ms to save native memory");
+        } catch (Throwable ignored) {
+        }
+        session = null;
+        ready = false;
+        warmedUp.set(false);
+        lastLoadAttempt = 0L;
+    }
+
+    public synchronized void close() {
         try {
             if (session != null) session.close();
         } catch (Exception ignored) {
         }
         session = null;
         ready = false;
+        warmedUp.set(false);
     }
 
     public interface Callback {

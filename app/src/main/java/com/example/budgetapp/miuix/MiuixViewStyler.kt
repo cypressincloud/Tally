@@ -1954,10 +1954,37 @@ object MiuixViewStyler {
                 )
                 val hPad = dpToPx(activity, 14f).toInt()
                 setPadding(hPad, 0, hPad, 0)
+                clipChildren = false
+                clipToPadding = false
             }
 
             val btnSize = dpToPx(activity, 42f).toInt()
             val btnPad = dpToPx(activity, 9f).toInt()
+            val solidPillStrokePx = dpToPx(activity, 0.6f).toInt().coerceAtLeast(1)
+            val solidPillMaxElevationPx = dpToPx(activity, 4f)
+            val solidPillButtons = mutableListOf<Pair<ImageButton, GradientDrawable>>()
+            fun setupTopBarButtonBg(btn: ImageButton) {
+                if (activeWallpaper != null) {
+                    btn.background = MiuixWallpaperGlass.createUniformGlassDrawable(
+                        hostView = btn,
+                        palette = palette,
+                        radiusDp = 21f,
+                        drawBorder = true,
+                        customTintAlpha = if (palette.isDark) 132 else 160
+                    )
+                } else {
+                    val pillDrawable = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(solidPillStrokePx, Color.TRANSPARENT)
+                    }
+                    btn.background = pillDrawable
+                    btn.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    btn.elevation = 0f
+                    solidPillButtons.add(btn to pillDrawable)
+                }
+            }
+
             val backBtn = ImageButton(activity).apply {
                 layoutParams = FrameLayout.LayoutParams(btnSize, btnSize, Gravity.START or Gravity.CENTER_VERTICAL)
                 setImageResource(R.drawable.ic_miuix_back)
@@ -1965,16 +1992,11 @@ object MiuixViewStyler {
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(btnPad, btnPad, btnPad, btnPad)
                 contentDescription = "返回"
-                setOnClickListener { activity.finish() }
-                background = if (activeWallpaper != null) {
-                    MiuixWallpaperGlass.createUniformGlassDrawable(
-                        hostView = this,
-                        palette = palette,
-                        radiusDp = 21f,
-                        drawBorder = true,
-                        customTintAlpha = if (palette.isDark) 132 else 160
-                    )
-                } else null
+                setOnClickListener {
+                    com.example.budgetapp.util.HapticUtils.tick(it, com.example.budgetapp.util.HapticUtils.Scope.BUTTON_ACTION)
+                    activity.finish()
+                }
+                setupTopBarButtonBg(this)
             }
             actionRow.addView(backBtn)
 
@@ -2003,6 +2025,8 @@ object MiuixViewStyler {
                 )
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
             }
 
             val clearHistoryBtn = topNav?.findViewById<ImageButton>(R.id.btn_clear_history)
@@ -2015,15 +2039,7 @@ object MiuixViewStyler {
                 clearHistoryBtn.setImageResource(R.drawable.ic_miuix_delete)
                 clearHistoryBtn.imageTintList = ColorStateList.valueOf(palette.onSurface)
                 clearHistoryBtn.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                clearHistoryBtn.background = if (activeWallpaper != null) {
-                    MiuixWallpaperGlass.createUniformGlassDrawable(
-                        hostView = clearHistoryBtn,
-                        palette = palette,
-                        radiusDp = 21f,
-                        drawBorder = true,
-                        customTintAlpha = if (palette.isDark) 132 else 160
-                    )
-                } else null
+                setupTopBarButtonBg(clearHistoryBtn)
                 rightActions.addView(clearHistoryBtn)
             }
 
@@ -2035,15 +2051,7 @@ object MiuixViewStyler {
                 settingsBtn.setImageResource(R.drawable.ic_miuix_settings)
                 settingsBtn.imageTintList = ColorStateList.valueOf(palette.onSurface)
                 settingsBtn.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                settingsBtn.background = if (activeWallpaper != null) {
-                    MiuixWallpaperGlass.createUniformGlassDrawable(
-                        hostView = settingsBtn,
-                        palette = palette,
-                        radiusDp = 21f,
-                        drawBorder = true,
-                        customTintAlpha = if (palette.isDark) 132 else 160
-                    )
-                } else null
+                setupTopBarButtonBg(settingsBtn)
                 rightActions.addView(settingsBtn)
             }
             actionRow.addView(rightActions)
@@ -2075,6 +2083,7 @@ object MiuixViewStyler {
             topNav?.visibility = View.GONE
             root.addView(overlayHost, rvIndex)
 
+            var lastSolidPillBlurP = -1f
             val syncScroll: () -> Unit = {
                 val lm = rv.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
                 val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
@@ -2092,6 +2101,20 @@ object MiuixViewStyler {
                 largeTitle.translationY = -exactScrollY.toFloat().coerceAtMost(collapseRangePx)
                 largeTitle.alpha = (1f - p * 1.45f).coerceIn(0f, 1f)
                 smallTitle.alpha = ((p - 0.50f) / 0.50f).coerceIn(0f, 1f)
+
+                if (solidPillButtons.isNotEmpty() && kotlin.math.abs(blurP - lastSolidPillBlurP) > 0.002f) {
+                    lastSolidPillBlurP = blurP
+                    val bgAlpha = ((if (palette.isDark) 0.94f else 0.96f) * blurP * 255f).toInt().coerceIn(0, 255)
+                    val borderAlpha = ((if (palette.isDark) 0.35f else 0.28f) * blurP * 255f).toInt().coerceIn(0, 255)
+                    val fillColor = ColorUtils.setAlphaComponent(palette.cardSurface, bgAlpha)
+                    val strokeColor = ColorUtils.setAlphaComponent(palette.outline, borderAlpha)
+                    val elev = solidPillMaxElevationPx * blurP
+                    solidPillButtons.forEach { (btn, drawable) ->
+                        drawable.setColor(fillColor)
+                        drawable.setStroke(solidPillStrokePx, strokeColor)
+                        btn.elevation = elev
+                    }
+                }
             }
 
             rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {

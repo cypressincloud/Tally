@@ -23,7 +23,7 @@
 
     <application
         android:name=".MyApplication"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_app_logo"
@@ -102,6 +102,12 @@
 
         <activity
             android:name=".miuix.MiuixFinancialReportActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.BudgetApp.CardTransform" />
+
+        <activity
+            android:name=".miuix.MiuixEventReportActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.BudgetApp.CardTransform" />

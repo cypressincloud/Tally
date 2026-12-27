@@ -164,7 +164,7 @@ public class SettingsActivity extends AppCompatActivity {
             uri -> {
                 if (uri != null) {
                     // 开一个子线程来查询数据库并导出
-                    new Thread(() -> {
+                    com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                         try {
                             com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
                             List<com.example.budgetapp.database.Transaction> fullTransactions = db.transactionDao().getAllTransactionsSync();
@@ -178,7 +178,7 @@ public class SettingsActivity extends AppCompatActivity {
                             e.printStackTrace();
                             runOnUiThread(() -> Toast.makeText(SettingsActivity.this, "导出失败: " + e.getMessage(), Toast.LENGTH_LONG).show());
                         }
-                    }).start();
+                    });
                 }
             }
     );
@@ -355,8 +355,13 @@ public class SettingsActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         financeViewModel = new ViewModelProvider(this).get(FinanceViewModel.class);
-        financeViewModel.getAllTransactions().observe(this, list -> allTransactions = list);
-        financeViewModel.getAllAssets().observe(this, list -> allAssets = list);
+        // 延后至进场展开动画结束后再挂载全量账单/资产观察（仅供备份导入导出使用），避免打开设置首帧全表读库抢帧
+        getWindow().getDecorView().postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                financeViewModel.getAllTransactions().observe(this, list -> allTransactions = list);
+                financeViewModel.getAllAssets().observe(this, list -> allAssets = list);
+            }
+        }, 500L);
 
         if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
             attachedMiuixMode = true;
@@ -691,7 +696,7 @@ public class SettingsActivity extends AppCompatActivity {
             }
         }
 
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             com.example.budgetapp.database.AppDatabase db =
                     com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
             List<com.example.budgetapp.database.LedgerEntity> allLedgers = db.ledgerDao().getAllLedgersSync();
@@ -737,7 +742,7 @@ public class SettingsActivity extends AppCompatActivity {
                     executeImportedDataSave(data, sourceName, false, finalDefaultLedgerId, null);
                 }
             });
-        }).start();
+        });
     }
 
     private void showTargetLedgerPickerForImport(
@@ -797,7 +802,7 @@ public class SettingsActivity extends AppCompatActivity {
             long fallbackLedgerId,
             String createNewSingleLedgerName
     ) {
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             com.example.budgetapp.database.AppDatabase db =
                     com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
             com.example.budgetapp.database.LedgerDao ledgerDao = db.ledgerDao();
@@ -945,7 +950,7 @@ public class SettingsActivity extends AppCompatActivity {
                     Toast.makeText(this, "所有账单均已存在，或未找到有效数据", Toast.LENGTH_LONG).show();
                 }
             });
-        }).start();
+        });
     }
 
     private com.example.budgetapp.database.LedgerEntity findMatchingNormalLedger(

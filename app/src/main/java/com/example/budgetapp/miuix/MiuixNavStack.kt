@@ -1,5 +1,7 @@
 package com.example.budgetapp.miuix
 
+import android.os.Build
+import android.view.RoundedCorner
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
@@ -9,7 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -30,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -189,6 +195,44 @@ internal fun <T> MiuixNavStackHost(
         state.pop()
     }
 
+    val view = LocalView.current
+    val density = LocalDensity.current
+
+    // 读取设备真实物理屏幕四角圆角（Android 12+ 精确硬件圆角，低版本优雅兜底），
+    // 让设置页滑入/滑出转场期间的页面边缘完美贴合手机物理 R 角。
+    val screenCornerRadiiPx = remember(view, density) {
+        val defaultPx = with(density) { 38.dp.toPx() }
+        val minPx = with(density) { 24.dp.toPx() }
+        val maxPx = with(density) { 52.dp.toPx() }
+        fun readCorner(position: Int, fallback: Float): Float {
+            val hw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                view.rootWindowInsets?.getRoundedCorner(position)?.radius?.toFloat()?.takeIf { it > 0f }
+            } else {
+                null
+            }
+            return (hw ?: fallback).coerceIn(minPx, maxPx)
+        }
+        val tl = readCorner(RoundedCorner.POSITION_TOP_LEFT, defaultPx)
+        val tr = readCorner(RoundedCorner.POSITION_TOP_RIGHT, tl)
+        val br = readCorner(RoundedCorner.POSITION_BOTTOM_RIGHT, tl)
+        val bl = readCorner(RoundedCorner.POSITION_BOTTOM_LEFT, tl)
+        floatArrayOf(tl, tr, br, bl)
+    }
+    val screenCornerShape = remember(screenCornerRadiiPx) {
+        RoundedCornerShape(
+            topStart = screenCornerRadiiPx[0],
+            topEnd = screenCornerRadiiPx[1],
+            bottomEnd = screenCornerRadiiPx[2],
+            bottomStart = screenCornerRadiiPx[3]
+        )
+    }
+    val shadowVerticalInsetTopDp = remember(screenCornerRadiiPx, density) {
+        with(density) { (screenCornerRadiiPx[0] * 0.55f).toDp() }
+    }
+    val shadowVerticalInsetBottomDp = remember(screenCornerRadiiPx, density) {
+        with(density) { (screenCornerRadiiPx[3] * 0.55f).toDp() }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize().clipToBounds()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val dir = state.direction
@@ -202,7 +246,7 @@ internal fun <T> MiuixNavStackHost(
         val renderedEntries = if (isPopActive) {
             ArrayList<MiuixNavEntry<T>>(stackSize + 1).apply {
                 addAll(state.stack)
-                add(popping!!)
+                add(popping)
             }
         } else {
             state.stack
@@ -218,6 +262,7 @@ internal fun <T> MiuixNavStackHost(
                     MiuixNavDirection.IDLE -> false
                 }
                 val isEnteringTop = dir == MiuixNavDirection.PUSH && isTop
+                val isSlidingTop = isEnteringTop || isPoppingTop
                 val isHiddenBelow = when (dir) {
                     MiuixNavDirection.PUSH -> index < stackSize - 2
                     MiuixNavDirection.POP -> !isPoppingTop && !isTop
@@ -233,7 +278,7 @@ internal fun <T> MiuixNavStackHost(
                         .graphicsLayer {
                             val animValue = readProgress()
                             when {
-                                isEnteringTop || isPoppingTop -> {
+                                isSlidingTop -> {
                                     translationX = widthPx * (1f - animValue)
                                     alpha = 1f
                                 }
@@ -253,13 +298,27 @@ internal fun <T> MiuixNavStackHost(
                         }
                         .blockInputWhen { isBlocked }
                 ) {
-                    content(entry.route)
+                    // 仅在滑入/滑出转场期间开启与手机物理 R 角一致的硬件圆角裁剪，静止态自动关闭零开销；
+                    // 景深阴影保留在外层，避免被内容层圆角裁切。
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                clip = isSlidingTop
+                                if (isSlidingTop) {
+                                    shape = screenCornerShape
+                                }
+                            }
+                    ) {
+                        content(entry.route)
+                    }
 
                     // Subtle left-edge depth shadow on the incoming/popping page during transition.
-                    if (isEnteringTop || isPoppingTop) {
+                    if (isSlidingTop) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
+                                .padding(top = shadowVerticalInsetTopDp, bottom = shadowVerticalInsetBottomDp)
                                 .width(12.dp)
                                 .graphicsLayer {
                                     val animValue = readProgress()

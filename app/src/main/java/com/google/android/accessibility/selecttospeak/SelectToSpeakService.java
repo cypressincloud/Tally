@@ -673,19 +673,7 @@ public class SelectToSpeakService extends AccessibilityService {
     }
 
     private String getAppNameReadable(String packageName) {
-        if (packageName == null) return "自动记账";
-        String pkg = packageName.toLowerCase();
-        if (pkg.contains("tencent.mm")) return "微信";
-        if (pkg.contains("alipay")) return "支付宝";
-        if (pkg.contains("taobao")) return "淘宝";
-        if (pkg.equals("com.jingdong.app.mall")) return "京东"; // 【修改】：使用真实的京东全包名
-        if (pkg.contains("pinduoduo")) return "拼多多";
-        if (pkg.equals("com.ss.android.ugc.aweme")) return "抖音";
-        if (pkg.contains("meituan")) return "美团";
-        if (pkg.equals("com.aliyun.tongyi")) return "通义千问";
-        if (pkg.equals("com.unionpay")) return "云闪付";
-        if (pkg.equals("com.ss.android.ugc.lifeservices")) return "抖省省";
-        return "自动记账";
+        return A11yNodeUtils.getAppNameReadable(packageName);
     }
 
     private void findAmountRecursive(AccessibilityNodeInfo root, int type, String defaultCategory, int matchedAssetId) {
@@ -771,20 +759,8 @@ public class SelectToSpeakService extends AccessibilityService {
         }
     }
 
-    // 新增：递归遍历节点树，并将所有文本无缝拼接成一整句话
     private String getAllTextFromNode(AccessibilityNodeInfo node) {
-        if (node == null) return "";
-        StringBuilder sb = new StringBuilder();
-        String text = getTextOrDescription(node);
-        if (text != null && !text.isEmpty()) {
-            // 去除头尾空格后拼接，确保 "12" 和 ".34" 拼装成 "12.34"
-            sb.append(text.trim());
-        }
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            sb.append(getAllTextFromNode(node.getChild(i)));
-        }
-        return sb.toString();
+        return A11yNodeUtils.getAllTextFromNode(node);
     }
     private void collectAllNumbers(AccessibilityNodeInfo node, List<AmountResult> list) {
         if (node == null) return;
@@ -823,9 +799,7 @@ public class SelectToSpeakService extends AccessibilityService {
     }
 
     private String getTextOrDescription(AccessibilityNodeInfo node) {
-        if (node.getText() != null) return node.getText().toString();
-        if (node.getContentDescription() != null) return node.getContentDescription().toString();
-        return null;
+        return A11yNodeUtils.getTextOrDescription(node);
     }
 
     private void triggerConfirmWindow(double amount, int type, String category, int assetId) {
@@ -2043,59 +2017,12 @@ public class SelectToSpeakService extends AccessibilityService {
         return false;
     }
 
-    // ================= 微信适配测试代码 开始 =================
     private void debugWeChatNodeTree(AccessibilityNodeInfo root) {
-        if (root == null) return;
-        // 确保只处理微信
-        if (root.getPackageName() == null || !"com.tencent.mm".equals(root.getPackageName().toString())) {
-            return;
-        }
-
-        Log.d("WeChatDebug", "========== 开始打印微信节点树 ==========");
-        printNodeRecursive(root, 0);
-        Log.d("WeChatDebug", "========== 结束打印微信节点树 ==========");
+        A11yNodeUtils.debugNodeTree(root, "com.tencent.mm", "WeChatDebug", "微信");
     }
 
-    private void printNodeRecursive(AccessibilityNodeInfo node, int depth) {
-        if (node == null) return;
-
-        // 生成缩进以体现层级关系
-        StringBuilder indent = new StringBuilder();
-        for (int i = 0; i < depth; i++) {
-            indent.append("----");
-        }
-
-        // 提取节点关键信息
-        String text = node.getText() != null ? node.getText().toString() : "null";
-        String desc = node.getContentDescription() != null ? node.getContentDescription().toString() : "null";
-        String className = node.getClassName() != null ? node.getClassName().toString() : "null";
-        String viewId = node.getViewIdResourceName() != null ? node.getViewIdResourceName() : "null";
-
-        // 过滤掉完全没有实质内容的布局节点，减少日志噪音（可视情况注释掉这一步）
-        if (!"null".equals(text) || !"null".equals(desc) || !"null".equals(viewId)) {
-            Log.d("WeChatDebug", indent.toString()
-                    + " Class: " + className.substring(className.lastIndexOf('.') + 1) // 简写类名
-                    + " | Text: [" + text + "]"
-                    + " | Desc: [" + desc + "]"
-                    + " | ViewId: " + viewId);
-        }
-
-        // 递归遍历子节点
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            printNodeRecursive(node.getChild(i), depth + 1);
-        }
-    }
-    // ================= 微信适配测试代码 结束 =================
-
-    // 展平节点树，方便我们通过前后节点关系寻找数据（例如找 "元" 前面的数字）
     private void flattenNodes(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> list) {
-        if (node == null) return;
-        list.add(node);
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            flattenNodes(node.getChild(i), list);
-        }
+        A11yNodeUtils.flattenNodes(node, list);
     }
 
     /**
@@ -2733,48 +2660,9 @@ public class SelectToSpeakService extends AccessibilityService {
         return false;
     }
 
-    // ================= 支付宝适配测试代码 开始 =================
     private void debugAlipayNodeTree(AccessibilityNodeInfo root) {
-        if (root == null) return;
-        // 校验是否为支付宝页面
-        if (root.getPackageName() == null || !"com.eg.android.AlipayGphone".equals(root.getPackageName().toString())) {
-            return;
-        }
-
-        Log.d("AlipayDebug", "========== 开始打印支付宝节点树 ==========");
-        printNodeRecursiveForAlipay(root, 0);
-        Log.d("AlipayDebug", "========== 结束打印支付宝节点树 ==========");
+        A11yNodeUtils.debugNodeTree(root, "com.eg.android.AlipayGphone", "AlipayDebug", "支付宝");
     }
-
-    private void printNodeRecursiveForAlipay(AccessibilityNodeInfo node, int depth) {
-        if (node == null) return;
-
-        StringBuilder indent = new StringBuilder();
-        for (int i = 0; i < depth; i++) {
-            indent.append("----");
-        }
-
-        String text = node.getText() != null ? node.getText().toString() : "null";
-        String desc = node.getContentDescription() != null ? node.getContentDescription().toString() : "null";
-        String className = node.getClassName() != null ? node.getClassName().toString() : "null";
-        String viewId = node.getViewIdResourceName() != null ? node.getViewIdResourceName() : "null";
-
-        // 过滤无意义的空节点，只打印有信息的节点
-        if (!"null".equals(text) || !"null".equals(desc) || !"null".equals(viewId)) {
-            Log.d("AlipayDebug", indent.toString()
-                    + " Class: " + className.substring(className.lastIndexOf('.') + 1)
-                    + " | Text: [" + text + "]"
-                    + " | Desc: [" + desc + "]"
-                    + " | ViewId: " + viewId);
-        }
-
-        int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            printNodeRecursiveForAlipay(node.getChild(i), depth + 1);
-        }
-    }
-
-    // ================= 支付宝适配测试代码 结束 =================
 
     /**
      * 【专版专杀】专门适配支付宝“转账账单详情”页面 (如：转账给个人)

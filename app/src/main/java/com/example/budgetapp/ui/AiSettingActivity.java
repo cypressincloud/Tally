@@ -260,7 +260,7 @@ public class AiSettingActivity extends AppCompatActivity {
         tvVisionStatus.setText(config.visionModel.isEmpty() ? "视觉模型：未配置" : "视觉模型：检测中...");
         tvAudioStatus.setText(config.audioModel.isEmpty() ? "音频模型：未配置" : "音频模型：检测中...");
 
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnNetwork(() -> {
             aiClient.setConfig(config);
             AiAccountingClient.TestResult result = aiClient.testConfiguration(this);
             new Handler(Looper.getMainLooper()).post(() -> {
@@ -275,7 +275,7 @@ public class AiSettingActivity extends AppCompatActivity {
                     Toast.makeText(AiSettingActivity.this, result.textMessage, Toast.LENGTH_LONG).show();
                 }
             });
-        }).start();
+        });
     }
 
     private boolean matchesEndpoint(String url1, String key1, String url2, String key2) {

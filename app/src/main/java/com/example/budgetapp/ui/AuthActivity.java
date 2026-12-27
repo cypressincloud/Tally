@@ -9,6 +9,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
@@ -35,6 +36,14 @@ public class AuthActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
+        // 拦截返回键：按返回键直接退到手机桌面，防止绕过密码页（兼容预测性返回调度器）
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                moveTaskToBack(true);
+            }
+        });
 
         prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
         if (com.example.budgetapp.util.ThemeConfig.isMiuixMode(this)) {
@@ -159,11 +168,5 @@ public class AuthActivity extends AppCompatActivity {
         MyApplication.isUnlocked = true;
         finish();
         overridePendingTransition(0, 0); // 取消关闭动画，体验更好
-    }
-
-    @Override
-    public void onBackPressed() {
-        // 拦截返回键，按返回键直接退到手机桌面，防止绕过密码页
-        moveTaskToBack(true);
     }
 }

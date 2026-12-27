@@ -134,8 +134,6 @@ dependencies {
 
     implementation("androidx.cardview:cardview:1.0.0")
 
-    implementation("com.google.android.material:material:1.12.0")
-
     implementation("androidx.documentfile:documentfile:1.0.1")
 
     // 轻量 .xls 解析器 (~700 KB)；.xlsx 由项目内 SimpleExcelReader 零依赖解析
@@ -149,12 +147,12 @@ dependencies {
 
     implementation("com.google.android.flexbox:flexbox:3.0.0")
 
-    implementation("com.google.mlkit:text-recognition-chinese:16.0.0")
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 
     implementation("com.caverock:androidsvg-aar:1.4")
 
-    // 9. 本地文本向量推理（无障碍智能分类）
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+    // 9. 本地文本向量推理（无障碍智能分类，1.21.0+ 支持 Android 15/16 16KB 内存页对齐）
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.0")
 
     // 10. LSPosed / Xposed Hook API（仅编译期依赖，零体积开销）
     compileOnly("de.robv.android.xposed:api:82")

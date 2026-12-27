@@ -100,6 +100,8 @@ import com.example.budgetapp.util.AssetIconHelper
 import com.example.budgetapp.util.AssistantConfig
 import com.example.budgetapp.util.ExchangeRateManager
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.PrivacyMaskManager
+import com.example.budgetapp.util.PrivacyMaskManager.privacyMaskDoubleTap
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
 import kotlinx.coroutines.Dispatchers
@@ -208,6 +210,7 @@ class MiuixAssetsPage(
                 .background(barBg)
                 .statusBarsPadding()
                 .height(MiuixModuleTopBarHeight)
+                .privacyMaskDoubleTap(activity)
         ) {
             Row(
                 modifier = Modifier
@@ -544,6 +547,7 @@ class MiuixAssetsPage(
     ) {
         val colors = MiuixTheme.colorScheme
         val hostView = LocalView.current
+        val isMasked = PrivacyMaskManager.isMasked
         val expenseGreen = Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green))
         val incomeRed = Color(MiuixViewStyler.resolveColor(activity, R.color.income_red))
         val pendingOrange = Color(0xFFFF9500)
@@ -580,7 +584,7 @@ class MiuixAssetsPage(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = summary.totalAssetsText,
+                        text = if (isMasked) PrivacyMaskManager.MASK_TEXT else summary.totalAssetsText,
                         fontSize = if (summary.totalAssetsCompact) 20.sp else 30.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.primary,
@@ -627,7 +631,7 @@ class MiuixAssetsPage(
                         Text(text = "负债", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = summary.totalLiabilityText,
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT else summary.totalLiabilityText,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = expenseGreen,
@@ -663,7 +667,7 @@ class MiuixAssetsPage(
                         Text(text = "借出", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = summary.totalLentText,
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT else summary.totalLentText,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = incomeRed,
@@ -707,7 +711,7 @@ class MiuixAssetsPage(
                         Text(text = "待报销", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = pendingReimburseText,
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT else pendingReimburseText,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = pendingOrange,
@@ -783,20 +787,27 @@ class MiuixAssetsPage(
         val symbol = if (!item.currencySymbol.isNullOrEmpty()) item.currencySymbol else "¥"
         val displaySymbol = if (isCurrencyEnabled) symbol else ""
 
-        val amountText = if (item.type == 4) {
+        val isMasked = PrivacyMaskManager.isMasked
+        val amountText = if (isMasked) {
+            PrivacyMaskManager.MASK_TEXT
+        } else if (item.type == 4) {
             displaySymbol + String.format(Locale.CHINA, "%.2f", item.remainingAmount)
         } else {
             displaySymbol + String.format(Locale.CHINA, "%.2f", item.amount)
         }
         val subtitle = if (item.type == 4) {
-            String.format(
-                Locale.CHINA,
-                "还剩 %d/%d 期 | %s%.2f/期",
-                item.remainingInstallments,
-                item.totalInstallments,
-                displaySymbol,
-                item.installmentAmount
-            )
+            if (isMasked) {
+                "还剩 ${item.remainingInstallments}/${item.totalInstallments} 期 | ****/期"
+            } else {
+                String.format(
+                    Locale.CHINA,
+                    "还剩 %d/%d 期 | %s%.2f/期",
+                    item.remainingInstallments,
+                    item.totalInstallments,
+                    displaySymbol,
+                    item.installmentAmount
+                )
+            }
         } else {
             item.assetCategory.orEmpty()
         }

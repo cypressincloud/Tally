@@ -149,9 +149,9 @@ object AaQuickRecordHelper {
         AaSyncEngine.enqueueExpenseChangeAndPush(appCtx, ledgerId, entity)
 
         return QuickAaInsertResult(
-            ledgerName = ledger.name?.trim()?.ifEmpty { "AA账本" } ?: "AA账本",
+            ledgerName = ledger.name.trim().ifEmpty { "AA账本" },
             memberCount = activeMembers.size,
-            payerName = payer.nickname?.trim()?.ifEmpty { "我" } ?: "我",
+            payerName = payer.nickname.trim().ifEmpty { "我" },
             expense = entity
         )
     }

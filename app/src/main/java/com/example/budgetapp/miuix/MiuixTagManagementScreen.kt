@@ -63,7 +63,8 @@ internal fun MiuixTagManagementScreen(
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
-    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
+    val taggedTxLive = remember { viewModel.getSettledTransactionsWithTagsLive() }
+    val allTransactions by taggedTxLive.observeAsState(emptyList())
     val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     val currencySymbol = remember(appPrefs) {
         if (appPrefs.getBoolean("enable_currency", false)) {

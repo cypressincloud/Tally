@@ -29,6 +29,21 @@ public interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     Transaction getByIdSync(int id);
 
+    @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
+    LiveData<Transaction> getByIdLive(int id);
+
+    @Query("SELECT * FROM transactions WHERE isSettled = 1 AND (remark LIKE :tagPattern OR note LIKE :tagPattern) ORDER BY date DESC")
+    LiveData<List<Transaction>> getSettledTransactionsByTagLikeLive(String tagPattern);
+
+    @Query("SELECT * FROM transactions WHERE isSettled = 1 AND (remark LIKE :tagPattern OR note LIKE :tagPattern) ORDER BY date ASC")
+    List<Transaction> getSettledTransactionsByTagLikeSync(String tagPattern);
+
+    @Query("SELECT * FROM transactions WHERE isSettled = 1 AND (remark LIKE '%#%' OR note LIKE '%#%') ORDER BY date DESC")
+    LiveData<List<Transaction>> getSettledTransactionsWithTagsLive();
+
+    @Query("SELECT * FROM transactions WHERE assetId IN (:assetIds) OR targetObject IN (:assetNames) ORDER BY date DESC")
+    LiveData<List<Transaction>> getTransactionsForAccountsLive(List<Integer> assetIds, List<String> assetNames);
+
     @Query("SELECT * FROM transactions ORDER BY id DESC LIMIT 1")
     Transaction getLatestSync();
 

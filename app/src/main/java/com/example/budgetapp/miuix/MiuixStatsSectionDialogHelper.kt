@@ -4,41 +4,63 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.ViewGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -51,6 +73,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 object MiuixStatsSectionDialogHelper {
 
     private const val PREFS = "stats_section_prefs"
+    private const val KEY_SECTION_ORDER = "section_order"
 
     private data class SectionMeta(
         val key: String,
@@ -61,14 +84,48 @@ object MiuixStatsSectionDialogHelper {
     private val sections = listOf(
         SectionMeta("show_overview", "周期环比概览", "总收支、结余、日均与上周期环比涨跌"),
         SectionMeta("show_trend", "收支趋势", "收入、支出与净收支折线趋势图"),
+        SectionMeta("show_cumulative_burn", "累计支出燃烧图", "本期累计曲线对比月预算/上期节奏"),
         SectionMeta("show_expense_pie", "支出构成", "各消费分类占比环形图"),
         SectionMeta("show_income_pie", "收入构成", "各收入来源占比环形图"),
+        SectionMeta("show_account_dist", "资金账户分布", "按支付账户横向堆叠展示支出占比"),
+        SectionMeta("show_six_period_combo", "近 6 期收支与储蓄率", "近 6 个周期收支双柱与储蓄率折线"),
+        SectionMeta("show_amount_tier", "消费金额分层", "5 档金额笔数占比与金额占比对比"),
         SectionMeta("show_top_expenses", "单笔大额 Top 5", "本周期金额最高的 5 笔支出"),
         SectionMeta("show_frequent_places", "高频去处 Top 5", "按备注商户聚合最常光顾的 5 个地方"),
         SectionMeta("show_tags", "场景标签专题", "按 #场景标签 跨分类汇总专题支出"),
         SectionMeta("show_habits", "消费习惯", "年视图 365 天热力图 / 月周时段分布"),
         SectionMeta("show_summary", "周期总结", "文字版收支、结余与加班汇总")
     )
+
+    private val sectionByKey: Map<String, SectionMeta> = sections.associateBy { it.key }
+
+    @JvmStatic
+    fun loadSectionOrder(context: Context): List<String> {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = sp.getString(KEY_SECTION_ORDER, null).orEmpty()
+        val result = ArrayList<String>(sections.size)
+        if (raw.isNotBlank()) {
+            raw.split(",").forEach { token ->
+                val k = token.trim()
+                if (k.isNotEmpty() && sectionByKey.containsKey(k) && k !in result) {
+                    result.add(k)
+                }
+            }
+        }
+        // 自动补齐后续版本新增的板块，确保向后兼容不遗漏
+        sections.forEach { sec ->
+            if (sec.key !in result) {
+                result.add(sec.key)
+            }
+        }
+        return result
+    }
+
+    @JvmStatic
+    fun saveSectionOrder(context: Context, order: List<String>) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        sp.edit().putString(KEY_SECTION_ORDER, order.joinToString(",")).apply()
+    }
 
     /** 重绘的 HyperOS 风格 4 模块 Bento 板块管理图标（24dp，1.8dp 描边） */
     val StatsSectionsIcon: ImageVector by lazy {
@@ -258,7 +315,22 @@ object MiuixStatsSectionDialogHelper {
                 sections.forEach { put(it.key, sp.getBoolean(it.key, true)) }
             }
         }
+        val orderedSections = remember {
+            mutableStateListOf<SectionMeta>().apply {
+                loadSectionOrder(context).mapNotNull { sectionByKey[it] }.forEach { add(it) }
+            }
+        }
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
+        val spacingPx = with(density) { 8.dp.toPx() }
+        val edgeThresholdPx = with(density) { 44.dp.toPx() }
         val view = LocalView.current
+
+        val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
+
+        var draggingKey by remember { mutableStateOf<String?>(null) }
+        var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
         WindowBottomSheet(
             show = show,
@@ -273,37 +345,167 @@ object MiuixStatsSectionDialogHelper {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "自由开关统计页显示的卡片模块",
+                    text = "按住左侧手柄上下拖动排序，右侧开关控制显示",
                     fontSize = 12.5.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
 
-                Column(
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    sections.forEach { item ->
+                    items(orderedSections, key = { it.key }) { item ->
                         val checked = stateMap[item.key] ?: true
+                        val isDragging = draggingKey == item.key
+                        val isOtherDragging = draggingKey != null && !isDragging
+                        val scale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.015f else 1f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+                            label = "dragScale"
+                        )
+                        val dragElevationPx by animateFloatAsState(
+                            targetValue = if (isDragging) with(density) { 10.dp.toPx() } else 0f,
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
+                            label = "dragElevation"
+                        )
+                        val itemAlpha by animateFloatAsState(
+                            targetValue = if (isOtherDragging) 0.78f else 1f,
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
+                            label = "dragDim"
+                        )
                         val toggle = { next: Boolean ->
                             HapticUtils.tap(view, HapticUtils.Scope.SWITCH_TOGGLE)
                             stateMap[item.key] = next
                             sp.edit().putBoolean(item.key, next).apply()
                             onChanged()
                         }
+                        val handleColor = if (isDragging) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.52f)
+                        }
+                        val cardShape = RoundedCornerShape(16.dp)
+                        val dragSurfaceColor = if (isDark) {
+                            MiuixTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            ComposeColor.White
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .miuixDialogItemGlass(
-                                    cornerRadius = 14.dp,
-                                    fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                .then(if (isDragging) Modifier else Modifier.animateItem())
+                                .zIndex(if (isDragging) 10f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragging) dragOffsetY else 0f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = itemAlpha
+                                    shape = cardShape
+                                    shadowElevation = dragElevationPx
+                                    ambientShadowColor = ComposeColor.Black.copy(alpha = if (isDark) 0.36f else 0.10f)
+                                    spotShadowColor = ComposeColor.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
+                                    clip = false
+                                }
+                                .then(
+                                    if (isDragging) {
+                                        Modifier
+                                            .clip(cardShape)
+                                            .background(dragSurfaceColor)
+                                            .border(
+                                                width = 0.5.dp,
+                                                color = MiuixTheme.colorScheme.outline.copy(alpha = if (isDark) 0.24f else 0.12f),
+                                                shape = cardShape
+                                            )
+                                    } else {
+                                        Modifier.miuixDialogItemGlass(
+                                            cornerRadius = 16.dp,
+                                            fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                        )
+                                    }
                                 )
-                                .clickable { toggle(!checked) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                                .clickable(enabled = draggingKey == null) { toggle(!checked) }
+                                .padding(start = 6.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 左侧独立拖动手柄（消费手势，与列表滚动/抽屉下滑互不冲突）
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 34.dp, height = 40.dp)
+                                    .pointerInput(item.key) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                draggingKey = item.key
+                                                dragOffsetY = 0f
+                                                HapticUtils.longPress(view)
+                                            },
+                                            onDragEnd = {
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+                                                saveSectionOrder(context, orderedSections.map { it.key })
+                                                onChanged()
+                                            },
+                                            onDragCancel = {
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+                                                saveSectionOrder(context, orderedSections.map { it.key })
+                                                onChanged()
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (draggingKey != item.key) return@detectVerticalDragGestures
+                                                dragOffsetY += dragAmount
+
+                                                val curIdx = orderedSections.indexOfFirst { it.key == item.key }
+                                                if (curIdx < 0) return@detectVerticalDragGestures
+                                                val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                                val curInfo = visibleItems.firstOrNull { it.key == item.key } ?: return@detectVerticalDragGestures
+                                                val draggedTop = curInfo.offset + dragOffsetY
+                                                val draggedBottom = draggedTop + curInfo.size
+                                                val draggedCenter = draggedTop + curInfo.size * 0.5f
+
+                                                if (dragOffsetY > 0f && curIdx < orderedSections.lastIndex) {
+                                                    val nextKey = orderedSections[curIdx + 1].key
+                                                    val nextInfo = visibleItems.firstOrNull { it.key == nextKey }
+                                                    if (nextInfo != null && draggedCenter > nextInfo.offset + nextInfo.size * 0.5f) {
+                                                        val moved = orderedSections.removeAt(curIdx)
+                                                        orderedSections.add(curIdx + 1, moved)
+                                                        dragOffsetY -= (nextInfo.size + spacingPx)
+                                                        HapticUtils.tick(view)
+                                                    }
+                                                } else if (dragOffsetY < 0f && curIdx > 0) {
+                                                    val prevKey = orderedSections[curIdx - 1].key
+                                                    val prevInfo = visibleItems.firstOrNull { it.key == prevKey }
+                                                    if (prevInfo != null && draggedCenter < prevInfo.offset + prevInfo.size * 0.5f) {
+                                                        val moved = orderedSections.removeAt(curIdx)
+                                                        orderedSections.add(curIdx - 1, moved)
+                                                        dragOffsetY += (prevInfo.size + spacingPx)
+                                                        HapticUtils.tick(view)
+                                                    }
+                                                }
+
+                                                // 拖至可视区上下边缘时温和自动滚动
+                                                val vpStart = listState.layoutInfo.viewportStartOffset
+                                                val vpEnd = listState.layoutInfo.viewportEndOffset
+                                                if (draggedBottom > vpEnd - edgeThresholdPx && dragAmount > 0f) {
+                                                    scope.launch { listState.scrollBy(dragAmount.coerceAtLeast(10f)) }
+                                                } else if (draggedTop < vpStart + edgeThresholdPx && dragAmount < 0f) {
+                                                    scope.launch { listState.scrollBy(dragAmount.coerceAtMost(-10f)) }
+                                                }
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DragGripIcon(color = handleColor)
+                            }
+
+                            Spacer(Modifier.width(4.dp))
+
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.title,
@@ -340,11 +542,14 @@ object MiuixStatsSectionDialogHelper {
                         onClick = {
                             HapticUtils.tap(view, HapticUtils.Scope.BUTTON_ACTION)
                             val ed = sp.edit()
+                            ed.remove(KEY_SECTION_ORDER)
                             sections.forEach {
                                 stateMap[it.key] = true
                                 ed.putBoolean(it.key, true)
                             }
                             ed.apply()
+                            orderedSections.clear()
+                            orderedSections.addAll(sections)
                             onChanged()
                         },
                         modifier = Modifier.weight(1f)
@@ -359,6 +564,23 @@ object MiuixStatsSectionDialogHelper {
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun DragGripIcon(color: ComposeColor) {
+        Canvas(modifier = Modifier.size(width = 16.dp, height = 16.dp)) {
+            val strokeW = 1.8.dp.toPx()
+            val yOffsets = floatArrayOf(size.height * 0.22f, size.height * 0.50f, size.height * 0.78f)
+            for (y in yOffsets) {
+                drawLine(
+                    color = color,
+                    start = Offset(2.dp.toPx(), y),
+                    end = Offset(size.width - 2.dp.toPx(), y),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round
+                )
             }
         }
     }

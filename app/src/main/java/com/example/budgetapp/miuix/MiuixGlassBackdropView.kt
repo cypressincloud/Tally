@@ -29,6 +29,11 @@ class MiuixGlassBackdropView @JvmOverloads constructor(
     private val myLocation = IntArray(2)
     private val sourceLocation = IntArray(2)
 
+    companion object {
+        // 0.375x 降采样录制 + 同比缩放高斯半径：视觉观感一致，但 GPU 像素填充开销直降 ~86%
+        private const val DOWNSAMPLE_SCALE = 0.375f
+    }
+
     private val renderNode: RenderNode? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             RenderNode("MiuixGlassBackdrop")
@@ -68,8 +73,9 @@ class MiuixGlassBackdropView @JvmOverloads constructor(
     @RequiresApi(Build.VERSION_CODES.S)
     private fun applyRenderEffect() {
         val node = renderNode ?: return
+        val scaledRadius = (blurRadiusPx * DOWNSAMPLE_SCALE).coerceAtLeast(1f)
         node.setRenderEffect(
-            RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP)
+            RenderEffect.createBlurEffect(scaledRadius, scaledRadius, Shader.TileMode.CLAMP)
         )
     }
 
@@ -113,15 +119,21 @@ class MiuixGlassBackdropView @JvmOverloads constructor(
             val dx = (sourceLocation[0] - myLocation[0]).toFloat()
             val dy = (sourceLocation[1] - myLocation[1]).toFloat()
 
-            node.setPosition(0, 0, width, height)
-            val recordingCanvas = node.beginRecording(width, height)
+            val scaledW = (width * DOWNSAMPLE_SCALE).toInt().coerceAtLeast(1)
+            val scaledH = (height * DOWNSAMPLE_SCALE).toInt().coerceAtLeast(1)
+            node.setPosition(0, 0, scaledW, scaledH)
+            val recordingCanvas = node.beginRecording(scaledW, scaledH)
             try {
+                recordingCanvas.scale(DOWNSAMPLE_SCALE, DOWNSAMPLE_SCALE)
                 recordingCanvas.translate(dx, dy)
                 source.draw(recordingCanvas)
             } finally {
                 node.endRecording()
             }
+            val saveCount = canvas.save()
+            canvas.scale(width.toFloat() / scaledW.toFloat(), height.toFloat() / scaledH.toFloat())
             canvas.drawRenderNode(node)
+            canvas.restoreToCount(saveCount)
         } catch (_: Throwable) {
             // Gracefully fall back to translucent glass fill drawn by Compose overlay
         } finally {

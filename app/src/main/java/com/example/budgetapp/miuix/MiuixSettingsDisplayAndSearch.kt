@@ -770,6 +770,19 @@ internal fun MiuixDisplayInteractionPage(
                             }
                         }
                     )
+                    var privacyMaskFeature by remember {
+                        mutableStateOf(com.example.budgetapp.util.PrivacyMaskManager.isFeatureEnabled(context))
+                    }
+                    SuperSwitch(
+                        title = "一键隐私遮罩",
+                        summary = "开启后双击首页顶栏区域，静默隐藏或恢复全应用金额",
+                        checked = privacyMaskFeature,
+                        onCheckedChange = { checked ->
+                            privacyMaskFeature = checked
+                            HapticUtils.toggle(hostView, checked)
+                            com.example.budgetapp.util.PrivacyMaskManager.setFeatureEnabled(context, checked)
+                        }
+                    )
                 }
             }
         }

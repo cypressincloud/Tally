@@ -172,11 +172,11 @@ object AaAiCategoryMatcher {
 
                 // 2. 组装最终预览列表（白名单校验 + 本地兜底 + 备注末尾追加总金额）
                 val resultItems = myExpenses.map { (exp, myShareCents) ->
-                    val title = exp.title?.trim()?.ifEmpty { exp.category?.trim().orEmpty() }
-                        ?.ifEmpty { "AA消费" } ?: "AA消费"
-                    val origCat = exp.category?.trim().orEmpty()
-                    val origSub = exp.subCategory?.trim().orEmpty()
-                    val origNote = exp.note?.trim().orEmpty()
+                    val title = exp.title.trim().ifEmpty { exp.category.trim() }
+                        .ifEmpty { "AA消费" }
+                    val origCat = exp.category.trim()
+                    val origSub = exp.subCategory.trim()
+                    val origNote = exp.note.trim()
 
                     val aiPair = aiMatchedMap[exp.expenseId]
                     val (finalCat, finalSub, source) = if (aiPair != null && categoryTree.containsKey(aiPair.first)) {

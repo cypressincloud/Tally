@@ -663,7 +663,7 @@ object MiuixQuickOverlayController {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(14).toFloat()
                 setColor(effectiveSecondary)
-                if (isCustomBg && palette != null) {
+                if (isCustomBg) {
                     setStroke(dp(1), ColorUtils.setAlphaComponent(palette.glassBorderColor, 140))
                 }
             }
@@ -894,7 +894,7 @@ object MiuixQuickOverlayController {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(16).toFloat()
                 setColor(effectiveSecondary)
-                if (isCustomBg && palette != null) {
+                if (isCustomBg) {
                     setStroke(dp(1), ColorUtils.setAlphaComponent(palette.glassBorderColor, 140))
                 }
             }
@@ -938,7 +938,7 @@ object MiuixQuickOverlayController {
         sheet.addView(btnRow)
 
         card.addView(sheet)
-        if (isCustomBg && palette != null) {
+        if (isCustomBg) {
             MiuixWallpaperGlass.applyGlassToCardView(
                 card = card,
                 palette = palette,

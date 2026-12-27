@@ -74,6 +74,7 @@ import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -256,6 +257,17 @@ private fun MiuixAaLedgerScreen(
             onBack = onBack,
             colorMode = colorMode,
             actions = {
+                if (expenses.isNotEmpty()) {
+                    MiuixTopBarCircleButton(
+                        imageVector = MiuixIcons.Regular.Share,
+                        contentDescription = "生成纪念长图",
+                        onClick = {
+                            HapticUtils.tap(hostView)
+                            MiuixEventReportActivity.startForAaLedger(context, ledgerId)
+                        }
+                    )
+                    Spacer(Modifier.width(MiuixTopBarActionSpacing))
+                }
                 MiuixTopBarCircleButton(
                     imageVector = MiuixIcons.Regular.Add,
                     contentDescription = "记一笔 AA",
@@ -492,6 +504,10 @@ private fun MiuixAaLedgerScreen(
                     batchImportTargetLedgerId = targetLedger.id
                     showSettlementDialog = false
                     showBatchImportSheet = true
+                },
+                onGeneratePoster = {
+                    showSettlementDialog = false
+                    MiuixEventReportActivity.startForAaLedger(context, ledgerId)
                 }
             )
 
@@ -1190,7 +1206,8 @@ private fun AaSettlementDialog(
     normalLedgers: List<LedgerEntity>,
     onDismiss: () -> Unit,
     onCopySummary: (String) -> Unit,
-    onOpenAiBatchImport: (LedgerEntity) -> Unit
+    onOpenAiBatchImport: (LedgerEntity) -> Unit,
+    onGeneratePoster: () -> Unit
 ) {
     val hostView = LocalView.current
     val context = LocalContext.current
@@ -1404,6 +1421,18 @@ private fun AaSettlementDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+
+            // 4. 一键生成纪念长图（发群里留念/对账）
+            if (settlement.totalExpenseCents > 0L) {
+                TextButton(
+                    text = "生成纪念长图",
+                    onClick = {
+                        HapticUtils.tap(hostView)
+                        onGeneratePoster()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

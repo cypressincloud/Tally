@@ -94,7 +94,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
             String pass = etPassword.getText().toString().trim();
 
             // 开启子线程进行数据库读取与网络请求
-            new Thread(() -> {
+            com.example.budgetapp.util.AppExecutors.runOnNetwork(() -> {
                 try {
                     com.example.budgetapp.database.AppDatabase db = com.example.budgetapp.database.AppDatabase.getDatabase(getApplicationContext());
 
@@ -124,7 +124,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                         btnUpload.setText("上传数据");
                     });
                 }
-            }).start();
+            });
         });
 
         // 3. 同步数据
@@ -146,7 +146,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                         String user = etUsername.getText().toString().trim();
                         String pass = etPassword.getText().toString().trim();
 
-                        new Thread(() -> {
+                        com.example.budgetapp.util.AppExecutors.runOnNetwork(() -> {
                             try {
                                 // 1. 下载并解析 WebDAV 上的备份文件
                                 com.example.budgetapp.BackupData data = com.example.budgetapp.BackupManager.downloadFromWebDAV(this, url, user, pass);
@@ -186,7 +186,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
 
                                 // 3. 成功后切回主线程更新 UI
                                 runOnUiThread(() -> {
-                                    Toast.makeText(this, "✅ 数据同步成功！请重新启动应用使设置生效。", Toast.LENGTH_LONG).show();
+                                    Toast.makeText(this, "✅ 数据同步成功！请重启应用生效（新设备需重填 AI Key 与 WebDAV 密码）。", Toast.LENGTH_LONG).show();
                                     btnSync.setEnabled(true);
                                     btnSync.setText("同步数据");
                                 });
@@ -199,7 +199,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
                                     btnSync.setText("同步数据");
                                 });
                             }
-                        }).start();
+                        });
                     })
                     .setNegativeButton("取消", null)
                     .show();
@@ -217,7 +217,7 @@ public class WebdavSettingsActivity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
         etUrl.setText(prefs.getString(KEY_URL, ""));
         etUsername.setText(prefs.getString(KEY_USERNAME, ""));
-        etPassword.setText(prefs.getString(KEY_PASSWORD, ""));
+        etPassword.setText(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, KEY_PASSWORD));
         switchAutoSync.setChecked(prefs.getBoolean(KEY_AUTO_SYNC, false));
     }
 
@@ -232,12 +232,12 @@ public class WebdavSettingsActivity extends AppCompatActivity {
         }
 
         SharedPreferences prefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
                 .putString(KEY_URL, url)
                 .putString(KEY_USERNAME, username)
-                .putString(KEY_PASSWORD, password)
-                .putBoolean(KEY_AUTO_SYNC, switchAutoSync.isChecked())
-                .apply();
+                .putBoolean(KEY_AUTO_SYNC, switchAutoSync.isChecked());
+        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_PASSWORD, password);
+        editor.apply();
 
         String tip = url.toLowerCase(java.util.Locale.ROOT).startsWith("http://")
                 ? "WebDAV 配置已保存（建议改用 https:// 以保护隐私）"

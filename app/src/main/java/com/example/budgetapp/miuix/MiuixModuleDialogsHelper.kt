@@ -69,6 +69,22 @@ object MiuixModuleDialogsHelper {
             tagFilter: String?
         )
 
+        fun onApplyWithExtras(
+            type: Int?,
+            minAmount: Float?,
+            maxAmount: Float?,
+            category: String,
+            assetName: String,
+            startTime: Long?,
+            endTime: Long?,
+            reimburseFilter: Int?,
+            tagFilter: String?,
+            onlyWithPhoto: Boolean,
+            onlyWithTag: Boolean
+        ) {
+            onApply(type, minAmount, maxAmount, category, assetName, startTime, endTime, reimburseFilter, tagFilter)
+        }
+
         fun onReset()
     }
 
@@ -108,6 +124,7 @@ object MiuixModuleDialogsHelper {
      * 明细模块：高级筛选底部抽屉（原生 Miuix WindowBottomSheet + 全控件实时毛玻璃）
      */
     @JvmStatic
+    @JvmOverloads
     fun showDetailsFilterSheet(
         context: Context,
         initialType: Int?,
@@ -119,7 +136,9 @@ object MiuixModuleDialogsHelper {
         initialEndTime: Long?,
         initialReimburseFilter: Int?,
         initialTagFilter: String?,
-        callback: DetailsFilterCallback
+        callback: DetailsFilterCallback,
+        initialOnlyWithPhoto: Boolean = false,
+        initialOnlyWithTag: Boolean = false
     ) {
         val activity = findActivity(context) ?: return
         val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -164,14 +183,19 @@ object MiuixModuleDialogsHelper {
                         initialEndTime = initialEndTime,
                         initialReimburseFilter = initialReimburseFilter,
                         initialTagFilter = initialTagFilter.orEmpty(),
+                        initialOnlyWithPhoto = initialOnlyWithPhoto,
+                        initialOnlyWithTag = initialOnlyWithTag,
                         onDismiss = { dismissAndRemove() },
                         onDismissFinished = { finishCleanup() },
                         onReset = {
                             dismissAndRemove { callback.onReset() }
                         },
-                        onApply = { type, minAmt, maxAmt, cat, asset, startMs, endMs, reimburseF, tagF ->
+                        onApply = { type, minAmt, maxAmt, cat, asset, startMs, endMs, reimburseF, tagF, onlyPhoto, onlyTag ->
                             dismissAndRemove {
-                                callback.onApply(type, minAmt, maxAmt, cat, asset, startMs, endMs, reimburseF, tagF)
+                                callback.onApplyWithExtras(
+                                    type, minAmt, maxAmt, cat, asset, startMs, endMs,
+                                    reimburseF, tagF, onlyPhoto, onlyTag
+                                )
                             }
                         }
                     )
@@ -202,10 +226,12 @@ object MiuixModuleDialogsHelper {
         initialEndTime: Long?,
         initialReimburseFilter: Int?,
         initialTagFilter: String,
+        initialOnlyWithPhoto: Boolean,
+        initialOnlyWithTag: Boolean,
         onDismiss: () -> Unit,
         onDismissFinished: () -> Unit,
         onReset: () -> Unit,
-        onApply: (Int?, Float?, Float?, String, String, Long?, Long?, Int?, String?) -> Unit
+        onApply: (Int?, Float?, Float?, String, String, Long?, Long?, Int?, String?, Boolean, Boolean) -> Unit
     ) {
         val hostView = LocalView.current
         val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
@@ -241,6 +267,20 @@ object MiuixModuleDialogsHelper {
         var endTime by remember { mutableStateOf(initialEndTime) }
         var selectedReimburseFilter by remember { mutableStateOf(initialReimburseFilter) }
         var tagFilterText by remember { mutableStateOf(initialTagFilter) }
+        var onlyWithPhoto by remember { mutableStateOf(initialOnlyWithPhoto) }
+        var onlyWithTag by remember { mutableStateOf(initialOnlyWithTag) }
+        var assetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+        LaunchedEffect(context) {
+            assetNames = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    com.example.budgetapp.database.AppDatabase.getDatabase(context.applicationContext)
+                        .assetAccountDao()
+                        .getAllAssetsSync()
+                        .mapNotNull { it.name?.trim()?.takeIf { n -> n.isNotEmpty() } }
+                        .distinct()
+                }.getOrDefault(emptyList())
+            }
+        }
         val recentTags = remember(context) { com.example.budgetapp.util.TagManager.getRecentTags(context) }
         val reimburseOptions = remember {
             listOf(null to "全部", 1 to "仅待报销", 2 to "已抵扣")
@@ -467,7 +507,84 @@ object MiuixModuleDialogsHelper {
                     )
                 }
 
-                // 2. 金额区间
+                // 1d. 快捷附加条件（带照片 / 带标签）
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "附加条件",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val photoSelected = onlyWithPhoto
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 12.dp,
+                                    fallbackBg = if (photoSelected) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                    },
+                                    highlighted = photoSelected
+                                )
+                                .clickable {
+                                    HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                    onlyWithPhoto = !onlyWithPhoto
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "仅看带照片",
+                                fontSize = 13.5.sp,
+                                fontWeight = if (photoSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = when {
+                                    photoSelected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                    photoSelected -> MiuixTheme.colorScheme.primary
+                                    else -> MiuixTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                        val tagSelected = onlyWithTag
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .miuixDialogItemGlass(
+                                    cornerRadius = 12.dp,
+                                    fallbackBg = if (tagSelected) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                    },
+                                    highlighted = tagSelected
+                                )
+                                .clickable {
+                                    HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                    onlyWithTag = !onlyWithTag
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "仅看带标签",
+                                fontSize = 13.5.sp,
+                                fontWeight = if (tagSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = when {
+                                    tagSelected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                    tagSelected -> MiuixTheme.colorScheme.primary
+                                    else -> MiuixTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 2. 金额区间（支持快捷预设 + 自定义上下限）
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "金额区间",
@@ -475,6 +592,57 @@ object MiuixModuleDialogsHelper {
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val presets = listOf(
+                            Triple("> 50", "50", ""),
+                            Triple("> 100", "100", ""),
+                            Triple("> 500", "500", ""),
+                            Triple("100~500", "100", "500")
+                        )
+                        presets.forEach { (label, pMin, pMax) ->
+                            val selected = minAmountText == pMin && maxAmountText == pMax
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .miuixDialogItemGlass(
+                                        cornerRadius = 10.dp,
+                                        fallbackBg = if (selected) {
+                                            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                        },
+                                        highlighted = selected
+                                    )
+                                    .clickable {
+                                        HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                        if (selected) {
+                                            minAmountText = ""
+                                            maxAmountText = ""
+                                        } else {
+                                            minAmountText = pMin
+                                            maxAmountText = pMax
+                                        }
+                                    }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = when {
+                                        selected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                        selected -> MiuixTheme.colorScheme.primary
+                                        else -> MiuixTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -621,7 +789,7 @@ object MiuixModuleDialogsHelper {
                     )
                 }
 
-                // 5. 资产筛选
+                // 5. 资产筛选（支持点选常用账户 + 关键字输入）
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "资产筛选",
@@ -629,10 +797,50 @@ object MiuixModuleDialogsHelper {
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+                    if (assetNames.isNotEmpty()) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            assetNames.take(10).forEach { name ->
+                                val selected = assetText.equals(name, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .miuixDialogItemGlass(
+                                            cornerRadius = 10.dp,
+                                            fallbackBg = if (selected) {
+                                                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            } else {
+                                                MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                            },
+                                            highlighted = selected
+                                        )
+                                        .clickable {
+                                            HapticUtils.tap(hostView, HapticUtils.Scope.TAB_FILTER)
+                                            assetText = if (selected) "" else name
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = name,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = when {
+                                            selected && isCustomBg -> androidx.compose.ui.graphics.Color.White
+                                            selected -> MiuixTheme.colorScheme.primary
+                                            else -> MiuixTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     TextField(
                         value = assetText,
                         onValueChange = { assetText = it.replace("\n", "") },
-                        label = "输入资产名称",
+                        label = "输入或点选资产名称",
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -678,7 +886,9 @@ object MiuixModuleDialogsHelper {
                                 startTime,
                                 endTime,
                                 selectedReimburseFilter,
-                                com.example.budgetapp.util.TagManager.normalizeTag(tagFilterText).takeIf { it.isNotEmpty() }
+                                com.example.budgetapp.util.TagManager.normalizeTag(tagFilterText).takeIf { it.isNotEmpty() },
+                                onlyWithPhoto,
+                                onlyWithTag
                             )
                         },
                         colors = ButtonDefaults.textButtonColorsPrimary(),

@@ -47,6 +47,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -134,7 +136,10 @@ private fun MiuixTagDetailScreen(
     var renameInput by remember { mutableStateOf(initialTag) }
     var showRemoveConfirm by remember { mutableStateOf(false) }
 
-    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
+    val tagCandidatesLive = remember(currentTag) {
+        viewModel.getSettledTransactionsByTagLive(currentTag)
+    }
+    val allTransactions by tagCandidatesLive.observeAsState(emptyList())
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
     val assetMap = remember(allAssets) { allAssets.associateBy { it.id } }
 
@@ -169,7 +174,20 @@ private fun MiuixTagDetailScreen(
 
     MiuixAdaptiveScaffold(
         title = "#$currentTag",
-        onBack = onBack
+        onBack = onBack,
+        actions = {
+            if (taggedList.isNotEmpty()) {
+                MiuixTopBarCircleButton(
+                    imageVector = MiuixIcons.Regular.Share,
+                    contentDescription = "生成纪念长图",
+                    onClick = {
+                        HapticUtils.tap(hostView)
+                        MiuixEventReportActivity.startForTag(context, currentTag)
+                    },
+                    modifier = Modifier.padding(end = MiuixTopBarActionEdgePadding)
+                )
+            }
+        }
     ) { paddingValues, listState ->
         LazyColumn(
             state = listState,

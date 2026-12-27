@@ -134,6 +134,8 @@ import com.example.budgetapp.ui.AiChatActivity
 import com.example.budgetapp.ui.DetailsPeriodPagerAdapter
 import com.example.budgetapp.util.AssetIconHelper
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.PrivacyMaskManager
+import com.example.budgetapp.util.PrivacyMaskManager.privacyMaskDoubleTap
 import com.example.budgetapp.util.LedgerManager
 import com.example.budgetapp.util.TagManager
 import com.example.budgetapp.util.ThemeConfig
@@ -170,6 +172,8 @@ import kotlin.math.roundToInt
 
 private const val DETAILS_CENTER_PAGE = 5000
 private const val DETAILS_TOTAL_PAGES = 10000
+private val DETAILS_DAY_KEY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.CHINA)
+private val DETAILS_DAY_HEADER_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy年MM月dd日 EEEE", Locale.CHINA)
 
 @Immutable
 private data class DetailsFilterState(
@@ -182,19 +186,23 @@ private data class DetailsFilterState(
     val endTime: Long? = null,
     val reimburseFilter: Int? = null,
     val tagFilter: String? = null,
+    val onlyWithPhoto: Boolean = false,
+    val onlyWithTag: Boolean = false,
 ) {
     val isActive: Boolean
         get() = type != null || minAmount != null || maxAmount != null ||
             !keyword.isNullOrBlank() || !assetName.isNullOrBlank() ||
             startTime != null || endTime != null ||
-            reimburseFilter != null || !tagFilter.isNullOrBlank()
+            reimburseFilter != null || !tagFilter.isNullOrBlank() ||
+            onlyWithPhoto || onlyWithTag
 
     val isGlobalFilter: Boolean
         get() = startTime != null || endTime != null || !keyword.isNullOrBlank() ||
-            !tagFilter.isNullOrBlank() || reimburseFilter != null
+            !tagFilter.isNullOrBlank() || reimburseFilter != null ||
+            onlyWithPhoto || onlyWithTag
 
     fun signature(): String =
-        "$type|$minAmount|$maxAmount|${keyword.orEmpty()}|${assetName.orEmpty()}|$startTime|$endTime|$reimburseFilter|${tagFilter.orEmpty()}"
+        "$type|$minAmount|$maxAmount|${keyword.orEmpty()}|${assetName.orEmpty()}|$startTime|$endTime|$reimburseFilter|${tagFilter.orEmpty()}|$onlyWithPhoto|$onlyWithTag"
 
     fun toFilterSpec(): DetailsPeriodPagerAdapter.FilterSpec = DetailsPeriodPagerAdapter.FilterSpec().also {
         it.type = type
@@ -210,10 +218,17 @@ private data class DetailsFilterState(
 }
 
 @Immutable
+private data class DetailsRowUiModel(
+    val tx: Transaction,
+    val formattedAmount: String,
+    val formattedNote: String,
+)
+
+@Immutable
 private data class DayTransactionGroup(
     val dayKey: String,
     val headerText: String,
-    val transactions: List<Transaction>,
+    val rows: List<DetailsRowUiModel>,
 )
 
 @Immutable
@@ -313,6 +328,7 @@ class MiuixDetailsPage(
         // 不清空 pageModels：Room LiveData 已实时联动数据变更，返回页面时直接保持原列表不闪白重载
         val sig = computeUiPrefsSignature()
         if (lastUiPrefsSignature.isNotEmpty() && sig != lastUiPrefsSignature) {
+            pageModels.clear()
             refreshRevision++
         }
         lastUiPrefsSignature = sig
@@ -965,6 +981,7 @@ class MiuixDetailsPage(
             modifier = modifier
                 .statusBarsPadding()
                 .height(MiuixModuleTopBarHeight)
+                .privacyMaskDoubleTap(activity)
         ) {
             // 标题过渡：1:1 复刻统计页克制动效——原位 6dp 轻滑淡出(110ms) 后在目标位置 6dp 轻滑淡入(140ms)
             AnimatedContent(
@@ -1098,18 +1115,19 @@ class MiuixDetailsPage(
         val expenseGreen = Color(MiuixViewStyler.resolveColor(activity, R.color.expense_green))
         val incomeRed = Color(MiuixViewStyler.resolveColor(activity, R.color.income_red))
         val primaryBlue = MiuixTheme.colorScheme.primary
+        val isMasked = PrivacyMaskManager.isMasked
         val summaryAnnotated = buildAnnotatedString {
             append("账单 ${summary.billCount} 条  支出 ")
             withStyle(SpanStyle(color = expenseGreen, fontWeight = FontWeight.Medium)) {
-                append(String.format(Locale.CHINA, "%s%.2f", sym, summary.totalExpense))
+                append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", sym, summary.totalExpense))
             }
             append("  收入 ")
             withStyle(SpanStyle(color = incomeRed, fontWeight = FontWeight.Medium)) {
-                append(String.format(Locale.CHINA, "%s%.2f", sym, summary.totalIncome))
+                append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", sym, summary.totalIncome))
             }
             append("  结余 ")
             withStyle(SpanStyle(color = primaryBlue, fontWeight = FontWeight.Medium)) {
-                append(String.format(Locale.CHINA, "%s%.2f", sym, balance))
+                append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", sym, balance))
             }
         }
 
@@ -1321,7 +1339,7 @@ class MiuixDetailsPage(
                             modifier = Modifier.fillMaxWidth(),
                             cornerRadius = 16.dp
                         ) {
-                            group.transactions.forEachIndexed { idx, tx ->
+                            group.rows.forEachIndexed { idx, row ->
                                 if (idx > 0) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1330,7 +1348,7 @@ class MiuixDetailsPage(
                                     )
                                 }
                                 MiuixTransactionRow(
-                                    tx = tx,
+                                    tx = row.tx,
                                     assetMap = assetMap,
                                     assetColorMap = assetColorMap,
                                     expenseGreen = expenseGreen,
@@ -1338,7 +1356,9 @@ class MiuixDetailsPage(
                                     showCurrency = showCurrency,
                                     unifiedRemarkMode = unifiedRemarkMode,
                                     singleLineRemark = singleLineRemark,
-                                    onClick = { bounds -> onTransactionClick(tx, bounds) }
+                                    preformattedAmount = row.formattedAmount,
+                                    preformattedNote = row.formattedNote,
+                                    onClick = { bounds -> onTransactionClick(row.tx, bounds) }
                                 )
                             }
                         }
@@ -1378,8 +1398,7 @@ class MiuixDetailsPage(
     }
 
     private fun openAiChat(bounds: CardSourceBounds? = null) {
-        val config = AiConfig.load(activity)
-        if (config.isEnabledAndReady()) {
+        if (AiConfig.isEnabledQuickCheck(activity)) {
             AiChatActivity.startFromBounds(activity, bounds)
         } else {
             Toast.makeText(
@@ -1414,6 +1433,25 @@ class MiuixDetailsPage(
                     reimburseFilter: Int?,
                     tagFilter: String?,
                 ) {
+                    onApplyWithExtras(
+                        type, minAmount, maxAmount, category, assetName, startTime, endTime,
+                        reimburseFilter, tagFilter, false, false
+                    )
+                }
+
+                override fun onApplyWithExtras(
+                    type: Int?,
+                    minAmount: Float?,
+                    maxAmount: Float?,
+                    category: String,
+                    assetName: String,
+                    startTime: Long?,
+                    endTime: Long?,
+                    reimburseFilter: Int?,
+                    tagFilter: String?,
+                    onlyWithPhoto: Boolean,
+                    onlyWithTag: Boolean,
+                ) {
                     filterState = DetailsFilterState(
                         type = type,
                         minAmount = minAmount,
@@ -1423,7 +1461,9 @@ class MiuixDetailsPage(
                         startTime = startTime,
                         endTime = endTime,
                         reimburseFilter = reimburseFilter,
-                        tagFilter = tagFilter
+                        tagFilter = tagFilter,
+                        onlyWithPhoto = onlyWithPhoto,
+                        onlyWithTag = onlyWithTag
                     )
                     pageModels.clear()
                     pagerResetNonce++
@@ -1434,7 +1474,9 @@ class MiuixDetailsPage(
                     pageModels.clear()
                     pagerResetNonce++
                 }
-            }
+            },
+            filterState.onlyWithPhoto,
+            filterState.onlyWithTag
         )
     }
 
@@ -1480,19 +1522,28 @@ class MiuixDetailsPage(
     }
 
     private fun buildPageUiModel(raw: List<Transaction>, filter: DetailsFilterState): DetailsPageUiModel {
-        val filtered = DetailsPeriodPagerAdapter.FilterSpec.applyExtraFilters(
+        val baseFiltered = DetailsPeriodPagerAdapter.FilterSpec.applyExtraFilters(
             raw,
             filter.reimburseFilter,
             filter.tagFilter
         )
+        val filtered = if (!filter.onlyWithPhoto && !filter.onlyWithTag) {
+            baseFiltered
+        } else {
+            baseFiltered.filter { tx ->
+                (!filter.onlyWithPhoto || !tx.photoPath.isNullOrBlank()) &&
+                    (!filter.onlyWithTag || !tx.tags.isNullOrBlank())
+            }
+        }
         if (filtered.isEmpty()) return DetailsPageUiModel()
 
         var income = 0.0
         var expense = 0.0
         var fp = 1125899906842597L
-        val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-        val dayHeaderFmt = SimpleDateFormat("yyyy年MM月dd日 EEEE", Locale.CHINA)
-        val grouped = LinkedHashMap<String, Pair<String, MutableList<Transaction>>>()
+        val zone = ZoneId.systemDefault()
+        val showCurrency = appPrefs.getBoolean("enable_currency", false)
+        val unifiedRemarkMode = ThemeConfig.isUnifiedRemarkMode(activity)
+        val grouped = LinkedHashMap<String, Pair<String, MutableList<DetailsRowUiModel>>>()
 
         for (tx in filtered) {
             fp = fp * 31L + tx.id
@@ -1513,14 +1564,20 @@ class MiuixDetailsPage(
                 if (tx.type == 1) income += tx.amount
                 else if (tx.type == 0) expense += tx.effectiveAmount
             }
-            val d = Date(tx.date)
-            val key = dayKeyFmt.format(d)
-            val entry = grouped.getOrPut(key) { dayHeaderFmt.format(d) to ArrayList() }
-            entry.second.add(tx)
+            val ld = Instant.ofEpochMilli(tx.date).atZone(zone).toLocalDate()
+            val key = ld.format(DETAILS_DAY_KEY_FMT)
+            val entry = grouped.getOrPut(key) { ld.format(DETAILS_DAY_HEADER_FMT) to ArrayList() }
+            entry.second.add(
+                DetailsRowUiModel(
+                    tx = tx,
+                    formattedAmount = com.example.budgetapp.miuix.formatTransactionAmountText(tx, showCurrency),
+                    formattedNote = com.example.budgetapp.miuix.formatTransactionNoteText(tx, unifiedRemarkMode)
+                )
+            )
         }
 
         val groups = grouped.entries.map { (k, pair) ->
-            DayTransactionGroup(dayKey = k, headerText = pair.first, transactions = pair.second)
+            DayTransactionGroup(dayKey = k, headerText = pair.first, rows = pair.second)
         }
         return DetailsPageUiModel(
             groups = groups,

@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -169,6 +170,8 @@ data class CardSourceBounds(
             if (w <= 0 || h <= 0 || w > 2400 || h > 2400) return null
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
+            // 先严格裁剪到目标卡片矩形，让 hostView.draw 直接剔除屏幕外无关节点，降低点击瞬间截屏耗时
+            canvas.clipRect(0, 0, w, h)
             canvas.translate(-rootRect.left, -rootRect.top)
             hostView.draw(canvas)
             CardSnapshotStore.put(bmp)
@@ -285,7 +288,7 @@ fun MiuixCardExpandContainer(
                             dampingRatio = 0.96f,
                             stiffness = when {
                                 sourceBounds == null -> 420f
-                                sourceBounds.pinSnapshotInPlace -> 300f
+                                sourceBounds.pinSnapshotInPlace -> 360f
                                 else -> 480f
                             }
                         )
@@ -309,7 +312,7 @@ fun MiuixCardExpandContainer(
                 },
                 stiffness = when {
                     sourceBounds == null -> 380f
-                    sourceBounds.pinSnapshotInPlace -> 220f
+                    sourceBounds.pinSnapshotInPlace -> 340f
                     else -> 380f
                 }
             )
@@ -322,20 +325,25 @@ fun MiuixCardExpandContainer(
 
     if (sourceBounds == null) {
         // 无卡片锚点时（如点击「记一笔」/「添加资产」/「添加大件」）：
-        // 使用与点击日历日期进入当日详情页一致的 HyperOS 右侧推入 / 滑出过渡动画
+        // progress.value 仅在 drawBehind / graphicsLayer 阶段读取，动画全程零重组
         BudgetMiuixTheme {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-                val p = progress.value.coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.22f * p))
+                        .drawBehind {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            if (p > 0.001f) {
+                                drawRect(Color.Black.copy(alpha = 0.22f * p))
+                            }
+                        }
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
                             translationX = fullW * (1f - p)
                         }
                 ) {
@@ -416,146 +424,113 @@ fun MiuixCardExpandContainer(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val fullW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val fullH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            val p = progress.value.coerceIn(0f, 1f)
-            val isAnimating = p < 0.998f
-
-            // 1. 底层柔和暗色蒙层：展开时将前页轻轻压暗以拉开层次，收回时同步消退
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = (if (isCustomBg) 0.18f else 0.28f) * p))
-            )
-
-            // 2. 共享容器当前窗口坐标矩形：
-            // - 按钮/底栏胶囊/汇总块（pinSnapshotInPlace = true）：
-            //   以按钮自身几何中心 (cx, cy) 为不动圆心，四边沿自身轮廓向外等距对称膨胀（Minkowski 等距扩散）：
-            //   圆形按钮全程保持以自身为圆心的正圆自然膨大，底栏胶囊保持以自身为中心的横向胶囊自然膨大，
-            //   末段 (p: 0.72 -> 1.0) 平滑收口贴合屏幕物理大圆角；收回时严格逆向聚拢落回原按钮本身。
-            // - 普通列表卡片（pinSnapshotInPlace = false）：保持经典卡片容器线性展开。
-            val curLeft: Float
-            val curTop: Float
-            val curRight: Float
-            val curBottom: Float
-            val curRadiusPx: Float
-            if (sourceBounds.pinSnapshotInPlace) {
-                val cx = sourceBounds.left + sourceBounds.width * 0.5f
-                val cy = sourceBounds.top + sourceBounds.height * 0.5f
-                val startHalfW = sourceBounds.width * 0.5f
-                val startHalfH = sourceBounds.height * 0.5f
-                val maxHalfW = maxOf(cx, fullW - cx)
-                val maxHalfH = maxOf(cy, fullH - cy)
-                val maxDist = hypot(maxHalfW.toDouble(), maxHalfH.toDouble()).toFloat()
-                val d = maxDist * p.pow(1.18f)
-
-                val rawLeft = cx - (startHalfW + d)
-                val rawTop = cy - (startHalfH + d)
-                val rawRight = cx + (startHalfW + d)
-                val rawBottom = cy + (startHalfH + d)
-
-                val settleT = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
-                val settle = settleT * settleT * (3f - 2f * settleT)
-
-                curLeft = rawLeft * (1f - settle)
-                curTop = rawTop * (1f - settle)
-                curRight = rawRight + (fullW - rawRight) * settle
-                curBottom = rawBottom + (fullH - rawBottom) * settle
-
-                val bloomRadius = if (isCircleOrPillAnchor) {
-                    minOf(startHalfW + d, startHalfH + d)
-                } else {
-                    startCornerRadiusPx + d * 0.35f
-                }
-                curRadiusPx = bloomRadius * (1f - settle) + screenCornerRadiusPx * settle
-            } else {
-                curLeft = sourceBounds.left * (1f - p)
-                curTop = sourceBounds.top * (1f - p)
-                curRight = curLeft + sourceBounds.width + (fullW - sourceBounds.width) * p
-                curBottom = curTop + sourceBounds.height + (fullH - sourceBounds.height) * p
-                curRadiusPx = startCornerRadiusPx + (screenCornerRadiusPx - startCornerRadiusPx) * p
-            }
-            val curW = (curRight - curLeft).coerceAtLeast(1f)
-            val curH = (curBottom - curTop).coerceAtLeast(1f)
-
-            // 纯 GPU Outline.Rounded 视口裁剪：
-            // - 整帧零重新布局（满帧 120fps）；
-            // - 内容与自定义壁纸始终像素级锁定在窗口 (0, 0)，彻底消除壁纸错位滑动、重影与毛玻璃采样偏移。
-            val portalShape = object : Shape {
-                override fun createOutline(
-                    size: Size,
-                    layoutDirection: LayoutDirection,
-                    density: Density
-                ): Outline {
-                    val left = if (sourceBounds.pinSnapshotInPlace) curLeft else curLeft.coerceIn(0f, size.width)
-                    val top = if (sourceBounds.pinSnapshotInPlace) curTop else curTop.coerceIn(0f, size.height)
-                    val right = if (sourceBounds.pinSnapshotInPlace) curRight else curRight.coerceIn(left, size.width)
-                    val bottom = if (sourceBounds.pinSnapshotInPlace) curBottom else curBottom.coerceIn(top, size.height)
-                    val maxR = minOf(right - left, bottom - top) * 0.5f
-                    val r = curRadiusPx.coerceIn(0f, maxR.coerceAtLeast(0f))
-                    return Outline.Rounded(
-                        RoundRect(
-                            left = left,
-                            top = top,
-                            right = right,
-                            bottom = bottom,
-                            cornerRadius = CornerRadius(r, r)
-                        )
-                    )
-                }
-            }
-
-            // 原来数据（被点击卡片快照）交叉淡出曲线：
-            // 在自定义壁纸模式下采用紧凑淡出区间（0 -> 0.24），避免与编辑页内容长时间交叠产生文字重影。
+            val scrimMaxAlpha = if (isCustomBg) 0.18f else 0.28f
             val snapSpan = if (isCustomBg) 0.24f else 0.38f
-            val snapT = (p / snapSpan).coerceIn(0f, 1f)
-            val snapshotAlpha = if (snapshotImageBitmap != null) {
-                1f - snapT * snapT * (3f - 2f * snapT)
-            } else {
-                0f
-            }
-
-            // 目标页内容交叉淡入曲线：在旧快照即将消隐时再平滑浮现，杜绝双层文字重影；
-            // 按钮/底栏锚点在 p <= 0.18 时先将目标页内容完全淡出，确保收回末段容器底色 100% 融进按钮所在背景（如记账页纯白顶栏）
             val contentStart = if (isCustomBg || sourceBounds.pinSnapshotInPlace) 0.18f else 0.12f
             val contentSpan = if (isCustomBg) 0.28f else if (sourceBounds.pinSnapshotInPlace) 0.26f else 0.32f
-            val contentT = ((p - contentStart) / contentSpan).coerceIn(0f, 1f)
-            val contentAlpha = contentT * contentT * (3f - 2f * contentT)
-
-            // 自定义壁纸模式下的真实毛玻璃过渡层：
-            // 使用与列表卡片完全一致的“高斯模糊壁纸 + 磨砂玻璃着彩”材质（随 contentAlpha 互补淡出），
-            // 既与被点击的毛玻璃卡片材质 1:1 统一，又能自然遮蔽底层静止卡片，杜绝重影与塑料白块感。
-            val glassBridgeAlpha = if (isCustomBg && isAnimating) {
-                (1f - contentAlpha).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-
             val startPortalSurface = when {
                 sourceBounds.startSurfaceColorArgb != null -> Color(sourceBounds.startSurfaceColorArgb)
                 sourceBounds.pinSnapshotInPlace -> surfaceBg
                 else -> cardSurface
             }
-            val colorP = if (sourceBounds.pinSnapshotInPlace) {
-                ((p - 0.18f) / 0.50f).coerceIn(0f, 1f)
-            } else {
-                p
+
+            // 预计算中心扩散几何常量，避免每帧重复计算
+            val cx = sourceBounds.left + sourceBounds.width * 0.5f
+            val cy = sourceBounds.top + sourceBounds.height * 0.5f
+            val startHalfW = sourceBounds.width * 0.5f
+            val startHalfH = sourceBounds.height * 0.5f
+            val maxDist = hypot(
+                maxOf(cx, fullW - cx).toDouble(),
+                maxOf(cy, fullH - cy).toDouble()
+            ).toFloat()
+
+            fun computeContentAlpha(p: Float): Float {
+                val t = ((p - contentStart) / contentSpan).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
             }
 
-            val portalModifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    clip = isAnimating
-                    shape = portalShape
-                }
-                .let { mod ->
-                    if (isCustomBg) mod else mod.background(lerp(startPortalSurface, surfaceBg, colorP))
-                }
+            fun computeSnapshotAlpha(p: Float): Float {
+                val t = (p / snapSpan).coerceIn(0f, 1f)
+                return 1f - t * t * (3f - 2f * t)
+            }
 
-            Box(modifier = portalModifier) {
-                if (isCustomBg && glassBridgeAlpha > 0.005f) {
+            // 1. 底层柔和暗色蒙层：在 Draw 阶段读取 progress.value，全程零重组
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        if (p > 0.001f) {
+                            drawRect(Color.Black.copy(alpha = scrimMaxAlpha * p))
+                        }
+                    }
+            )
+
+            // 2. 共享容器视口裁剪与背景色过渡：progress.value 全部下沉至 graphicsLayer / drawBehind，
+            //    确保展开与收回 120Hz 全程 0 次重组、0 次重新布局、content(controller) 完全跳过重组
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val isAnimating = p < 0.998f
+                        clip = isAnimating
+                        if (isAnimating) {
+                            val curLeft: Float
+                            val curTop: Float
+                            val curRight: Float
+                            val curBottom: Float
+                            val curRadiusPx: Float
+                            if (sourceBounds.pinSnapshotInPlace) {
+                                val d = maxDist * p.pow(1.18f)
+                                val rawLeft = cx - (startHalfW + d)
+                                val rawTop = cy - (startHalfH + d)
+                                val rawRight = cx + (startHalfW + d)
+                                val rawBottom = cy + (startHalfH + d)
+                                val settleT = ((p - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                                val settle = settleT * settleT * (3f - 2f * settleT)
+                                curLeft = rawLeft * (1f - settle)
+                                curTop = rawTop * (1f - settle)
+                                curRight = rawRight + (fullW - rawRight) * settle
+                                curBottom = rawBottom + (fullH - rawBottom) * settle
+                                val bloomRadius = if (isCircleOrPillAnchor) {
+                                    minOf(startHalfW + d, startHalfH + d)
+                                } else {
+                                    startCornerRadiusPx + d * 0.35f
+                                }
+                                curRadiusPx = bloomRadius * (1f - settle) + screenCornerRadiusPx * settle
+                            } else {
+                                curLeft = (sourceBounds.left * (1f - p)).coerceIn(0f, fullW)
+                                curTop = (sourceBounds.top * (1f - p)).coerceIn(0f, fullH)
+                                curRight = (curLeft + sourceBounds.width + (fullW - sourceBounds.width) * p).coerceIn(curLeft, fullW)
+                                curBottom = (curTop + sourceBounds.height + (fullH - sourceBounds.height) * p).coerceIn(curTop, fullH)
+                                curRadiusPx = startCornerRadiusPx + (screenCornerRadiusPx - startCornerRadiusPx) * p
+                            }
+                            val maxR = minOf(curRight - curLeft, curBottom - curTop) * 0.5f
+                            val clampedR = curRadiusPx.coerceIn(0f, maxR.coerceAtLeast(0f))
+                            shape = PortalRoundedRectShape(curLeft, curTop, curRight, curBottom, clampedR)
+                        }
+                    }
+                    .drawBehind {
+                        if (!isCustomBg) {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val colorP = if (sourceBounds.pinSnapshotInPlace) {
+                                ((p - 0.18f) / 0.50f).coerceIn(0f, 1f)
+                            } else {
+                                p
+                            }
+                            drawRect(lerp(startPortalSurface, surfaceBg, colorP))
+                        }
+                    }
+            ) {
+                if (isCustomBg) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = glassBridgeAlpha }
+                            .graphicsLayer {
+                                val p = progress.value.coerceIn(0f, 1f)
+                                alpha = if (p < 0.998f) (1f - computeContentAlpha(p)).coerceIn(0f, 1f) else 0f
+                            }
                     ) {
                         if (blurredGlassBitmap != null) {
                             Image(
@@ -573,21 +548,19 @@ fun MiuixCardExpandContainer(
                     }
                 }
 
-                // 目标编辑页内容层（自定义壁纸模式下像素锁定在窗口 (0, 0)）
+                // 目标编辑页内容层（仅在 graphicsLayer 阶段读 progress，整段转场期间目标页零重组）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = contentAlpha
+                            alpha = computeContentAlpha(progress.value.coerceIn(0f, 1f))
                         }
                 ) {
                     content(controller)
                 }
 
-                // 原来数据层：
-                // - pinSnapshotInPlace = true（按钮/底栏/汇总项）：严格原地固定（零位移、零缩放），纯原地淡出/淡入；
-                // - pinSnapshotInPlace = false（列表卡片）：锚定在展开容器顶部，随容器上滑并叠加轻微上浮位移同时淡出。
-                if (snapshotImageBitmap != null && snapshotAlpha > 0.005f) {
+                // 原来数据层：仅在 graphicsLayer 阶段更新位移与透明度，零重组
+                if (snapshotImageBitmap != null) {
                     if (sourceBounds.pinSnapshotInPlace) {
                         Image(
                             bitmap = snapshotImageBitmap,
@@ -598,27 +571,54 @@ fun MiuixCardExpandContainer(
                                 .size(width = sourceWidthDp, height = sourceHeightDp)
                                 .clip(RoundedCornerShape(sourceBounds.cornerRadiusDp.dp))
                                 .graphicsLayer {
-                                    alpha = snapshotAlpha
+                                    alpha = computeSnapshotAlpha(progress.value.coerceIn(0f, 1f))
                                 }
                         )
                     } else {
-                        val snapX = curLeft + (curW - sourceBounds.width) * 0.5f
-                        val snapY = curTop - snapshotExtraLiftPx * snapT
                         Image(
                             bitmap = snapshotImageBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.FillBounds,
                             modifier = Modifier
-                                .offset { IntOffset(snapX.roundToInt(), snapY.roundToInt()) }
                                 .size(width = sourceWidthDp, height = sourceHeightDp)
                                 .graphicsLayer {
-                                    alpha = snapshotAlpha
+                                    val p = progress.value.coerceIn(0f, 1f)
+                                    val curLeft = sourceBounds.left * (1f - p)
+                                    val curTop = sourceBounds.top * (1f - p)
+                                    val curW = (sourceBounds.width + (fullW - sourceBounds.width) * p).coerceAtLeast(1f)
+                                    val snapT = (p / snapSpan).coerceIn(0f, 1f)
+                                    translationX = curLeft + (curW - sourceBounds.width) * 0.5f
+                                    translationY = curTop - snapshotExtraLiftPx * snapT
+                                    alpha = 1f - snapT * snapT * (3f - 2f * snapT)
                                 }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 轻量圆角视口裁剪 Shape：仅在 graphicsLayer 阶段创建，驱动 RenderNode 硬件裁剪，不触发 Compose 重组。
+ */
+private data class PortalRoundedRectShape(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val radius: Float
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        return Outline.Rounded(
+            RoundRect(
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                cornerRadius = CornerRadius(radius, radius)
+            )
+        )
     }
 }
 
@@ -650,11 +650,25 @@ object MiuixCardViewTransformHelper {
                 ) { controller ->
                     onControllerReady.accept(controller)
                     androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { existingChild },
-                        modifier = Modifier.fillMaxSize(),
-                        update = { view ->
-                            androidx.core.view.ViewCompat.requestApplyInsets(view)
-                        }
+                        factory = {
+                            existingChild.apply {
+                                addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                                    override fun onViewAttachedToWindow(v: View) {
+                                        v.post {
+                                            androidx.core.view.ViewCompat.requestApplyInsets(v)
+                                            v.requestLayout()
+                                        }
+                                    }
+
+                                    override fun onViewDetachedFromWindow(v: View) = Unit
+                                })
+                                post {
+                                    androidx.core.view.ViewCompat.requestApplyInsets(this)
+                                    requestLayout()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }

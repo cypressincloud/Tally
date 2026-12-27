@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Velocity
@@ -136,6 +137,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val LocalMiuixTopBarBlurProgress = compositionLocalOf { 0f }
 private val LocalMiuixTopBarIsDark = compositionLocalOf { false }
+
+@Composable
+internal fun currentTopBarBlurProgress(): Float = LocalMiuixTopBarBlurProgress.current
+
+@Composable
+internal fun currentTopBarIsDark(): Boolean = LocalMiuixTopBarIsDark.current
 
 private class MiuixDialogHostState {
     private var nextId = 1
@@ -716,6 +723,28 @@ fun MiuixAdaptiveScaffold(
     val scrollProgress by remember(scrollBehavior) {
         derivedStateOf {
             scrollBehavior.state.collapsedFraction.coerceIn(0f, 1f)
+        }
+    }
+
+    // 同步程序化滚动（如 AI 记账助手 scrollToItem / animateScrollToItem）与大标题折叠状态，
+    // 防止消息自动滚到底部后大标题仍停留在展开态而与正文重叠
+    LaunchedEffect(
+        listState.firstVisibleItemIndex,
+        listState.firstVisibleItemScrollOffset,
+        scrollBehavior.state.heightOffsetLimit
+    ) {
+        val limit = scrollBehavior.state.heightOffsetLimit
+        if (limit >= 0f) return@LaunchedEffect
+        val isScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        if (isScrolled && scrollBehavior.state.heightOffset > limit + 0.5f) {
+            val targetOffset = if (listState.firstVisibleItemIndex > 0) {
+                limit
+            } else {
+                (-listState.firstVisibleItemScrollOffset.toFloat()).coerceIn(limit, 0f)
+            }
+            if (targetOffset < scrollBehavior.state.heightOffset) {
+                scrollBehavior.state.heightOffset = targetOffset
+            }
         }
     }
 

@@ -1055,6 +1055,35 @@ public class FinanceViewModel extends AndroidViewModel {
         );
     }
 
+    public LiveData<Transaction> getTransactionByIdLive(int id) {
+        return transactionDao.getByIdLive(id);
+    }
+
+    public LiveData<List<Transaction>> getSettledTransactionsByTagLive(String tagName) {
+        String normalized = com.example.budgetapp.util.TagManager.normalizeTag(tagName);
+        if (normalized.isEmpty()) {
+            MutableLiveData<List<Transaction>> empty = new MutableLiveData<>();
+            empty.setValue(java.util.Collections.emptyList());
+            return empty;
+        }
+        return transactionDao.getSettledTransactionsByTagLikeLive("%#" + normalized + "%");
+    }
+
+    public LiveData<List<Transaction>> getSettledTransactionsWithTagsLive() {
+        return transactionDao.getSettledTransactionsWithTagsLive();
+    }
+
+    public LiveData<List<Transaction>> getTransactionsForAccountsLive(List<Integer> assetIds, List<String> assetNames) {
+        if ((assetIds == null || assetIds.isEmpty()) && (assetNames == null || assetNames.isEmpty())) {
+            MutableLiveData<List<Transaction>> empty = new MutableLiveData<>();
+            empty.setValue(java.util.Collections.emptyList());
+            return empty;
+        }
+        List<Integer> safeIds = (assetIds != null && !assetIds.isEmpty()) ? assetIds : java.util.Collections.singletonList(-1);
+        List<String> safeNames = (assetNames != null && !assetNames.isEmpty()) ? assetNames : java.util.Collections.singletonList("\u0000");
+        return transactionDao.getTransactionsForAccountsLive(safeIds, safeNames);
+    }
+
     /**
      * 直接获取指定时间段的总收支（用于顶部面板统计）
      */

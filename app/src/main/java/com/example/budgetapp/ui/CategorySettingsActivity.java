@@ -219,13 +219,13 @@ public class CategorySettingsActivity extends AppCompatActivity {
                         saveAndRefresh(isExpense);
 
                         // 2. 在后台线程同步更新数据库里的历史账单的一级分类名称
-                        new Thread(() -> {
+                        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                             // 【修复报错】此处将 getInstance 改为了 getDatabase
                             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
                             if (db != null && db.transactionDao() != null) {
                                 db.transactionDao().updateCategoryName(oldCategory, newCategory);
                             }
-                        }).start();
+                        });
 
                         dialog.dismiss();
                     }
@@ -347,13 +347,13 @@ public class CategorySettingsActivity extends AppCompatActivity {
                                         CategoryManager.saveSubCategories(this, parentCategory, subCats);
 
                                         // 2. 后台同步更新历史账单的二级分类名称
-                                        new Thread(() -> {
+                                        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                                             // 【修复报错】此处将 getInstance 改为了 getDatabase
                                             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
                                             if (db != null && db.transactionDao() != null) {
                                                 db.transactionDao().updateSubCategoryName(parentCategory, subCat, newSubCat);
                                             }
-                                        }).start();
+                                        });
 
                                         chip.setText(newSubCat);
                                         editDialog.dismiss();
@@ -648,7 +648,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
     private void handlePresetCategoryToggle(boolean targetEnable) {
         if (targetEnable) {
             AlertDialog loading = showSimpleLoadingDialog("正在检查历史账单与分类结构…");
-            new Thread(() -> {
+            com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                 try {
                     com.example.budgetapp.util.CategoryPresetMigrationEngine.PreCheckInfo info =
                             com.example.budgetapp.util.CategoryPresetMigrationEngine.inspectBeforeEnable(getApplicationContext());
@@ -672,9 +672,9 @@ public class CategorySettingsActivity extends AppCompatActivity {
                         Toast.makeText(this, "检查失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
                     });
                 }
-            }).start();
+            });
         } else {
-            new Thread(() -> {
+            com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                 int snapCount = com.example.budgetapp.util.CategoryPresetMigrationEngine.getSnapshotTxMappingCount(getApplicationContext());
                 runOnUiThread(() -> {
                     if (snapCount > 0) {
@@ -683,7 +683,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                         performTraditionalDisable(false);
                     }
                 });
-            }).start();
+            });
         }
     }
 
@@ -716,7 +716,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("生成迁移方案", (d, w) -> {
                     AlertDialog loading = showSimpleLoadingDialog("正在本地清洗脱敏并规划分类迁移方案…");
-                    new Thread(() -> {
+                    com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                         try {
                             com.example.budgetapp.util.CategoryPresetMigrationEngine.MigrationPlan plan =
                                     com.example.budgetapp.util.CategoryPresetMigrationEngine.analyzeMigrationPlan(getApplicationContext(), refineAmbiguous[0]);
@@ -730,7 +730,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                                 Toast.makeText(this, "生成迁移方案失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
                             });
                         }
-                    }).start();
+                    });
                 })
                 .show();
     }
@@ -755,7 +755,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认覆盖并迁移", (d, w) -> {
                     AlertDialog loading = showSimpleLoadingDialog("正在写入快照并原子化更新账单…");
-                    new Thread(() -> {
+                    com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                         try {
                             com.example.budgetapp.util.CategoryPresetMigrationEngine.ApplyResult res =
                                     com.example.budgetapp.util.CategoryPresetMigrationEngine.applyMigrationPlan(getApplicationContext(), plan);
@@ -777,7 +777,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                                 Toast.makeText(this, "迁移失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
                             });
                         }
-                    }).start();
+                    });
                 })
                 .show();
     }
@@ -836,7 +836,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
 
     private void performTraditionalDisable(boolean rollbackTransactions) {
         AlertDialog loading = showSimpleLoadingDialog(rollbackTransactions ? "正在还原分类并回滚历史账单…" : "正在还原原有分类列表…");
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             try {
                 com.example.budgetapp.util.CategoryPresetMigrationEngine.RestoreResult res =
                         com.example.budgetapp.util.CategoryPresetMigrationEngine.disablePresetAndRestore(getApplicationContext(), rollbackTransactions);
@@ -855,7 +855,7 @@ public class CategorySettingsActivity extends AppCompatActivity {
                     Toast.makeText(this, "恢复失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
                 });
             }
-        }).start();
+        });
     }
 
 }

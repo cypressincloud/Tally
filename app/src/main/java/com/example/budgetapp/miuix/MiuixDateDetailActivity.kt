@@ -144,7 +144,13 @@ private fun MiuixDateDetailScreen(
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
-    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
+    val dayRangeLive = remember(date) {
+        val zone = ZoneId.systemDefault()
+        val startMs = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        viewModel.observeTransactionsInRange(startMs, endMs)
+    }
+    val allTransactions by dayRangeLive.observeAsState(emptyList())
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
     val allLedgers by viewModel.allLedgers.observeAsState(emptyList())
     val effectiveLedgerId by viewModel.effectiveLedgerId.observeAsState(

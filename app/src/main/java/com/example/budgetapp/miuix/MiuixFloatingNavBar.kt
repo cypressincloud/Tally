@@ -396,7 +396,7 @@ private fun MiuixFloatingNavOverlay(
                     .clip(CircleShape)
             ) {
                 // Layer 1: Live hardware-accelerated frosted glass blur of underlying fragment content
-                if (supportsLiveBlur && blurSourceView != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurSourceView != null) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->

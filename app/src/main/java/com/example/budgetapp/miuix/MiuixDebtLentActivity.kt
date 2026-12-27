@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -226,7 +227,6 @@ private fun MiuixDebtLentRoot(
     onFinish: () -> Unit
 ) {
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
-    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
 
     var selectedAccountId by remember { mutableStateOf<Int?>(null) }
     BackHandler(enabled = selectedAccountId != null) {
@@ -242,6 +242,13 @@ private fun MiuixDebtLentRoot(
             }
         }
     }
+
+    val targetIds = remember(targetAccounts) { targetAccounts.map { it.id } }
+    val targetNames = remember(targetAccounts) { targetAccounts.mapNotNull { it.name?.takeIf { n -> n.isNotBlank() } } }
+    val relatedTxLive = remember(targetIds, targetNames) {
+        viewModel.getTransactionsForAccountsLive(targetIds, targetNames)
+    }
+    val allTransactions by relatedTxLive.observeAsState(emptyList())
 
     val statsList = remember(targetAccounts, allTransactions) {
         targetAccounts.map { computeAccountStats(it, allTransactions) }

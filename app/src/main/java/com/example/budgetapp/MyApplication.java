@@ -46,6 +46,7 @@ public class MyApplication extends Application {
         com.example.budgetapp.util.AutoTrackLogManager.init(this);
         // 统一强制切换至 Miuix 主题（兼容旧版本升级迁移）
         com.example.budgetapp.util.ThemeConfig.ensureMiuixMode(this);
+        com.example.budgetapp.util.PrivacyMaskManager.ensureInit(this);
 
         // 1. 注册 Shizuku 事件监听
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
@@ -112,19 +113,43 @@ public class MyApplication extends Application {
         });
     }
 
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // 退到后台或系统内存紧张时自动释放闲置 ONNX Session，日常内存可省 40~70MB
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            com.example.budgetapp.vector.BgeEmbedder.releaseIfLoadedAsync(0L);
+        } else if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.example.budgetapp.vector.BgeEmbedder.releaseIfLoadedAsync(180_000L);
+        }
+    }
+
     private void runDeferredBackgroundInit() {
         // 启动守护 Worker 与周期记账定时任务
         AccessibilityGuardWorker.startPeriodicWork(this);
         scheduleRecurringTransactionWorker();
+        // 空闲时低优先级清理孤儿图片与过期临时截屏/录音缓存
+        com.example.budgetapp.util.OrphanMediaCleaner.cleanAsync(this);
 
-        // 【向量分类】模型预热 + 消费上次遗留的学习队列（失败静默，不影响启动）
+        // 【向量分类】惰性加载策略：冷启动不抢先常驻 40~70MB 模型，仅消费上次未完成的学习队列，
+        // 真正触发无障碍记账或 AI 截屏分类时再按需加载 Session
         try {
             if (com.example.budgetapp.vector.VectorConfig.isEnabled(this)) {
-                com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
                 com.example.budgetapp.vector.VectorLearningQueue.get(this).resumePending();
             }
         } catch (Throwable ignored) {
         }
+
+        // SQLite 查询计划器例行轻量统计维护（官方推荐，几乎零开销）
+        com.example.budgetapp.util.AppExecutors.runOnSerial(() -> {
+            try {
+                com.example.budgetapp.database.AppDatabase.getDatabase(this)
+                        .getOpenHelper()
+                        .getWritableDatabase()
+                        .execSQL("PRAGMA optimize");
+            } catch (Throwable ignored) {
+            }
+        });
 
         // 检查是否有活期理财资产，自动安排每日计息闹钟
         com.example.budgetapp.database.AppDatabase.databaseWriteExecutor.execute(() -> {

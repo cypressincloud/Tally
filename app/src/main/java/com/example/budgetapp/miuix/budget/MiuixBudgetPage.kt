@@ -87,6 +87,8 @@ import com.example.budgetapp.miuix.MiuixWallpaperGlass
 import com.example.budgetapp.ui.BudgetHistoryActivity
 import com.example.budgetapp.util.CategoryManager
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.PrivacyMaskManager
+import com.example.budgetapp.util.PrivacyMaskManager.privacyMaskDoubleTap
 import com.example.budgetapp.util.LedgerManager
 import com.example.budgetapp.util.ThemeConfig
 import com.example.budgetapp.viewmodel.FinanceViewModel
@@ -194,6 +196,7 @@ class MiuixBudgetPage(
                 .background(barBg)
                 .statusBarsPadding()
                 .height(MiuixModuleTopBarHeight)
+                .privacyMaskDoubleTap(activity)
         ) {
             Row(
                 modifier = Modifier
@@ -421,8 +424,11 @@ class MiuixBudgetPage(
         val colors = MiuixTheme.colorScheme
         val exceedColor = Color(MiuixViewStyler.resolveColor(activity, R.color.budget_progress_exceed))
         val surplusColor = if (!state.hasBudget || state.monthRemaining >= 0.0) colors.primary else exceedColor
+        val isMasked = PrivacyMaskManager.isMasked
         val surplusText = if (!state.hasBudget) {
             "未设置预算"
+        } else if (isMasked) {
+            PrivacyMaskManager.MASK_TEXT
         } else {
             val sign = if (state.monthRemaining >= 0.0) "+" else ""
             String.format(Locale.CHINA, "%s%.2f", sign, state.monthRemaining)
@@ -477,7 +483,7 @@ class MiuixBudgetPage(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = String.format(Locale.CHINA, "%.2f", state.monthlyBudget),
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%.2f", state.monthlyBudget),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.onSurface
@@ -496,7 +502,7 @@ class MiuixBudgetPage(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = String.format(Locale.CHINA, "%.2f", state.dailyAvailable),
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%.2f", state.dailyAvailable),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.onSurface
@@ -565,7 +571,7 @@ class MiuixBudgetPage(
                                 color = colors.onSurface
                             )
                             Text(
-                                text = String.format(Locale.CHINA, "已用 %.2f / %.2f", item.spent, item.limit),
+                                text = if (PrivacyMaskManager.isMasked) "已用 **** / ****" else String.format(Locale.CHINA, "已用 %.2f / %.2f", item.spent, item.limit),
                                 fontSize = 13.sp,
                                 color = if (isExceeded) exceedColor else colors.onSurfaceVariantSummary
                             )
@@ -675,7 +681,7 @@ class MiuixBudgetPage(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = String.format(Locale.CHINA, "已实现 %.2f / %.2f", finalSaved, goal.targetAmount),
+                            text = if (PrivacyMaskManager.isMasked) "已实现 **** / ****" else String.format(Locale.CHINA, "已实现 %.2f / %.2f", finalSaved, goal.targetAmount),
                             fontSize = 13.sp,
                             color = colors.onSurfaceVariantSummary
                         )

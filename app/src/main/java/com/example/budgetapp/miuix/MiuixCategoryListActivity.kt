@@ -177,7 +177,6 @@ private fun MiuixCategoryListScreen(
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
-    val allTransactions by viewModel.allTransactions.observeAsState(emptyList())
     val allAssets by viewModel.allAssets.observeAsState(emptyList())
     val assetMap = remember(allAssets) { allAssets.associateBy { it.id } }
 
@@ -201,6 +200,14 @@ private fun MiuixCategoryListScreen(
             }
         }
     }
+
+    val rangeTransactionsLive = remember(startDate, endDate) {
+        val zone = ZoneId.systemDefault()
+        val startMs = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        viewModel.observeTransactionsInRange(startMs, endMs)
+    }
+    val allTransactions by rangeTransactionsLive.observeAsState(emptyList())
 
     val isMergedOther = mergedCategories.isNotEmpty()
     val mergedCategorySet = remember(mergedCategories) { mergedCategories.toSet() }

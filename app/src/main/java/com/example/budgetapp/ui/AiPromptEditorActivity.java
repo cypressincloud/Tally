@@ -206,7 +206,7 @@ public class AiPromptEditorActivity extends AppCompatActivity {
     
     private void loadPrompt() {
         // 在后台线程加载提示词
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             String prompt;
             boolean isCustom;
             
@@ -229,7 +229,7 @@ public class AiPromptEditorActivity extends AppCompatActivity {
                 etPromptContent.setText(finalPrompt);
                 updateCharCount();
             });
-        }).start();
+        });
     }
     
     private void updateStatusIndicator(boolean isCustom) {
@@ -316,7 +316,7 @@ public class AiPromptEditorActivity extends AppCompatActivity {
             PromptManager.clearCustomPrompt(this);
             
             // 在后台线程加载默认静态模板
-            new Thread(() -> {
+            com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
                 String defaultPrompt = PromptTemplate.buildEditableTemplate();
                 
                 // 在主线程更新 UI
@@ -328,7 +328,7 @@ public class AiPromptEditorActivity extends AppCompatActivity {
                     Toast.makeText(this, "已恢复默认提示词", Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                 });
-            }).start();
+            });
         });
         
         dialog.show();
@@ -531,7 +531,7 @@ public class AiPromptEditorActivity extends AppCompatActivity {
      * 从文件导入提示词
      */
     private void importPromptFromFile(Uri uri) {
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             try {
                 InputStream inputStream = getContentResolver().openInputStream(uri);
                 if (inputStream == null) {
@@ -586,14 +586,14 @@ public class AiPromptEditorActivity extends AppCompatActivity {
                     Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show()
                 );
             }
-        }).start();
+        });
     }
     
     /**
      * 导出提示词到文件
      */
     private void exportPromptToFile(Uri uri) {
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             try {
                 String prompt = miuixBridge != null
                         ? (pendingExportPrompt != null ? pendingExportPrompt : miuixBridge.getPromptState().getValue())
@@ -619,6 +619,6 @@ public class AiPromptEditorActivity extends AppCompatActivity {
                     Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show()
                 );
             }
-        }).start();
+        });
     }
 }

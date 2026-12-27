@@ -171,7 +171,7 @@ public class ExchangeRateManager {
      * 从API获取汇率
      */
     private void fetchRatesFromAPI(String baseCurrency, ExchangeRateCallback callback, String targetCurrency) {
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnNetwork(() -> {
             try {
                 String urlString = String.format(API_URL_TEMPLATE, baseCurrency);
                 URL url = new URL(urlString);
@@ -219,7 +219,7 @@ public class ExchangeRateManager {
                 Log.e(TAG, "Error fetching rates", e);
                 callback.onError("网络错误: " + e.getMessage());
             }
-        }).start();
+        });
     }
     
     /**

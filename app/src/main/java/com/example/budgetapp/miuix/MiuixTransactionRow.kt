@@ -56,6 +56,30 @@ private val ROW_ORANGE_PENDING = Color(0xFFFF9500)
  * - 零 SimpleDateFormat 分配、颜色由外层一次性解析后透传；
  * - 支持一镜到底卡片坐标回传（onClick）与可选长按操作（onLongClick）。
  */
+internal fun formatTransactionAmountText(tx: Transaction, showCurrency: Boolean): String {
+    val symbol = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
+    val shownAmount = if (tx.type == 0) tx.effectiveAmount else tx.amount
+    val amountFormatted = String.format(Locale.CHINA, "%.2f", shownAmount)
+    val displayAmount = if (showCurrency) "$symbol $amountFormatted" else amountFormatted
+    return when (tx.type) {
+        2 -> "⇄ $displayAmount"
+        1 -> "+$displayAmount"
+        else -> if (tx.hasReimbursement() && shownAmount <= 0.004) displayAmount else "-$displayAmount"
+    }
+}
+
+internal fun formatTransactionNoteText(tx: Transaction, unifiedRemarkMode: Boolean): String {
+    return if (unifiedRemarkMode) {
+        val timeStr = Instant.ofEpochMilli(tx.date)
+            .atZone(ZoneId.systemDefault())
+            .format(ROW_TIME_FMT)
+        val cleanRemark = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
+        if (cleanRemark.isEmpty()) timeStr else "$timeStr $cleanRemark"
+    } else {
+        tx.note.orEmpty()
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MiuixTransactionRow(
@@ -69,6 +93,8 @@ fun MiuixTransactionRow(
     singleLineRemark: Boolean,
     onClick: (CardSourceBounds?) -> Unit,
     onLongClick: (() -> Unit)? = null,
+    preformattedAmount: String? = null,
+    preformattedNote: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val hostView = LocalView.current
@@ -77,15 +103,14 @@ fun MiuixTransactionRow(
     val isUnsettled = !tx.isSettled
     val primaryBlue = colors.primary
 
+    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
     val symbol = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
     val shownAmount = if (tx.type == 0) tx.effectiveAmount else tx.amount
-    val amountText = remember(tx.type, shownAmount, showCurrency, symbol, tx.reimbursedAmount) {
-        val amountFormatted = String.format(Locale.CHINA, "%.2f", shownAmount)
-        val displayAmount = if (showCurrency) "$symbol $amountFormatted" else amountFormatted
-        when (tx.type) {
-            2 -> "⇄ $displayAmount"
-            1 -> "+$displayAmount"
-            else -> if (tx.hasReimbursement() && shownAmount <= 0.004) displayAmount else "-$displayAmount"
+    val amountText = if (isMasked) {
+        com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+    } else {
+        preformattedAmount ?: remember(tx.type, shownAmount, showCurrency, symbol, tx.reimbursedAmount) {
+            formatTransactionAmountText(tx, showCurrency)
         }
     }
     val amountColor = when {
@@ -107,19 +132,22 @@ fun MiuixTransactionRow(
         isUnsettled,
         showCurrency,
         symbol,
-        primaryBlue
+        primaryBlue,
+        isMasked
     ) {
         val reimburseBadge: Pair<String, Color>? = when {
             tx.type == 0 && tx.reimburseStatus == Transaction.REIMBURSE_PENDING -> {
                 val label = if (tx.hasReimbursement()) {
-                    String.format(Locale.CHINA, "待报销·已抵%.2f", tx.reimbursedAmount)
+                    if (isMasked) "待报销·已抵****" else String.format(Locale.CHINA, "待报销·已抵%.2f", tx.reimbursedAmount)
                 } else {
                     "待报销"
                 }
                 label to ROW_ORANGE_PENDING
             }
             tx.hasReimbursement() -> {
-                val label = if (tx.effectiveAmount <= 0.004) {
+                val label = if (isMasked) {
+                    if (tx.effectiveAmount <= 0.004) "已报销" else "已抵****"
+                } else if (tx.effectiveAmount <= 0.004) {
                     String.format(Locale.CHINA, "已报销·原%.2f", tx.amount)
                 } else {
                     String.format(Locale.CHINA, "已抵%.2f·原%.2f", tx.reimbursedAmount, tx.amount)
@@ -130,7 +158,7 @@ fun MiuixTransactionRow(
         }
 
         val transferFeeBadge = if (tx.type == 2 && tx.transferFee > 0.004) {
-            String.format(Locale.CHINA, "手续费 %s%.2f", if (showCurrency) symbol else "", tx.transferFee)
+            if (isMasked) "手续费 ****" else String.format(Locale.CHINA, "手续费 %s%.2f", if (showCurrency) symbol else "", tx.transferFee)
         } else {
             null
         }
@@ -171,16 +199,8 @@ fun MiuixTransactionRow(
         }
     }
 
-    val noteText = remember(tx.date, tx.note, tx.remark, unifiedRemarkMode) {
-        if (unifiedRemarkMode) {
-            val timeStr = Instant.ofEpochMilli(tx.date)
-                .atZone(ZoneId.systemDefault())
-                .format(ROW_TIME_FMT)
-            val cleanRemark = ThemeConfig.extractEditableRemark(tx.note, tx.remark)
-            if (cleanRemark.isEmpty()) timeStr else "$timeStr $cleanRemark"
-        } else {
-            tx.note.orEmpty()
-        }
+    val noteText = preformattedNote ?: remember(tx.date, tx.note, tx.remark, unifiedRemarkMode) {
+        formatTransactionNoteText(tx, unifiedRemarkMode)
     }
 
     val assetAccount = assetMap[tx.assetId]

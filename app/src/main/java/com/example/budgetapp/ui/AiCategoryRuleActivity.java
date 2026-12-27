@@ -531,7 +531,7 @@ public class AiCategoryRuleActivity extends AppCompatActivity {
         dialog.show();
         
         // 在后台线程执行批量添加
-        new Thread(() -> {
+        com.example.budgetapp.util.AppExecutors.runOnIo(() -> {
             for (int i = 0; i < rules.size(); i++) {
                 final int current = i + 1;
                 runOnUiThread(() -> {
@@ -556,7 +556,7 @@ public class AiCategoryRuleActivity extends AppCompatActivity {
                 dialog.dismiss();
                 parentDialog.dismiss();
             });
-        }).start();
+        });
     }
 
     // RecyclerView适配器

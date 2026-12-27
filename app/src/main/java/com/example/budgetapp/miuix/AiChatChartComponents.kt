@@ -48,8 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.budgetapp.R
 import com.example.budgetapp.util.HapticUtils
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
@@ -189,71 +190,88 @@ object AiChatChartParser {
         return parse(rawContent).displayText
     }
 
+    private fun JsonObject.optStr(key: String, fallback: String = ""): String {
+        val el = get(key) ?: return fallback
+        return if (el.isJsonNull) fallback else runCatching { el.asString }.getOrDefault(fallback)
+    }
+
+    private fun JsonObject.optDbl(key: String, fallback: Double = Double.NaN): Double {
+        val el = get(key) ?: return fallback
+        return if (el.isJsonNull) fallback else runCatching { el.asDouble }.getOrDefault(fallback)
+    }
+
+    private fun JsonObject.optArr(key: String): JsonArray? {
+        val el = get(key) ?: return null
+        return if (el.isJsonArray) el.asJsonArray else null
+    }
+
     private fun tryParseChartJson(raw: String): AiChartSpec? {
         if (!raw.startsWith("{") || !raw.endsWith("}")) return null
         return runCatching {
-            val obj = JSONObject(raw)
-            val type = obj.optString("type", "").trim().lowercase(Locale.ROOT)
+            val parsedEl = JsonParser.parseString(raw)
+            if (!parsedEl.isJsonObject) return null
+            val obj = parsedEl.asJsonObject
+            val type = obj.optStr("type", "").trim().lowercase(Locale.ROOT)
             if (type !in VALID_TYPES) return null
 
-            val title = obj.optString("title", "").trim().ifEmpty { defaultTitleFor(type) }
-            val subtitle = obj.optString("subtitle", "").trim()
-            val unit = obj.optString("unit", "¥").trim()
+            val title = obj.optStr("title", "").trim().ifEmpty { defaultTitleFor(type) }
+            val subtitle = obj.optStr("subtitle", "").trim()
+            val unit = obj.optStr("unit", "¥").trim()
 
             when (type) {
                 "donut", "pie" -> {
-                    val arr = obj.optJSONArray("items") ?: return null
+                    val arr = obj.optArr("items") ?: return null
                     val items = parseDonutItems(arr)
                     if (items.isEmpty()) null else AiChartSpec.Donut(title, subtitle, unit, items)
                 }
                 "line" -> {
-                    val labels = parseStringList(obj.optJSONArray("labels"))
-                    val values = parseDoubleList(obj.optJSONArray("values"))
+                    val labels = parseStringList(obj.optArr("labels"))
+                    val values = parseDoubleList(obj.optArr("values"))
                     if (labels.size < 2 || values.size < 2) return null
                     val count = min(labels.size, values.size)
-                    val compareRaw = parseDoubleList(obj.optJSONArray("compareValues"))
+                    val compareRaw = parseDoubleList(obj.optArr("compareValues"))
                     val compare = if (compareRaw.size >= 2) compareRaw.take(count) else null
-                    val refVal = if (obj.has("referenceValue") && !obj.isNull("referenceValue")) {
-                        obj.optDouble("referenceValue", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
-                    } else null
+                    val refVal = obj.optDbl("referenceValue", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
                     AiChartSpec.Line(
                         title = title,
                         subtitle = subtitle,
                         unit = unit,
                         labels = labels.take(count),
                         values = values.take(count),
-                        seriesName = obj.optString("seriesName", "").trim(),
+                        seriesName = obj.optStr("seriesName", "").trim(),
                         compareValues = compare,
-                        compareSeriesName = obj.optString("compareSeriesName", "").trim(),
+                        compareSeriesName = obj.optStr("compareSeriesName", "").trim(),
                         referenceValue = refVal,
-                        referenceLabel = obj.optString("referenceLabel", "").trim()
+                        referenceLabel = obj.optStr("referenceLabel", "").trim()
                     )
                 }
                 "bar" -> {
-                    val labels = parseStringList(obj.optJSONArray("labels"))
+                    val labels = parseStringList(obj.optArr("labels"))
                     if (labels.isEmpty()) return null
                     val seriesList = mutableListOf<AiChartSpec.BarSeries>()
-                    val seriesArr = obj.optJSONArray("series")
-                    if (seriesArr != null && seriesArr.length() > 0) {
-                        for (i in 0 until min(seriesArr.length(), 3)) {
-                            val sObj = seriesArr.optJSONObject(i) ?: continue
-                            val vals = parseDoubleList(sObj.optJSONArray("values"))
+                    val seriesArr = obj.optArr("series")
+                    if (seriesArr != null && seriesArr.size() > 0) {
+                        for (i in 0 until min(seriesArr.size(), 3)) {
+                            val el = seriesArr[i]
+                            if (!el.isJsonObject) continue
+                            val sObj = el.asJsonObject
+                            val vals = parseDoubleList(sObj.optArr("values"))
                             if (vals.isNotEmpty()) {
                                 seriesList.add(
                                     AiChartSpec.BarSeries(
-                                        name = sObj.optString("name", "").trim(),
+                                        name = sObj.optStr("name", "").trim(),
                                         values = vals.take(labels.size),
-                                        colorHex = sObj.optString("color", "").trim().ifEmpty { null }
+                                        colorHex = sObj.optStr("color", "").trim().ifEmpty { null }
                                     )
                                 )
                             }
                         }
                     } else {
-                        val vals = parseDoubleList(obj.optJSONArray("values"))
+                        val vals = parseDoubleList(obj.optArr("values"))
                         if (vals.isNotEmpty()) {
                             seriesList.add(
                                 AiChartSpec.BarSeries(
-                                    name = obj.optString("seriesName", "").trim(),
+                                    name = obj.optStr("seriesName", "").trim(),
                                     values = vals.take(labels.size)
                                 )
                             )
@@ -262,19 +280,21 @@ object AiChatChartParser {
                     if (seriesList.isEmpty()) null else AiChartSpec.Bar(title, subtitle, unit, labels, seriesList)
                 }
                 "rank" -> {
-                    val arr = obj.optJSONArray("items") ?: return null
+                    val arr = obj.optArr("items") ?: return null
                     val items = mutableListOf<AiChartSpec.RankItem>()
-                    for (i in 0 until min(arr.length(), 8)) {
-                        val it = arr.optJSONObject(i) ?: continue
-                        val label = it.optString("label", "").trim()
-                        val value = it.optDouble("value", Double.NaN)
+                    for (i in 0 until min(arr.size(), 8)) {
+                        val el = arr[i]
+                        if (!el.isJsonObject) continue
+                        val it = el.asJsonObject
+                        val label = it.optStr("label", "").trim()
+                        val value = it.optDbl("value", Double.NaN)
                         if (label.isNotEmpty() && !value.isNaN()) {
                             items.add(
                                 AiChartSpec.RankItem(
                                     label = label,
                                     value = kotlin.math.abs(value),
-                                    subLabel = it.optString("subLabel", it.optString("note", "")).trim(),
-                                    colorHex = it.optString("color", "").trim().ifEmpty { null }
+                                    subLabel = it.optStr("subLabel", it.optStr("note", "")).trim(),
+                                    colorHex = it.optStr("color", "").trim().ifEmpty { null }
                                 )
                             )
                         }
@@ -282,21 +302,23 @@ object AiChatChartParser {
                     if (items.isEmpty()) null else AiChartSpec.Rank(title, subtitle, unit, items)
                 }
                 "progress" -> {
-                    val arr = obj.optJSONArray("items") ?: return null
+                    val arr = obj.optArr("items") ?: return null
                     val items = mutableListOf<AiChartSpec.ProgressItem>()
-                    for (i in 0 until min(arr.length(), 6)) {
-                        val it = arr.optJSONObject(i) ?: continue
-                        val label = it.optString("label", "").trim()
-                        val current = it.optDouble("current", Double.NaN)
-                        val target = it.optDouble("target", Double.NaN)
+                    for (i in 0 until min(arr.size(), 6)) {
+                        val el = arr[i]
+                        if (!el.isJsonObject) continue
+                        val it = el.asJsonObject
+                        val label = it.optStr("label", "").trim()
+                        val current = it.optDbl("current", Double.NaN)
+                        val target = it.optDbl("target", Double.NaN)
                         if (label.isNotEmpty() && !current.isNaN() && !target.isNaN() && target > 0.0) {
                             items.add(
                                 AiChartSpec.ProgressItem(
                                     label = label,
                                     current = max(0.0, current),
                                     target = target,
-                                    hint = it.optString("hint", "").trim(),
-                                    status = it.optString("status", "").trim().lowercase(Locale.ROOT)
+                                    hint = it.optStr("hint", "").trim(),
+                                    status = it.optStr("status", "").trim().lowercase(Locale.ROOT)
                                 )
                             )
                         }
@@ -317,18 +339,20 @@ object AiChatChartParser {
         else -> "数据概览"
     }
 
-    private fun parseDonutItems(arr: JSONArray): List<AiChartSpec.DonutItem> {
+    private fun parseDonutItems(arr: JsonArray): List<AiChartSpec.DonutItem> {
         val list = mutableListOf<AiChartSpec.DonutItem>()
-        for (i in 0 until min(arr.length(), 8)) {
-            val it = arr.optJSONObject(i) ?: continue
-            val label = it.optString("label", "").trim()
-            val value = it.optDouble("value", Double.NaN)
+        for (i in 0 until min(arr.size(), 8)) {
+            val el = arr[i]
+            if (!el.isJsonObject) continue
+            val it = el.asJsonObject
+            val label = it.optStr("label", "").trim()
+            val value = it.optDbl("value", Double.NaN)
             if (label.isNotEmpty() && !value.isNaN() && value > 0.0) {
                 list.add(
                     AiChartSpec.DonutItem(
                         label = label,
                         value = value,
-                        colorHex = it.optString("color", "").trim().ifEmpty { null }
+                        colorHex = it.optStr("color", "").trim().ifEmpty { null }
                     )
                 )
             }
@@ -336,20 +360,23 @@ object AiChatChartParser {
         return list
     }
 
-    private fun parseStringList(arr: JSONArray?): List<String> {
+    private fun parseStringList(arr: JsonArray?): List<String> {
         if (arr == null) return emptyList()
         val list = mutableListOf<String>()
-        for (i in 0 until min(arr.length(), 16)) {
-            list.add(arr.optString(i, "").trim())
+        for (i in 0 until min(arr.size(), 16)) {
+            val el = arr[i]
+            val s = if (el.isJsonNull) "" else runCatching { el.asString }.getOrDefault("")
+            list.add(s.trim())
         }
         return list
     }
 
-    private fun parseDoubleList(arr: JSONArray?): List<Double> {
+    private fun parseDoubleList(arr: JsonArray?): List<Double> {
         if (arr == null) return emptyList()
         val list = mutableListOf<Double>()
-        for (i in 0 until min(arr.length(), 16)) {
-            val v = arr.optDouble(i, Double.NaN)
+        for (i in 0 until min(arr.size(), 16)) {
+            val el = arr[i]
+            val v = if (el.isJsonNull) Double.NaN else runCatching { el.asDouble }.getOrDefault(Double.NaN)
             list.add(if (v.isNaN()) 0.0 else v)
         }
         return list
@@ -440,7 +467,7 @@ private fun resolveAppChartUnit(context: android.content.Context, rawUnit: Strin
 }
 
 @Composable
-private fun AiChartCard(spec: AiChartSpec) {
+internal fun AiChartCard(spec: AiChartSpec) {
     val context = LocalContext.current
     val resolvedUnit = remember(context, spec.unit) { resolveAppChartUnit(context, spec.unit) }
     val adaptedSpec = remember(spec, resolvedUnit) {

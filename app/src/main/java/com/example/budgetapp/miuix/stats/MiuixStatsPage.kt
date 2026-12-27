@@ -124,6 +124,8 @@ import com.example.budgetapp.miuix.MiuixWallpaperGlass
 import com.example.budgetapp.miuix.miuixLiveGlass
 import com.example.budgetapp.util.AmortizationHelper
 import com.example.budgetapp.util.HapticUtils
+import com.example.budgetapp.util.PrivacyMaskManager
+import com.example.budgetapp.util.PrivacyMaskManager.privacyMaskDoubleTap
 import com.example.budgetapp.util.LedgerManager
 import com.example.budgetapp.util.TagManager
 import com.example.budgetapp.util.ThemeConfig
@@ -180,8 +182,12 @@ private data class StatsTagItem(
 private data class StatsSectionVisibility(
     val overview: Boolean = true,
     val trend: Boolean = true,
+    val cumulativeBurn: Boolean = true,
     val expensePie: Boolean = true,
     val incomePie: Boolean = true,
+    val accountDist: Boolean = true,
+    val sixPeriodCombo: Boolean = true,
+    val amountTier: Boolean = true,
     val topExpenses: Boolean = true,
     val frequentPlaces: Boolean = true,
     val tags: Boolean = true,
@@ -207,6 +213,8 @@ private data class StatsPageUiModel(
     val topExpenses: List<Transaction> = emptyList(),
     val topPlaces: List<StatsPlaceItem> = emptyList(),
     val topTags: List<StatsTagItem> = emptyList(),
+    val accountSpendMap: Map<Int, Pair<Double, Int>> = emptyMap(),
+    val amountTiers: List<StatsAmountTierItem> = emptyList(),
     val yearDailyMap: Map<LocalDate, Double> = emptyMap(),
     val yearMaxDay: Double = 0.0,
     val slotSums: List<Double> = listOf(0.0, 0.0, 0.0, 0.0),
@@ -245,9 +253,11 @@ class MiuixStatsPage(
     private var hideReportBtn by mutableStateOf(appPrefs.getBoolean("hide_financial_report", false))
     private var hideOvertime by mutableStateOf(ThemeConfig.isHideOvertimeEnabled(activity))
     private var sectionVis by mutableStateOf(readSectionVisibility())
+    private var sectionOrder by mutableStateOf(MiuixStatsSectionDialogHelper.loadSectionOrder(activity))
 
     // 统一可观察缓存：Room LiveData 与后台预取共同写入同一张表，HorizontalPager 内不再切换数据分支，彻底消除翻页闪烁
     private val pageModels = mutableStateMapOf<String, StatsPageUiModel>()
+    private val sixPeriodCache = mutableStateMapOf<String, List<StatsSixPeriodPoint>>()
 
     private fun putPageModel(key: String, model: StatsPageUiModel) {
         val existing = pageModels[key]
@@ -305,6 +315,7 @@ class MiuixStatsPage(
         hideReportBtn = appPrefs.getBoolean("hide_financial_report", false)
         hideOvertime = ThemeConfig.isHideOvertimeEnabled(activity)
         sectionVis = readSectionVisibility()
+        sectionOrder = MiuixStatsSectionDialogHelper.loadSectionOrder(activity)
         // 不清空 pageModels：Room LiveData 已实时联动数据变更，返回页面时直接保持原页面不闪白重载
         val sig = computeUiPrefsSignature()
         if (lastUiPrefsSignature.isNotEmpty() && sig != lastUiPrefsSignature) {
@@ -318,8 +329,12 @@ class MiuixStatsPage(
     private fun readSectionVisibility(): StatsSectionVisibility = StatsSectionVisibility(
         overview = sectionPrefs.getBoolean("show_overview", true),
         trend = sectionPrefs.getBoolean("show_trend", true),
+        cumulativeBurn = sectionPrefs.getBoolean("show_cumulative_burn", true),
         expensePie = sectionPrefs.getBoolean("show_expense_pie", true),
         incomePie = sectionPrefs.getBoolean("show_income_pie", true),
+        accountDist = sectionPrefs.getBoolean("show_account_dist", true),
+        sixPeriodCombo = sectionPrefs.getBoolean("show_six_period_combo", true),
+        amountTier = sectionPrefs.getBoolean("show_amount_tier", true),
         topExpenses = sectionPrefs.getBoolean("show_top_expenses", true),
         frequentPlaces = sectionPrefs.getBoolean("show_frequent_places", true),
         tags = sectionPrefs.getBoolean("show_tags", true),
@@ -373,9 +388,12 @@ class MiuixStatsPage(
 
         val effectiveLedgerId by viewModel.effectiveLedgerId.observeAsState(LedgerManager.getEffectiveLedgerId(activity))
         val ledgerId = effectiveLedgerId ?: LedgerManager.TOTAL_LEDGER_ID
+        val allAssets by viewModel.allAssets.observeAsState(emptyList())
+        val assetMap = remember(allAssets) { allAssets.orEmpty().associateBy { it.id } }
 
         LaunchedEffect(ledgerId) {
             pageModels.clear()
+            sixPeriodCache.clear()
         }
 
         val pagerState = rememberPagerState(
@@ -659,14 +677,41 @@ class MiuixStatsPage(
                         }
                     }
 
+                    val sixKey = "$ledgerId|$currentMode|$pageDate"
+                    val sixPoints = sixPeriodCache[sixKey]
+                    LaunchedEffect(sixKey, sectionVis.sixPeriodCombo) {
+                        if (!sectionVis.sixPeriodCombo || sixPeriodCache.containsKey(sixKey)) return@LaunchedEffect
+                        val appCtx = activity.applicationContext
+                        val computed = withContext(Dispatchers.IO) {
+                            computeSixPeriodCombo(appCtx, currentMode, pageDate, ledgerId)
+                        }
+                        if (sixPeriodCache.size >= 16) {
+                            sixPeriodCache.keys.firstOrNull()?.let { sixPeriodCache.remove(it) }
+                        }
+                        sixPeriodCache[sixKey] = computed
+                    }
+
+                    val monthlyBudget = remember(pageDate, currentMode, refreshRevision) {
+                        if (currentMode == 1 && appPrefs.getBoolean("is_budget_enabled", false)) {
+                            val defaultB = appPrefs.getFloat("monthly_budget", 0f)
+                            appPrefs.getFloat("budget_${pageDate.year}_${pageDate.monthValue}", defaultB).toDouble()
+                        } else {
+                            0.0
+                        }
+                    }
+
                     StatsPageBody(
                         listState = pageListState,
                         model = pageModel,
                         prevModel = prevModel,
                         vis = sectionVis,
+                        sectionOrder = sectionOrder,
                         currencySymbol = sym,
                         hideOvertime = hideOvertime,
                         amortizeEnabled = isAmortizeViewEnabled,
+                        assetMap = assetMap,
+                        monthlyBudget = monthlyBudget,
+                        sixPeriodPoints = sixPoints.orEmpty(),
                         onToggleAmortize = {
                             HapticUtils.tap(hostView)
                             val nextAmortize = !isAmortizeViewEnabled
@@ -954,6 +999,7 @@ class MiuixStatsPage(
             modifier = modifier
                 .statusBarsPadding()
                 .height(MiuixModuleTopBarHeight)
+                .privacyMaskDoubleTap(activity)
         ) {
             AnimatedContent(
                 targetState = titleText to collapsed,
@@ -1037,6 +1083,7 @@ class MiuixStatsPage(
                         HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
                         MiuixStatsSectionDialogHelper.show(activity) {
                             sectionVis = readSectionVisibility()
+                            sectionOrder = MiuixStatsSectionDialogHelper.loadSectionOrder(activity)
                             refreshRevision++
                         }
                     }
@@ -1176,9 +1223,13 @@ class MiuixStatsPage(
         model: StatsPageUiModel?,
         prevModel: StatsPageUiModel?,
         vis: StatsSectionVisibility,
+        sectionOrder: List<String>,
         currencySymbol: String,
         hideOvertime: Boolean,
         amortizeEnabled: Boolean,
+        assetMap: Map<Int, com.example.budgetapp.database.AssetAccount>,
+        monthlyBudget: Double,
+        sixPeriodPoints: List<StatsSixPeriodPoint>,
         onToggleAmortize: () -> Unit,
         barePrimaryColor: Color,
         bareSecondaryColor: Color,
@@ -1225,156 +1276,230 @@ class MiuixStatsPage(
                 return@LazyColumn
             }
 
-            // 1. 周期环比概览
-            if (vis.overview) {
-                item(key = "sec_overview") {
-                    OverviewSectionCard(
-                        model = model,
-                        prevModel = prevModel,
-                        currencySymbol = currencySymbol,
-                        expenseGreen = expenseGreen,
-                        incomeRed = incomeRed,
-                        primaryBlue = primaryBlue,
-                        amortizeEnabled = amortizeEnabled,
-                        onToggleAmortize = onToggleAmortize
-                    )
-                }
-            }
-
-            // 2. 收支趋势
-            if (vis.trend) {
-                item(key = "sec_trend") {
-                    StatsSectionCard(title = "收支趋势") {
-                        StatsTrendLineChart(
-                            maxX = model.maxX,
-                            suffix = model.suffix,
-                            customLabels = model.customLabels,
-                            expenseMap = model.expenseMap,
-                            incomeMap = model.incomeMap,
-                            expenseColor = expenseGreen,
-                            incomeColor = incomeRed,
-                            balanceColor = primaryBlue,
-                            currencySymbol = currencySymbol
-                        )
-                    }
-                }
-            }
-
-            // 3. 支出构成
-            if (vis.expensePie && model.expenseSlices.isNotEmpty()) {
-                item(key = "sec_expense_pie") {
-                    var expensePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Box(modifier = Modifier.onGloballyPositioned { expensePieCardCoords = it }) {
-                        StatsSectionCard(title = "支出构成") {
-                            StatsDonutPieSection(
-                                centerTitle = "总支出",
-                                totalAmount = model.totalExpense,
-                                slices = model.expenseSlices,
+            for (secKey in sectionOrder) {
+                when (secKey) {
+                    "show_overview" -> if (vis.overview) {
+                        item(key = "sec_overview") {
+                            OverviewSectionCard(
+                                model = model,
+                                prevModel = prevModel,
                                 currencySymbol = currencySymbol,
-                                cardCoords = expensePieCardCoords,
-                                onSliceClick = { slice, bounds ->
-                                    HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
-                                    MiuixCategoryListActivity.startFromBounds(
-                                        activity,
-                                        slice.label,
-                                        0,
-                                        model.mode,
-                                        model.periodDate,
-                                        slice.mergedCategories,
-                                        bounds
-                                    )
-                                }
+                                expenseGreen = expenseGreen,
+                                incomeRed = incomeRed,
+                                primaryBlue = primaryBlue,
+                                amortizeEnabled = amortizeEnabled,
+                                onToggleAmortize = onToggleAmortize
                             )
                         }
                     }
-                }
-            }
 
-            // 4. 收入构成
-            if (vis.incomePie && model.incomeSlices.isNotEmpty()) {
-                item(key = "sec_income_pie") {
-                    var incomePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Box(modifier = Modifier.onGloballyPositioned { incomePieCardCoords = it }) {
-                        StatsSectionCard(title = "收入构成") {
-                            StatsDonutPieSection(
-                                centerTitle = "总收入",
-                                totalAmount = model.totalIncome,
-                                slices = model.incomeSlices,
+                    "show_trend" -> if (vis.trend) {
+                        item(key = "sec_trend") {
+                            StatsSectionCard(title = "收支趋势") {
+                                StatsTrendLineChart(
+                                    maxX = model.maxX,
+                                    suffix = model.suffix,
+                                    customLabels = model.customLabels,
+                                    expenseMap = model.expenseMap,
+                                    incomeMap = model.incomeMap,
+                                    expenseColor = expenseGreen,
+                                    incomeColor = incomeRed,
+                                    balanceColor = primaryBlue,
+                                    currencySymbol = currencySymbol
+                                )
+                            }
+                        }
+                    }
+
+                    "show_cumulative_burn" -> if (vis.cumulativeBurn && model.totalExpense > 0.004) {
+                        item(key = "sec_cumulative_burn") {
+                            StatsCumulativeBurnChartCard(
+                                mode = model.mode,
+                                periodDate = model.periodDate,
+                                maxX = model.maxX,
+                                suffix = model.suffix,
+                                customLabels = model.customLabels,
+                                expenseMap = model.expenseMap,
+                                prevExpenseMap = prevModel?.expenseMap,
+                                monthlyBudget = monthlyBudget,
                                 currencySymbol = currencySymbol,
-                                cardCoords = incomePieCardCoords,
-                                onSliceClick = { slice, bounds ->
-                                    HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
-                                    MiuixCategoryListActivity.startFromBounds(
-                                        activity,
-                                        slice.label,
-                                        1,
-                                        model.mode,
-                                        model.periodDate,
-                                        slice.mergedCategories,
-                                        bounds
-                                    )
-                                }
+                                expenseGreen = expenseGreen,
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
                     }
-                }
-            }
 
-            // 5. 单笔大额 Top 5
-            if (vis.topExpenses && model.topExpenses.isNotEmpty()) {
-                item(key = "sec_top_expenses") {
-                    TopExpensesSectionCard(
-                        items = model.topExpenses,
-                        currencySymbol = currencySymbol,
-                        expenseGreen = expenseGreen
-                    )
-                }
-            }
+                    "show_expense_pie" -> if (vis.expensePie && model.expenseSlices.isNotEmpty()) {
+                        item(key = "sec_expense_pie") {
+                            var expensePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                            Box(modifier = Modifier.onGloballyPositioned { expensePieCardCoords = it }) {
+                                StatsSectionCard(title = "支出构成") {
+                                    StatsDonutPieSection(
+                                        centerTitle = "总支出",
+                                        totalAmount = model.totalExpense,
+                                        slices = model.expenseSlices,
+                                        currencySymbol = currencySymbol,
+                                        cardCoords = expensePieCardCoords,
+                                        onSliceClick = { slice, bounds ->
+                                            HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                            MiuixCategoryListActivity.startFromBounds(
+                                                activity,
+                                                slice.label,
+                                                0,
+                                                model.mode,
+                                                model.periodDate,
+                                                slice.mergedCategories,
+                                                bounds
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-            // 6. 高频去处 Top 5
-            if (vis.frequentPlaces && model.topPlaces.isNotEmpty()) {
-                item(key = "sec_places") {
-                    FrequentPlacesSectionCard(
-                        places = model.topPlaces,
-                        currencySymbol = currencySymbol,
-                        accentColor = primaryBlue
-                    )
-                }
-            }
+                    "show_income_pie" -> if (vis.incomePie && model.incomeSlices.isNotEmpty()) {
+                        item(key = "sec_income_pie") {
+                            var incomePieCardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                            Box(modifier = Modifier.onGloballyPositioned { incomePieCardCoords = it }) {
+                                StatsSectionCard(title = "收入构成") {
+                                    StatsDonutPieSection(
+                                        centerTitle = "总收入",
+                                        totalAmount = model.totalIncome,
+                                        slices = model.incomeSlices,
+                                        currencySymbol = currencySymbol,
+                                        cardCoords = incomePieCardCoords,
+                                        onSliceClick = { slice, bounds ->
+                                            HapticUtils.tick(hostView, HapticUtils.Scope.BUTTON_ACTION)
+                                            MiuixCategoryListActivity.startFromBounds(
+                                                activity,
+                                                slice.label,
+                                                1,
+                                                model.mode,
+                                                model.periodDate,
+                                                slice.mergedCategories,
+                                                bounds
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-            // 7. 场景标签专题
-            if (vis.tags && model.topTags.isNotEmpty()) {
-                item(key = "sec_tags") {
-                    TagsSectionCard(
-                        tags = model.topTags,
-                        currencySymbol = currencySymbol,
-                        expenseGreen = expenseGreen
-                    )
-                }
-            }
+                    "show_account_dist" -> if (vis.accountDist && model.accountSpendMap.isNotEmpty() && model.totalExpense > 0.004) {
+                        item(key = "sec_account_dist") {
+                            val accountItems = remember(model.accountSpendMap, assetMap, model.totalExpense) {
+                                val paletteFallback = STATS_PIE_PALETTE
+                                model.accountSpendMap.entries
+                                    .filter { it.value.first > 0.004 }
+                                    .sortedByDescending { it.value.first }
+                                    .mapIndexed { idx, (assetId, pair) ->
+                                        val acc = assetMap[assetId]
+                                        val name = acc?.name?.takeIf { it.isNotBlank() } ?: "未关联账户"
+                                        val colorArgb = if (acc != null) {
+                                            ThemeConfig.resolveAssetDisplayColor(activity, acc)
+                                        } else {
+                                            paletteFallback[idx % paletteFallback.size].hashCode()
+                                        }
+                                        StatsAccountSpendItem(
+                                            assetId = assetId,
+                                            name = name,
+                                            amount = pair.first,
+                                            count = pair.second,
+                                            ratio = (pair.first / model.totalExpense).toFloat().coerceIn(0f, 1f),
+                                            colorArgb = if (acc != null) colorArgb else android.graphics.Color.parseColor("#8E96A4")
+                                        )
+                                    }
+                            }
+                            if (accountItems.isNotEmpty()) {
+                                StatsAccountSpendCard(
+                                    items = accountItems,
+                                    currencySymbol = currencySymbol,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+                    }
 
-            // 8. 消费习惯
-            if (vis.habits && model.totalExpense > 0.004) {
-                item(key = "sec_habits") {
-                    HabitsSectionCard(
-                        model = model,
-                        currencySymbol = currencySymbol,
-                        expenseGreen = expenseGreen
-                    )
-                }
-            }
+                    "show_six_period_combo" -> if (vis.sixPeriodCombo && sixPeriodPoints.isNotEmpty()) {
+                        item(key = "sec_six_period_combo") {
+                            StatsSixPeriodComboCard(
+                                mode = model.mode,
+                                points = sixPeriodPoints,
+                                currencySymbol = currencySymbol,
+                                expenseGreen = expenseGreen,
+                                incomeRed = incomeRed,
+                                primaryBlue = primaryBlue,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
 
-            // 9. 周期总结
-            if (vis.summary) {
-                item(key = "sec_summary") {
-                    SummarySectionCard(
-                        model = model,
-                        currencySymbol = currencySymbol,
-                        hideOvertime = hideOvertime,
-                        expenseGreen = expenseGreen,
-                        incomeRed = incomeRed,
-                        primaryBlue = primaryBlue
-                    )
+                    "show_amount_tier" -> if (vis.amountTier && model.amountTiers.any { it.count > 0 }) {
+                        item(key = "sec_amount_tier") {
+                            StatsAmountTierCard(
+                                tiers = model.amountTiers,
+                                currencySymbol = currencySymbol,
+                                primaryBlue = primaryBlue,
+                                expenseGreen = expenseGreen,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+
+                    "show_top_expenses" -> if (vis.topExpenses && model.topExpenses.isNotEmpty()) {
+                        item(key = "sec_top_expenses") {
+                            TopExpensesSectionCard(
+                                items = model.topExpenses,
+                                currencySymbol = currencySymbol,
+                                expenseGreen = expenseGreen
+                            )
+                        }
+                    }
+
+                    "show_frequent_places" -> if (vis.frequentPlaces && model.topPlaces.isNotEmpty()) {
+                        item(key = "sec_places") {
+                            FrequentPlacesSectionCard(
+                                places = model.topPlaces,
+                                currencySymbol = currencySymbol,
+                                accentColor = primaryBlue
+                            )
+                        }
+                    }
+
+                    "show_tags" -> if (vis.tags && model.topTags.isNotEmpty()) {
+                        item(key = "sec_tags") {
+                            TagsSectionCard(
+                                tags = model.topTags,
+                                currencySymbol = currencySymbol,
+                                expenseGreen = expenseGreen
+                            )
+                        }
+                    }
+
+                    "show_habits" -> if (vis.habits && model.totalExpense > 0.004) {
+                        item(key = "sec_habits") {
+                            HabitsSectionCard(
+                                model = model,
+                                currencySymbol = currencySymbol,
+                                expenseGreen = expenseGreen
+                            )
+                        }
+                    }
+
+                    "show_summary" -> if (vis.summary) {
+                        item(key = "sec_summary") {
+                            SummarySectionCard(
+                                model = model,
+                                currencySymbol = currencySymbol,
+                                hideOvertime = hideOvertime,
+                                expenseGreen = expenseGreen,
+                                incomeRed = incomeRed,
+                                primaryBlue = primaryBlue
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1485,10 +1610,11 @@ class MiuixStatsPage(
                 }
             } else null
         ) {
+            val isMasked = PrivacyMaskManager.isMasked
             Row(modifier = Modifier.fillMaxWidth()) {
                 OverviewMetricColumn(
                     label = "总支出",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalExpense),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalExpense),
                     valueColor = expenseGreen,
                     momText = formatMomDelta(prevLabel, model.totalExpense, prevModel?.totalExpense),
                     momColor = if (prevModel != null && model.totalExpense > prevModel.totalExpense) incomeRed else expenseGreen,
@@ -1496,7 +1622,7 @@ class MiuixStatsPage(
                 )
                 OverviewMetricColumn(
                     label = "总收入",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalIncome),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalIncome),
                     valueColor = incomeRed,
                     momText = formatMomDelta(prevLabel, model.totalIncome, prevModel?.totalIncome),
                     momColor = if (prevModel != null && model.totalIncome >= prevModel.totalIncome) incomeRed else expenseGreen,
@@ -1511,7 +1637,7 @@ class MiuixStatsPage(
             Row(modifier = Modifier.fillMaxWidth()) {
                 OverviewMetricColumn(
                     label = "净结余",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, balance),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, balance),
                     valueColor = primaryBlue,
                     momText = null,
                     momColor = primaryBlue,
@@ -1519,7 +1645,7 @@ class MiuixStatsPage(
                 )
                 OverviewMetricColumn(
                     label = "日均支出",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, dailyAvgExpense),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, dailyAvgExpense),
                     valueColor = colors.onSurface,
                     momText = "共 ${model.billCount} 笔",
                     momColor = colors.onSurfaceVariantSummary,
@@ -2080,6 +2206,10 @@ class MiuixStatsPage(
         var yearMaxDay = 0.0
         val slotSums = DoubleArray(4)
         val slotCounts = IntArray(4)
+        val accountSumMap = HashMap<Int, Double>()
+        val accountCountMap = HashMap<Int, Int>()
+        val tierCounts = IntArray(5)
+        val tierSums = DoubleArray(5)
         var fp = 1125899906842597L
 
         for (t in rawTx) {
@@ -2124,6 +2254,17 @@ class MiuixStatsPage(
                 }
                 if (eff > 0.004) {
                     expenseList.add(t)
+                    accountSumMap[t.assetId] = (accountSumMap[t.assetId] ?: 0.0) + eff
+                    accountCountMap[t.assetId] = (accountCountMap[t.assetId] ?: 0) + 1
+                    val tierIdx = when {
+                        eff <= 20.0 -> 0
+                        eff <= 50.0 -> 1
+                        eff <= 150.0 -> 2
+                        eff <= 500.0 -> 3
+                        else -> 4
+                    }
+                    tierCounts[tierIdx]++
+                    tierSums[tierIdx] += eff
                     val place = extractMerchantName(t)
                     if (place.isNotEmpty()) {
                         placeCountMap[place] = (placeCountMap[place] ?: 0) + 1
@@ -2167,6 +2308,23 @@ class MiuixStatsPage(
             .take(5)
             .map { StatsTagItem(it, tagCountMap[it] ?: 0, tagSumMap[it] ?: 0.0) }
 
+        val accountSpendMap = LinkedHashMap<Int, Pair<Double, Int>>()
+        for ((aid, sum) in accountSumMap) {
+            accountSpendMap[aid] = sum to (accountCountMap[aid] ?: 0)
+        }
+        val tierLabels = arrayOf("≤20", "20~50", "50~150", "150~500", ">500")
+        val totalTierCount = tierCounts.sum().coerceAtLeast(1)
+        val totalTierSum = tierSums.sum().coerceAtLeast(0.001)
+        val amountTiers = List(5) { i ->
+            StatsAmountTierItem(
+                label = tierLabels[i],
+                count = tierCounts[i],
+                amount = tierSums[i],
+                countRatio = tierCounts[i].toFloat() / totalTierCount.toFloat(),
+                amountRatio = (tierSums[i] / totalTierSum).toFloat().coerceIn(0f, 1f)
+            )
+        }
+
         return StatsPageUiModel(
             mode = mode,
             periodDate = periodDate,
@@ -2184,6 +2342,8 @@ class MiuixStatsPage(
             topExpenses = topExpenses,
             topPlaces = topPlaces,
             topTags = topTags,
+            accountSpendMap = accountSpendMap,
+            amountTiers = amountTiers,
             yearDailyMap = yearDailyMap,
             yearMaxDay = yearMaxDay,
             slotSums = slotSums.toList(),
@@ -2191,6 +2351,70 @@ class MiuixStatsPage(
             billCount = rawTx.count { it.isSettled && it.type != 2 && "资产互转" != it.category },
             fingerprint = fp
         )
+    }
+
+    private fun computeSixPeriodCombo(
+        appCtx: Context,
+        mode: Int,
+        endPeriodDate: LocalDate,
+        ledgerId: Long
+    ): List<StatsSixPeriodPoint> {
+        val zone = ZoneId.systemDefault()
+        val buckets = ArrayList<Triple<String, Long, Long>>(6)
+        for (offset in -5L..0L) {
+            val d = when (mode) {
+                0 -> endPeriodDate.plusYears(offset)
+                2 -> endPeriodDate.plusWeeks(offset)
+                else -> endPeriodDate.plusMonths(offset)
+            }
+            val startD: LocalDate
+            val endD: LocalDate
+            val label: String
+            when (mode) {
+                0 -> {
+                    startD = d.withDayOfYear(1)
+                    endD = d.withDayOfYear(d.lengthOfYear())
+                    label = "${d.year}年"
+                }
+                2 -> {
+                    startD = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    endD = d.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+                    label = "${startD.monthValue}/${startD.dayOfMonth}"
+                }
+                else -> {
+                    startD = d.withDayOfMonth(1)
+                    endD = d.withDayOfMonth(d.lengthOfMonth())
+                    label = "${d.monthValue}月"
+                }
+            }
+            val sMs = startD.atStartOfDay(zone).toInstant().toEpochMilli()
+            val eMs = endD.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+            buckets.add(Triple(label, sMs, eMs))
+        }
+        val windowStart = buckets.first().second
+        val windowEnd = buckets.last().third
+        val allTx = queryRangeSync(appCtx, windowStart, windowEnd, ledgerId)
+        val incArr = DoubleArray(6)
+        val expArr = DoubleArray(6)
+        for (t in allTx) {
+            if (!t.isSettled || t.type == 2 || "资产互转" == t.category) continue
+            for (i in 0 until 6) {
+                if (t.date >= buckets[i].second && t.date <= buckets[i].third) {
+                    if (t.type == 1 && "加班" != t.category) {
+                        incArr[i] += t.amount
+                    } else if (t.type == 0) {
+                        expArr[i] += t.effectiveAmount
+                    }
+                    break
+                }
+            }
+        }
+        return List(6) { i ->
+            val inc = incArr[i]
+            val exp = expArr[i]
+            val rate = if (inc > 0.004) ((inc - exp) / inc).toFloat() else null
+            StatsSixPeriodPoint(label = buckets[i].first, income = inc, expense = exp, savingsRate = rate)
+        }
     }
 
     private fun buildPieSlices(catMap: Map<String, Double>, total: Double): List<PieSliceModel> {

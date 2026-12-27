@@ -1,0 +1,34 @@
+# BudgetApp Startup Profile — R8 DEX 布局优化（冷启动首帧必需类）
+# 仅收录从进程启动到首帧渲染完成的热路径类，让 R8 将其紧凑排布至主 classes.dex 前端以降低冷启动 Page Fault。
+
+Lcom/example/budgetapp/MyApplication;
+Lcom/example/budgetapp/MainActivity;
+Lcom/example/budgetapp/MainActivity$*;
+Lcom/example/budgetapp/util/ThemeConfig;
+Lcom/example/budgetapp/util/LedgerManager;
+Lcom/example/budgetapp/util/HapticUtils;
+Lcom/example/budgetapp/util/CategoryManager;
+Lcom/example/budgetapp/util/AppExecutors;
+Lcom/example/budgetapp/database/AppDatabase;
+Lcom/example/budgetapp/database/AppDatabase_Impl;
+Lcom/example/budgetapp/database/Transaction;
+Lcom/example/budgetapp/database/TransactionDao;
+Lcom/example/budgetapp/database/TransactionDao_Impl;
+Lcom/example/budgetapp/database/AssetAccount;
+Lcom/example/budgetapp/database/AssetAccountDao;
+Lcom/example/budgetapp/database/AssetAccountDao_Impl;
+Lcom/example/budgetapp/database/LedgerEntity;
+Lcom/example/budgetapp/viewmodel/FinanceViewModel;
+Lcom/example/budgetapp/viewmodel/FinanceViewModel$*;
+Lcom/example/budgetapp/miuix/MiuixAdaptiveScaffoldKt;
+Lcom/example/budgetapp/miuix/MiuixAdaptiveScaffoldKt$*;
+Lcom/example/budgetapp/miuix/MiuixFloatingNavBar;
+Lcom/example/budgetapp/miuix/MiuixFloatingNavBar$*;
+Lcom/example/budgetapp/miuix/MiuixWallpaperGlass;
+Lcom/example/budgetapp/miuix/MiuixViewStyler;
+Lcom/example/budgetapp/miuix/record/MiuixRecordPage;
+Lcom/example/budgetapp/miuix/record/MiuixRecordPage$*;
+Lcom/example/budgetapp/miuix/record/ThreeStateCalendarKt;
+Lcom/example/budgetapp/miuix/record/ThreeStateCalendarKt$*;
+Lcom/example/budgetapp/miuix/record/CalendarMotion;
+Lcom/example/budgetapp/miuix/MiuixTransactionRowKt;
