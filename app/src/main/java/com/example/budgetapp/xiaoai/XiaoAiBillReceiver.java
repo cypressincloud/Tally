@@ -657,9 +657,9 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
         boolean silent = XiaoAiHookConfig.isFallbackAiSilent(context);
 
         com.example.budgetapp.ai.AiConfig aiConfig = com.example.budgetapp.ai.AiConfig.load(context);
-        if (aiConfig == null || (!aiConfig.isVisionReady() && !aiConfig.isTextReady())) {
-            logTrack(context, "[AI兜底] 未配置可用的视觉或文本模型，跳过");
-            showQuickToast(context, "AI兜底失败：请先配置视觉或文本模型");
+        if (aiConfig == null || !aiConfig.isVisionReady()) {
+            logTrack(context, "[AI兜底] 未配置视觉模型，跳过");
+            showQuickToast(context, "截图记账需要配置视觉模型，请在「AI 记账配置 → 视觉模型」中填写");
             return;
         }
 
@@ -693,26 +693,10 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
             java.util.List<com.example.budgetapp.ai.TransactionDraft> drafts = null;
             String prompt = "请提取截图里的记账信息。如果截图不是消费、收支或转账账单，请直接返回空数组 []，禁止编造。";
 
-            if (aiConfig.isVisionReady()) {
-                try {
-                    drafts = client.parseVisionImage(context, prompt, imageBytes, "image/jpeg");
-                } catch (Exception visionErr) {
-                    logTrack(context, "[AI兜底] 视觉模型失败，尝试 OCR+文本降级: " + visionErr.getMessage());
-                }
-            }
-            if ((drafts == null || drafts.isEmpty()) && aiConfig.isTextReady()) {
-                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length);
-                if (bmp != null) {
-                    try {
-                        com.example.budgetapp.ai.ScreenshotOcrHelper ocr = new com.example.budgetapp.ai.ScreenshotOcrHelper();
-                        com.example.budgetapp.ai.OcrExtractResult ocrResult = ocr.extract(bmp);
-                        if (ocrResult.hasText()) {
-                            drafts = client.parseText(context, ocrResult.buildPrompt());
-                        }
-                    } finally {
-                        bmp.recycle();
-                    }
-                }
+            try {
+                drafts = client.parseVisionImage(context, prompt, imageBytes, "image/jpeg");
+            } catch (Exception visionErr) {
+                logTrack(context, "[AI兜底] 视觉模型识别失败: " + visionErr.getMessage());
             }
 
             if (drafts == null || drafts.isEmpty()) {

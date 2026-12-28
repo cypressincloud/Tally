@@ -734,7 +734,6 @@ fun MiuixOpenSourceLicenseScreen(onBack: () -> Unit) {
             MiuixLicenseItem("Shizuku API", "Apache 2.0", "无障碍自动保活与免权限激活支持", "https://github.com/RikkaApps/Shizuku-API"),
             MiuixLicenseItem("ONNX Runtime", "MIT", "本地离线文本向量推理引擎", "https://github.com/microsoft/onnxruntime"),
             MiuixLicenseItem("BAAI/bge-small-zh-v1.5", "MIT", "本地离线中文文本向量嵌入模型（无障碍智能分类）", "https://huggingface.co/BAAI/bge-small-zh-v1.5"),
-            MiuixLicenseItem("ML Kit Text Recognition", "Apache 2.0", "本地中文 OCR 文字识别支持", "https://developers.google.com/ml-kit/vision/text-recognition"),
             MiuixLicenseItem("Xposed Framework API", "Apache 2.0", "澎湃 OS 小爱自动记账接管与 AI 记账劫持模块编译期接口", "https://github.com/rovo89/XposedBridge"),
             MiuixLicenseItem("Cloudflare Workers & Wrangler", "Apache 2.0", "AA 多人同步边缘计算服务端模板与 SQLite Durable Objects 运行时支持", "https://github.com/cloudflare/workers-sdk")
         )

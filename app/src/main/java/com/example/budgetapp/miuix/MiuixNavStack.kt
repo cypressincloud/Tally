@@ -367,6 +367,7 @@ internal sealed interface MiuixSettingsRoute {
     data object HyperIslandSettings : MiuixSettingsRoute
     data object MultiLedgerSettings : MiuixSettingsRoute
     data object DemoModeSettings : MiuixSettingsRoute
+    data object LocalOnlySettings : MiuixSettingsRoute
     data object CategorySettings : MiuixSettingsRoute
     data object TagManagement : MiuixSettingsRoute
     data object BudgetManagement : MiuixSettingsRoute

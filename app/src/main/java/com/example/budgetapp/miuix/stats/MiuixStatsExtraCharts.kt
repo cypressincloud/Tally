@@ -271,7 +271,7 @@ fun StatsCumulativeBurnChartCard(
                             val idx = (frac * (maxX - 1)).roundToInt().coerceIn(0, (activeCutoff - 1).coerceAtLeast(0))
                             if (idx != selectedIdx) {
                                 selectedIdx = idx
-                                HapticUtils.tick(hostView)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.CHART_SCRUB)
                             }
                         }
                         detectTapGestures { offset -> updateIdx(offset.x) }
@@ -285,7 +285,7 @@ fun StatsCumulativeBurnChartCard(
                             val idx = (frac * (maxX - 1)).roundToInt().coerceIn(0, (activeCutoff - 1).coerceAtLeast(0))
                             if (idx != selectedIdx) {
                                 selectedIdx = idx
-                                HapticUtils.tick(hostView)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.CHART_SCRUB)
                             }
                         }
                     }
@@ -457,7 +457,7 @@ fun StatsAccountSpendCard(
                             .clip(RoundedCornerShape(4.dp))
                             .background(Color(item.colorArgb).copy(alpha = if (dim) 0.28f else 0.92f))
                             .clickable {
-                                HapticUtils.tap(hostView)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.CHART_SCRUB)
                                 selectedIdx = if (selectedIdx == idx) -1 else idx
                             }
                     )
@@ -478,7 +478,7 @@ fun StatsAccountSpendCard(
                                 else Color.Transparent
                             )
                             .clickable {
-                                HapticUtils.tap(hostView)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.CHART_SCRUB)
                                 selectedIdx = if (isSel) -1 else idx
                             }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -639,7 +639,7 @@ fun StatsSixPeriodComboCard(
                             val idx = ((offset.x / size.width.coerceAtLeast(1)) * count).toInt().coerceIn(0, count - 1)
                             if (idx != selectedIdx) {
                                 selectedIdx = idx
-                                HapticUtils.tap(hostView)
+                                HapticUtils.tick(hostView, HapticUtils.Scope.CHART_SCRUB)
                             }
                         }
                     }

@@ -68,9 +68,8 @@ public final class BackgroundAiScreenshotHelper {
                 }
 
                 AiConfig aiConfig = AiConfig.load(appCtx);
-                if (!aiConfig.enabled || !aiConfig.hasAnyScreenshotSupport()) {
-                    BookkeepingToastHelper.showMessage(appCtx, "截屏记账：请先启用 AI 并配置视觉或文本模型");
-                    launchAiChatWithScreenshot(appCtx, cacheFile.getAbsolutePath());
+                if (!aiConfig.enabled || !aiConfig.isVisionReady()) {
+                    BookkeepingToastHelper.showMessage(appCtx, "截屏记账需要配置视觉模型，请前往「AI 记账配置 → 视觉模型」填写");
                     return;
                 }
 
@@ -101,30 +100,12 @@ public final class BackgroundAiScreenshotHelper {
                 List<TransactionDraft> drafts = null;
                 Exception lastError = null;
 
-                // 优先级 1：视觉模型
-                if (aiConfig.isVisionReady()) {
-                    try {
-                        drafts = aiClient.parseVisionImage(appCtx, "请提取截图里的记账信息。", jpegBytes, "image/jpeg");
-                    } catch (Exception e) {
-                        lastError = e;
-                        Log.w(TAG, "Vision parse failed, trying OCR fallback", e);
-                    }
-                }
-
-                // 优先级 2：OCR + 文本模型降级
-                if ((drafts == null || drafts.isEmpty()) && aiConfig.isTextReady()) {
-                    try {
-                        ScreenshotOcrHelper ocrHelper = new ScreenshotOcrHelper();
-                        OcrExtractResult ocrResult = ocrHelper.extract(scaledBitmap);
-                        if (ocrResult != null && ocrResult.hasText()) {
-                            drafts = aiClient.parseText(appCtx, ocrResult.buildPrompt());
-                        } else if (lastError == null) {
-                            lastError = new IllegalStateException("未能从截图中提取到有效文字");
-                        }
-                    } catch (Exception e) {
-                        lastError = e;
-                        Log.w(TAG, "OCR+Text parse failed", e);
-                    }
+                // 视觉模型识图
+                try {
+                    drafts = aiClient.parseVisionImage(appCtx, "请提取截图里的记账信息。", jpegBytes, "image/jpeg");
+                } catch (Exception e) {
+                    lastError = e;
+                    Log.w(TAG, "Vision parse failed", e);
                 }
 
                 if (drafts == null || drafts.isEmpty()) {

@@ -49,6 +49,7 @@ public class MyApplication extends Application {
         // 统一强制切换至 Miuix 主题（兼容旧版本升级迁移）
         com.example.budgetapp.util.ThemeConfig.ensureMiuixMode(this);
         com.example.budgetapp.util.PrivacyMaskManager.ensureInit(this);
+        com.example.budgetapp.util.LocalOnlyModeManager.ensureInit(this);
         lastUiNightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
 
         // 1. 注册 Shizuku 事件监听

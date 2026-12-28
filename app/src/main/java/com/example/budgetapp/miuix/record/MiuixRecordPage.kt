@@ -509,7 +509,7 @@ class MiuixRecordPage(
                                             startSurfaceColorArgb = recordTopBarBgArgb
                                         )
                                         MiuixRecordEditorActivity.startForNewFromBounds(activity, LocalDate.now(), bounds)
-                                    } else if (prefs.getInt("quick_record_mode", 0) == 2) {
+                                    } else if (prefs.getInt("quick_record_mode", 0) == 2 && !com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(activity)) {
                                         if (com.example.budgetapp.ai.AiConfig.isEnabledQuickCheck(activity)) {
                                             HapticUtils.tap(hostView)
                                             val bounds = CardSourceBounds.fromLayoutCoordinates(
@@ -525,9 +525,9 @@ class MiuixRecordPage(
                                         quickRecord.accept(view)
                                     }
                                 },
-                                onLongClickLabel = if (!dayTransition.isActive) "AI 记账" else null,
+                                onLongClickLabel = if (!dayTransition.isActive && !com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly) "AI 记账" else null,
                                 onLongClick = {
-                                    if (!dayTransition.isActive) {
+                                    if (!dayTransition.isActive && !com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(activity)) {
                                         if (com.example.budgetapp.ai.AiConfig.isEnabledQuickCheck(activity)) {
                                             HapticUtils.longPress(hostView)
                                             val bounds = CardSourceBounds.fromLayoutCoordinates(

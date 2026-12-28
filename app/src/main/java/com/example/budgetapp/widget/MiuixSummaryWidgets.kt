@@ -195,10 +195,14 @@ class MiuixTodayWideWidget : AppWidgetProvider() {
                         R.id.btn_today_wide_add,
                         MiuixWidgetEngine.openQuickRecordIntent(context, 10002)
                     )
-                    views.setOnClickPendingIntent(
-                        R.id.btn_today_wide_ai,
-                        MiuixWidgetEngine.openAiChatIntent(context, 10003)
-                    )
+                    val isLocalOnly = com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(context)
+                    views.setViewVisibility(R.id.btn_today_wide_ai, if (isLocalOnly) android.view.View.GONE else android.view.View.VISIBLE)
+                    if (!isLocalOnly) {
+                        views.setOnClickPendingIntent(
+                            R.id.btn_today_wide_ai,
+                            MiuixWidgetEngine.openAiChatIntent(context, 10003)
+                        )
+                    }
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } catch (_: Throwable) {

@@ -240,7 +240,7 @@ public class AiConfig {
     }
 
     public boolean hasAnyScreenshotSupport() {
-        return isTextReady() || isVisionReady();
+        return isVisionReady();
     }
 
     private static String firstNonEmpty(String primary, String fallback) {

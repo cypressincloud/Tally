@@ -132,6 +132,7 @@ fun MiuixSettingsScreen(
     }
     var demoMode by remember { mutableStateOf(com.example.budgetapp.util.DemoModeManager.isDemoMode(context)) }
     var demoSwitching by remember { mutableStateOf(false) }
+    val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
     var islandEnabled by remember { mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.isEnabled(context)) }
     var islandPermOk by remember { mutableStateOf(com.example.budgetapp.util.HyperIslandHelper.canPostPromoted(context)) }
     val appPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
@@ -217,10 +218,11 @@ fun MiuixSettingsScreen(
                     var restingSearchTopInWindow by remember { mutableStateOf(0f) }
                     var searchAnimProgress by remember { mutableStateOf(0f) }
 
-                    val searchItems = remember(hideOvertime, minimalist, multiLedgerEnabled) {
+                    val searchItems = remember(hideOvertime, minimalist, multiLedgerEnabled, localOnlyMode) {
                         buildSettingsSearchItems(
                             hideOvertime = hideOvertime,
                             multiLedgerEnabled = multiLedgerEnabled,
+                            localOnlyMode = localOnlyMode,
                             onNavigate = { target -> navState.push(target) },
                             onOpenAssistant = { context.startActivity(Intent(context, AssistantManagerActivity::class.java)) },
                             onOpenA11yRules = { MiuixA11yRuleManagerActivity.start(context) },
@@ -380,10 +382,12 @@ fun MiuixSettingsScreen(
                                             title = "记账助手设置",
                                             onClick = { context.startActivity(Intent(context, AssistantManagerActivity::class.java)) }
                                         )
-                                        SuperArrow(
-                                            title = "AI 记账配置",
-                                            onClick = { navState.push(MiuixSettingsRoute.AiSetting) }
-                                        )
+                                        if (!localOnlyMode) {
+                                            SuperArrow(
+                                                title = "AI 记账配置",
+                                                onClick = { navState.push(MiuixSettingsRoute.AiSetting) }
+                                            )
+                                        }
                                         SuperArrow(
                                             title = "无障碍规则管理",
                                             summary = "自定义应用页面触发条件、节点提取与规则集导入导出",
@@ -405,9 +409,16 @@ fun MiuixSettingsScreen(
                                     SmallTitle(text = "数据与安全")
                                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                                         SuperArrow(
-                                            title = "WebDAV 云端备份",
-                                            onClick = { navState.push(MiuixSettingsRoute.WebdavSettings) }
+                                            title = "纯本地模式",
+                                            summary = if (localOnlyMode) "已开启 · 已隐藏全部联网功能" else "已关闭",
+                                            onClick = { navState.push(MiuixSettingsRoute.LocalOnlySettings) }
                                         )
+                                        if (!localOnlyMode) {
+                                            SuperArrow(
+                                                title = "WebDAV 云端备份",
+                                                onClick = { navState.push(MiuixSettingsRoute.WebdavSettings) }
+                                            )
+                                        }
                                         SuperArrow(
                                             title = "数据备份与恢复",
                                             onClick = { navState.push(MiuixSettingsRoute.BackupRestore) }
@@ -701,6 +712,12 @@ fun MiuixSettingsScreen(
                         popPage()
                     }
                 )
+                MiuixSettingsRoute.LocalOnlySettings -> MiuixLocalOnlySettingsPage(
+                    onBack = {
+                        refreshRootSummary()
+                        popPage()
+                    }
+                )
                 MiuixSettingsRoute.CategorySettings -> MiuixCategorySettingsScreen(onBack = popPage)
                 MiuixSettingsRoute.TagManagement -> MiuixTagManagementScreen(
                     viewModel = financeViewModel,
@@ -865,7 +882,7 @@ private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
                 start = 12.dp,
                 end = 12.dp,
                 top = paddingValues.calculateTopPadding() + 10.dp,
-                bottom = paddingValues.calculateBottomPadding() + 20.dp
+                bottom = paddingValues.calculateBottomPadding() + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -874,7 +891,11 @@ private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
                 MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
                         title = "开启振动反馈",
-                        summary = if (globalEnabled) "已开启 $enabledCount/${scopes.size} 类控件触感反馈" else "已关闭全部触感反馈",
+                        summary = if (globalEnabled) {
+                            "系统原生触感 · 已开启 $enabledCount/${scopes.size} 类控件"
+                        } else {
+                            "已关闭全部触感反馈"
+                        },
                         checked = globalEnabled,
                         onCheckedChange = { checked ->
                             globalEnabled = checked
@@ -888,8 +909,9 @@ private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
             }
 
             if (globalEnabled) {
+                // 按控件细分（11 类）
                 item {
-                    SmallTitle(text = "按控件细分")
+                    SmallTitle(text = "按控件细分 (${enabledCount}/${scopes.size})")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         scopes.forEach { scope ->
                             val checked = remember(scopeVersion, scope) {
@@ -909,25 +931,6 @@ private fun MiuixHapticSettingsPage(onBack: () -> Unit) {
                             )
                         }
                     }
-                }
-
-                item {
-                    TextButton(
-                        text = if (enabledCount == scopes.size) "全部关闭" else "全部开启",
-                        onClick = {
-                            val target = enabledCount != scopes.size
-                            scopes.forEach { s ->
-                                com.example.budgetapp.util.HapticUtils.setScopeEnabled(context, s, target)
-                            }
-                            scopeVersion++
-                            if (target) {
-                                com.example.budgetapp.util.HapticUtils.toggle(hostView, true)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp)
-                    )
                 }
             }
         }

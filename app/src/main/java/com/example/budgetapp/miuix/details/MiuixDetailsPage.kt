@@ -1080,11 +1080,13 @@ class MiuixDetailsPage(
                                     CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
                                 )
                             },
-                            onLongClick = {
-                                HapticUtils.longPress(hostView)
-                                openAiChat(
-                                    CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
-                                )
+                            onLongClick = if (com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly) null else {
+                                {
+                                    HapticUtils.longPress(hostView)
+                                    openAiChat(
+                                        CardSourceBounds.fromLayoutCoordinates(addBtnCoords, 21f, hostView, pinSnapshotInPlace = true)
+                                    )
+                                }
                             }
                         )
                     }
@@ -1398,6 +1400,7 @@ class MiuixDetailsPage(
     }
 
     private fun openAiChat(bounds: CardSourceBounds? = null) {
+        if (com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(activity)) return
         if (AiConfig.isEnabledQuickCheck(activity)) {
             AiChatActivity.startFromBounds(activity, bounds)
         } else {

@@ -147,8 +147,6 @@ dependencies {
 
     implementation("com.google.android.flexbox:flexbox:3.0.0")
 
-    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
-
     implementation("com.caverock:androidsvg-aar:1.4")
 
     // 9. 本地文本向量推理（无障碍智能分类，1.21.0+ 支持 Android 15/16 16KB 内存页对齐）

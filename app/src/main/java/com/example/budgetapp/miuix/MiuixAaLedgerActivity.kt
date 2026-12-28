@@ -230,13 +230,14 @@ private fun MiuixAaLedgerScreen(
         mutableStateOf(AaQuickRecordHelper.isTakeoverEnabledFor(context, ledgerId))
     }
 
-    val isSyncedRoom = AaSyncEngine.isLedgerSynced(ledger)
+    val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+    val isSyncedRoom = !localOnlyMode && AaSyncEngine.isLedgerSynced(ledger)
 
-    // 已开启多人同步时：进页自动双向同步 + 建立 WebSocket Poke 监听
-    DisposableEffect(ledger?.roomId, ledger?.roomToken, ledger?.roomSecret, reconnectNonce) {
+    // 已开启多人同步时：进页自动双向同步 + 建立 WebSocket Poke 监听（纯本地模式下跳过）
+    DisposableEffect(ledger?.roomId, ledger?.roomToken, ledger?.roomSecret, reconnectNonce, localOnlyMode) {
         val cur = ledger
         var session: AaSyncEngine.PokeSession? = null
-        if (cur != null && AaSyncEngine.isLedgerSynced(cur)) {
+        if (!localOnlyMode && cur != null && AaSyncEngine.isLedgerSynced(cur)) {
             AaSyncEngine.syncNow(context, cur.id)
             session = AaSyncEngine.connectPokeWebSocket(context, cur) { state ->
                 wsState = state
@@ -679,12 +680,14 @@ private fun AaOverviewCard(
                     modifier = Modifier.weight(1f),
                     onClick = onOpenSettlement
                 )
-                AaActionPill(
-                    text = syncButtonText,
-                    highlighted = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenSyncPlaceholder
-                )
+                if (!com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly) {
+                    AaActionPill(
+                        text = syncButtonText,
+                        highlighted = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenSyncPlaceholder
+                    )
+                }
             }
         }
     }
@@ -1386,7 +1389,7 @@ private fun AaSettlementDialog(
             }
 
             // 3. 结算并按日逐笔导入个人账本（AI 匹配用户一/二级分类 + 备注附总金额 + 关联默认资产）
-            if (myShareCents > 0L && normalLedgers.isNotEmpty()) {
+            if (!com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly && myShareCents > 0L && normalLedgers.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

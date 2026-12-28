@@ -8,6 +8,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.DigitsKeyListener
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.util.TypedValue
@@ -37,6 +41,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.budgetapp.R
 import com.example.budgetapp.ui.CategoryAdapter
+import com.example.budgetapp.util.AmountExpressionHelper
 import com.example.budgetapp.util.CategoryManager
 import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.ThemeConfig
@@ -291,6 +296,169 @@ object MiuixQuickOverlayController {
         etRemark?.background = null
         etRemark?.setTextColor(textPrimary)
         etRemark?.setHintTextColor(ColorUtils.setAlphaComponent(textSecondary, 135))
+
+        // 悬浮窗金额四则运算工具条（+ − × ÷）+ 实时结果预览与「得出结果」（对齐应用内记一笔）
+        if (etAmount != null && cardHero is LinearLayout) {
+            val calcBarTag = "miuix_overlay_calc_bar"
+            if (cardHero.findViewWithTag<View>(calcBarTag) == null) {
+                val isDark = palette?.isDark == true
+                val errorColor = Color.parseColor(if (isDark) "#FFFF6B6B" else "#FFEB3B42")
+                val opBgColor = ColorUtils.setAlphaComponent(textPrimary, if (isDark) 26 else 16)
+                val resolveBtnBg = ColorUtils.setAlphaComponent(primaryColor, 32)
+                val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+
+                // 允许四则运算符同时保持弹出数字键盘
+                etAmount.keyListener = DigitsKeyListener.getInstance("0123456789.+-×÷*/")
+                etAmount.setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+
+                val calcBar = LinearLayout(context).apply {
+                    tag = calcBarTag
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), 0, dp(14), dp(8))
+                }
+
+                val opsContainer = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+
+                val tvPreview = TextView(context).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    visibility = View.GONE
+                    setPadding(dp(8), 0, dp(6), 0)
+                }
+
+                val tvApply = TextView(context).apply {
+                    text = "得出结果"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(primaryColor)
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(7).toFloat()
+                        setColor(resolveBtnBg)
+                    }
+                    visibility = View.GONE
+                }
+
+                fun resolveCurrencySymbol(): String {
+                    val currencyEnabled = appPrefs.getBoolean("enable_currency", false)
+                    if (!currencyEnabled) return "¥"
+                    val btnSym = btnCurrency?.text?.toString()?.trim().orEmpty()
+                    if (btnSym.isNotEmpty()) return btnSym
+                    return appPrefs.getString("default_currency_symbol", "¥") ?: "¥"
+                }
+
+                fun updateCalcPreview(text: String) {
+                    val hasOp = AmountExpressionHelper.hasOperator(text)
+                    etAmount.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (hasOp) 21f else 26f)
+                    if (!hasOp) {
+                        tvPreview.visibility = View.GONE
+                        tvApply.visibility = View.GONE
+                        return
+                    }
+                    val divZero = AmountExpressionHelper.hasDivisionByZero(text)
+                    val value = AmountExpressionHelper.evaluateOrNull(text)
+                    tvPreview.visibility = View.VISIBLE
+                    if (divZero) {
+                        tvPreview.text = "除数不能为 0"
+                        tvPreview.setTextColor(errorColor)
+                        tvApply.visibility = View.GONE
+                    } else if (value != null && value > 0.0) {
+                        tvPreview.text = String.format(Locale.US, "= %s%.2f", resolveCurrencySymbol(), value)
+                        tvPreview.setTextColor(primaryColor)
+                        tvApply.visibility = View.VISIBLE
+                    } else {
+                        tvPreview.text = "结果需大于 0"
+                        tvPreview.setTextColor(errorColor)
+                        tvApply.visibility = View.GONE
+                    }
+                }
+
+                var isSanitizing = false
+                etAmount.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        if (isSanitizing) return
+                        val raw = s?.toString().orEmpty()
+                        val sanitized = AmountExpressionHelper.sanitize(raw)
+                        if (sanitized != raw) {
+                            isSanitizing = true
+                            val oldEnd = etAmount.selectionEnd.coerceAtLeast(0)
+                            val delta = sanitized.length - raw.length
+                            val nextCursor = (oldEnd + delta).coerceIn(0, sanitized.length)
+                            etAmount.setText(sanitized)
+                            etAmount.setSelection(nextCursor)
+                            isSanitizing = false
+                        }
+                        updateCalcPreview(sanitized)
+                    }
+                })
+
+                val ops = listOf("+" to '+', "−" to '-', "×" to '×', "÷" to '÷')
+                ops.forEachIndexed { idx, (label, opChar) ->
+                    val btn = TextView(context).apply {
+                        text = label
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(primaryColor)
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(7).toFloat()
+                            setColor(opBgColor)
+                        }
+                        setOnClickListener {
+                            HapticUtils.tick(this, HapticUtils.Scope.CALCULATOR)
+                            val next = AmountExpressionHelper.appendOperator(etAmount.text?.toString(), opChar)
+                            isSanitizing = true
+                            etAmount.setText(next)
+                            etAmount.setSelection(next.length)
+                            etAmount.requestFocus()
+                            isSanitizing = false
+                            updateCalcPreview(next)
+                        }
+                    }
+                    val lp = LinearLayout.LayoutParams(dp(30), dp(24)).apply {
+                        if (idx > 0) marginStart = dp(5)
+                    }
+                    opsContainer.addView(btn, lp)
+                }
+
+                tvApply.setOnClickListener {
+                    val value = AmountExpressionHelper.evaluateOrNull(etAmount.text?.toString())
+                    if (value != null && value > 0.0) {
+                        HapticUtils.tick(it, HapticUtils.Scope.CALCULATOR)
+                        val formatted = AmountExpressionHelper.formatResult(value)
+                        isSanitizing = true
+                        etAmount.setText(formatted)
+                        etAmount.setSelection(formatted.length)
+                        etAmount.requestFocus()
+                        isSanitizing = false
+                        updateCalcPreview(formatted)
+                    }
+                }
+
+                calcBar.addView(opsContainer)
+                val spacer = View(context)
+                calcBar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+                calcBar.addView(tvPreview)
+                calcBar.addView(tvApply)
+
+                val dividerIndex = if (heroDivider != null) cardHero.indexOfChild(heroDivider) else -1
+                if (dividerIndex >= 0) {
+                    cardHero.addView(calcBar, dividerIndex)
+                } else {
+                    cardHero.addView(calcBar)
+                }
+                updateCalcPreview(etAmount.text?.toString().orEmpty())
+            }
+        }
 
         // 与应用内 MiuixRecordEditorActivity 统一：仅当设置中开启「货币单位」时才显示可切换币种按钮，关闭时不显示货币前缀
         tvCurrencyPrefix?.visibility = View.GONE

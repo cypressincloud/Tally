@@ -90,10 +90,14 @@ class MiuixQuickSpendWidget : AppWidgetProvider() {
                         R.id.btn_widget_quick_add,
                         MiuixWidgetEngine.openQuickRecordIntent(context, 1002)
                     )
-                    views.setOnClickPendingIntent(
-                        R.id.btn_widget_quick_ai,
-                        MiuixWidgetEngine.openAiChatIntent(context, 1003)
-                    )
+                    val isLocalOnly = com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(context)
+                    views.setViewVisibility(R.id.btn_widget_quick_ai, if (isLocalOnly) android.view.View.GONE else android.view.View.VISIBLE)
+                    if (!isLocalOnly) {
+                        views.setOnClickPendingIntent(
+                            R.id.btn_widget_quick_ai,
+                            MiuixWidgetEngine.openAiChatIntent(context, 1003)
+                        )
+                    }
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } catch (_: Throwable) {

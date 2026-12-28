@@ -92,6 +92,7 @@ internal data class SettingsSearchItem(
 internal fun buildSettingsSearchItems(
     hideOvertime: Boolean,
     multiLedgerEnabled: Boolean,
+    localOnlyMode: Boolean = false,
     onNavigate: (MiuixSettingsRoute) -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenA11yRules: () -> Unit,
@@ -164,9 +165,11 @@ internal fun buildSettingsSearchItems(
     add(SettingsSearchItem("记账助手设置", "无障碍自动记账、监听应用选择与保活配置", "智能与自动化", "jzzs assistant auto track 记账助手 自动记账 无障碍 悬浮窗 监听") {
         onOpenAssistant()
     })
-    add(SettingsSearchItem("AI 记账配置", "配置 OpenAI 兼容模型、文本/视觉/语音识账与分类规则", "智能与自动化", "ai llm gpt qwen deepseek 人工智能 模型 接口 key 语音 截图") {
-        onNavigate(MiuixSettingsRoute.AiSetting)
-    })
+    if (!localOnlyMode) {
+        add(SettingsSearchItem("AI 记账配置", "配置 OpenAI 兼容模型、文本/视觉/语音识账与分类规则", "智能与自动化", "ai llm gpt qwen deepseek 人工智能 模型 接口 key 语音 截图") {
+            onNavigate(MiuixSettingsRoute.AiSetting)
+        })
+    }
     add(SettingsSearchItem("无障碍规则管理", "自定义应用页面触发条件、节点提取与规则集导入导出", "智能与自动化", "wza gz a11y rule 无障碍 规则 节点 锚点 正则 导入导出") {
         onOpenA11yRules()
     })
@@ -176,9 +179,14 @@ internal fun buildSettingsSearchItems(
     add(SettingsSearchItem("日志", "查看运行日志、无障碍节点快照抓取与按应用筛选", "智能与自动化", "rz log 日志 快照 抓取 调试") {
         onNavigate(MiuixSettingsRoute.AutoTrackLog)
     })
-    add(SettingsSearchItem("WebDAV 云端备份", "配置坚果云等 WebDAV 服务器与自动云端同步", "数据与安全", "webdav dav cloud sync 云备份 同步 坚果云 网盘") {
-        onNavigate(MiuixSettingsRoute.WebdavSettings)
+    add(SettingsSearchItem("纯本地模式", if (localOnlyMode) "已开启 · 已隐藏全部联网功能并暂停云端请求" else "隐藏所有需要联网的功能，完全离线运行", "数据与安全", "cbd lx dw local offline network 纯本地 本地 离线 断网 联网 隐私") {
+        onNavigate(MiuixSettingsRoute.LocalOnlySettings)
     })
+    if (!localOnlyMode) {
+        add(SettingsSearchItem("WebDAV 云端备份", "配置坚果云等 WebDAV 服务器与自动云端同步", "数据与安全", "webdav dav cloud sync 云备份 同步 坚果云 网盘") {
+            onNavigate(MiuixSettingsRoute.WebdavSettings)
+        })
+    }
     add(SettingsSearchItem("数据备份与恢复", "导出/导入 ZIP、Excel 与微信/支付宝/第三方账单", "数据与安全", "sjbf backup restore zip excel csv 备份 恢复 导出 导入 微信 支付宝 一木 蜜蜂 钱迹") {
         onNavigate(MiuixSettingsRoute.BackupRestore)
     })
@@ -648,7 +656,11 @@ internal fun MiuixDisplayInteractionPage(
     val displayItems = remember(hideOvertime) {
         if (hideOvertime) listOf("结余", "收入", "支出") else listOf("结余", "收入", "支出", "加班")
     }
-    val quickItems = remember { listOf("进入账单详情页", "直接进入记一笔", "直接进入AI记账助手") }
+    val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+    val quickItems = remember(localOnlyMode) {
+        if (localOnlyMode) listOf("进入账单详情页", "直接进入记一笔")
+        else listOf("进入账单详情页", "直接进入记一笔", "直接进入AI记账助手")
+    }
     var displayMode by remember(hideOvertime) {
         mutableIntStateOf(
             appPrefs.getInt("default_record_mode", 0)
@@ -656,7 +668,7 @@ internal fun MiuixDisplayInteractionPage(
                 .coerceIn(0, displayItems.lastIndex)
         )
     }
-    var quickMode by remember {
+    var quickMode by remember(localOnlyMode) {
         mutableIntStateOf(appPrefs.getInt("quick_record_mode", 0).coerceIn(0, quickItems.lastIndex))
     }
 
@@ -1039,6 +1051,131 @@ internal fun MiuixDemoModeSettingsPage(
                         modifier = Modifier.padding(16.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 「纯本地模式」二级页：统一管理纯本地模式开关、开启确认弹窗与隐藏功能说明。
+ */
+@Composable
+internal fun MiuixLocalOnlySettingsPage(
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val hostView = LocalView.current
+    val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+    var showConfirmDialog by remember { mutableStateOf(false) }
+
+    MiuixAdaptiveScaffold(
+        title = "纯本地模式",
+        onBack = onBack
+    ) { paddingValues, listState ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = paddingValues.calculateTopPadding() + 10.dp,
+                bottom = paddingValues.calculateBottomPadding() + 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SmallTitle(text = "功能开关")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = "开启纯本地模式",
+                        summary = if (localOnlyMode) "已开启 · 已隐藏全部联网功能并暂停后台请求" else "关闭状态 · 所有本地与联网功能均正常显示",
+                        checked = localOnlyMode,
+                        onCheckedChange = { checked ->
+                            HapticUtils.toggle(hostView, checked)
+                            if (checked) {
+                                showConfirmDialog = true
+                            } else {
+                                com.example.budgetapp.util.LocalOnlyModeManager.setEnabled(context, false)
+                                Toast.makeText(context, "已关闭纯本地模式，联网功能已恢复", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+            }
+
+            item {
+                val desc = parseMarkdownAnnotatedString(
+                    markdown = """
+                        开启后将隐藏所有需要联网的功能入口，并在底层拦截后台联网请求：
+                        - **AI 记账助手与 AI 配置**：隐藏设置入口、长按「记一笔」召唤 AI、快捷按钮 AI 选项、小组件 AI 按钮、小爱转内置 AI 与 AA 结算 AI 分类导入。
+                        - **WebDAV 云端备份**：隐藏 WebDAV 设置入口，并暂停后台自动上传同步。
+                        - **AA 账本多人云端同步**：隐藏「加入 AA 账本」与「多人同步」云端协作入口（单机 AA 账本仍可离线使用）。
+                        - **在线实时汇率**：隐藏统一货币在线汇率换算开关，不再联网拉取汇率。
+                    """.trimIndent(),
+                    accentColor = MiuixTheme.colorScheme.primary,
+                    mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                )
+                SmallTitle(text = "隐藏范围与离线说明")
+                MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = desc,
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    WindowDialog(
+        show = showConfirmDialog,
+        title = "确认开启纯本地模式？",
+        summary = "开启后应用将隐藏所有需要联网的功能入口，并停止后台自动联网请求：",
+        onDismissRequest = { showConfirmDialog = false }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val detailText = parseMarkdownAnnotatedString(
+                markdown = """
+                    - **AI 记账助手与 AI 配置**：隐藏设置入口、长按「记一笔」召唤 AI、快捷按钮 AI 选项、小组件 AI 按钮、小爱转内置 AI 与 AA 结算 AI 分类导入
+                    - **WebDAV 云端备份**：隐藏 WebDAV 设置入口，并暂停后台自动上传同步
+                    - **AA 账本多人云端同步**：隐藏「加入 AA 账本」与「多人同步」云端协作入口（本地单机 AA 账本仍可离线使用）
+                    - **在线实时汇率**：隐藏统一货币在线汇率换算开关，不再联网拉取汇率
+
+                    您可以随时关闭此开关恢复全部功能。
+                """.trimIndent(),
+                accentColor = MiuixTheme.colorScheme.primary,
+                mutedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                codeBgColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            )
+            Text(
+                text = detailText,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = MiuixTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { showConfirmDialog = false },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    text = "确认开启",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        com.example.budgetapp.util.LocalOnlyModeManager.setEnabled(context, true)
+                        HapticUtils.confirm(hostView)
+                        showConfirmDialog = false
+                        Toast.makeText(context, "纯本地模式已开启", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

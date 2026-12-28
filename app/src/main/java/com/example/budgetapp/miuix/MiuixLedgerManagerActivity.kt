@@ -412,29 +412,32 @@ private fun MiuixLedgerManagerScreen(
                     }
                 }
 
-                item(key = "aa_sync_actions") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TextButton(
-                            text = "加入 AA 账本",
-                            onClick = {
-                                HapticUtils.tap(hostView)
-                                showJoinAaDialog = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            text = "AA 同步服务器",
-                            onClick = {
-                                HapticUtils.tap(hostView)
-                                showServerConfigDialog = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+                if (!localOnlyMode) {
+                    item(key = "aa_sync_actions") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TextButton(
+                                text = "加入 AA 账本",
+                                onClick = {
+                                    HapticUtils.tap(hostView)
+                                    showJoinAaDialog = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                text = "AA 同步服务器",
+                                onClick = {
+                                    HapticUtils.tap(hostView)
+                                    showServerConfigDialog = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 

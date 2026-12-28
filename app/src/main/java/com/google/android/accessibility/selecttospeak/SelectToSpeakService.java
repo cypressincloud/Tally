@@ -1239,7 +1239,15 @@ public class SelectToSpeakService extends AccessibilityService {
 
             btnSave.setOnClickListener(v -> {
                 try {
-                    double finalAmountValue = Double.parseDouble(etAmount.getText().toString());
+                    String rawAmountStr = etAmount.getText().toString();
+                    Double evaluated = com.example.budgetapp.util.AmountExpressionHelper.evaluateOrNull(rawAmountStr);
+                    if (evaluated == null || evaluated <= 0.0) {
+                        String msg = com.example.budgetapp.util.AmountExpressionHelper.hasDivisionByZero(rawAmountStr)
+                                ? "除数不能为 0" : "请输入有效金额";
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    double finalAmountValue = evaluated;
                     String finalNoteText = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
                     String finalRemarkText = etRemark.getText().toString().trim();
 

@@ -20,8 +20,6 @@ import com.example.budgetapp.ai.AiChatHistoryManager;
 import com.example.budgetapp.ai.AiConfig;
 import com.example.budgetapp.ai.BackgroundAiScreenshotHelper;
 import com.example.budgetapp.ai.LocalLedgerContextBuilder;
-import com.example.budgetapp.ai.OcrExtractResult;
-import com.example.budgetapp.ai.ScreenshotOcrHelper;
 import com.example.budgetapp.ai.TransactionDraft;
 import com.example.budgetapp.aa.AaQuickRecordHelper;
 import com.example.budgetapp.database.AppDatabase;
@@ -86,7 +84,6 @@ public class AiChatActivity extends AppCompatActivity {
     private FinanceViewModel financeViewModel;
     private AiAccountingClient aiClient;
     private AiConfig aiConfig;
-    private ScreenshotOcrHelper ocrHelper;
     private ScreenshotAutoSaveManager screenshotAutoSaveManager;
     private String currentScreenshotPath;
 
@@ -139,7 +136,7 @@ public class AiChatActivity extends AppCompatActivity {
         });
 
         // 首帧优先：立刻挂载纯 Compose 界面以保证共享容器展开动画 0ms 起跑，
-        // Keystore 解密 AiConfig、历史记录磁盘读取与 ML Kit OCR 均移出 onCreate 主线程
+        // Keystore 解密 AiConfig 与历史记录磁盘读取均移出 onCreate 主线程
         MiuixAiChatHost.attach(
                 this,
                 bridge,
@@ -169,13 +166,6 @@ public class AiChatActivity extends AppCompatActivity {
         });
 
         handleIncomingIntent(getIntent());
-    }
-
-    private ScreenshotOcrHelper getOrCreateOcrHelper() {
-        if (ocrHelper == null) {
-            ocrHelper = new ScreenshotOcrHelper();
-        }
-        return ocrHelper;
     }
 
     private MiuixAiChatCallbacks createCallbacks() {
@@ -653,61 +643,30 @@ public class AiChatActivity extends AppCompatActivity {
                     com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
                 }
 
-                if (aiConfig.isVisionReady()) {
-                    runOnUiThread(() -> updateAiText(statusMsg, "正在用云端视觉模型重新识别...", true));
-                    try {
-                        List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, "image/jpeg");
-                        applyVectorCategoryFirst(drafts);
-                        List<AssetAccount> assets = loadAccountingAssets();
-                        long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-                        runOnUiThread(() -> {
-                            if (isDestroyed() || isFinishing()) return;
-                            bridge.setRefreshing(false);
-                            bridge.removeMessage(statusMsg);
-                            addDraftCardsReply(
-                                    drafts,
-                                    assets,
-                                    "云端视觉重新识别完成（耗时 **" + elapsedMs + " ms**），确认无误可直接保存。"
-                            );
-                        });
-                        return;
-                    } catch (Exception ignored) {
-                        runOnUiThread(() -> updateAiText(statusMsg, "视觉模型重新识别失败，尝试用 OCR + 文本模型兜底...", true));
-                    }
-                }
-
-                if (aiConfig.isTextReady()) {
-                    OcrExtractResult ocrResult = getOrCreateOcrHelper().extract(bitmap);
-                    if (ocrResult.hasText()) {
-                        runOnUiThread(() -> updateAiText(statusMsg, "OCR 已提取文字，正在重新生成账单...", true));
-                        List<TransactionDraft> drafts = aiClient.parseText(this, ocrResult.buildPrompt());
-                        applyVectorCategoryFirst(drafts);
-                        List<AssetAccount> assets = loadAccountingAssets();
-                        long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-                        runOnUiThread(() -> {
-                            if (isDestroyed() || isFinishing()) return;
-                            bridge.setRefreshing(false);
-                            bridge.removeMessage(statusMsg);
-                            addDraftCardsReply(
-                                    drafts,
-                                    assets,
-                                    "云端文本重新识别完成（耗时 **" + elapsedMs + " ms**），确认无误可直接保存。"
-                            );
-                        });
-                    } else {
-                        runOnUiThread(() -> {
-                            if (isDestroyed() || isFinishing()) return;
-                            bridge.setRefreshing(false);
-                            updateAiText(statusMsg, "重新识别失败：未能提取到文字。", true);
-                        });
-                    }
-                } else {
+                if (!aiConfig.isVisionReady()) {
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         bridge.setRefreshing(false);
-                        updateAiText(statusMsg, "无法重新识别，视觉模型和文本模型均不可用。", true);
+                        updateAiText(statusMsg, "截图识账需要配置视觉模型，请前往右上角「AI 记账配置 → 视觉模型」填写后再试。", true);
                     });
+                    return;
                 }
+
+                runOnUiThread(() -> updateAiText(statusMsg, "正在用云端视觉模型重新识别...", true));
+                List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, "image/jpeg");
+                applyVectorCategoryFirst(drafts);
+                List<AssetAccount> assets = loadAccountingAssets();
+                long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    bridge.setRefreshing(false);
+                    bridge.removeMessage(statusMsg);
+                    addDraftCardsReply(
+                            drafts,
+                            assets,
+                            "云端视觉重新识别完成（耗时 **" + elapsedMs + " ms**），确认无误可直接保存。"
+                    );
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing()) return;
@@ -727,68 +686,36 @@ public class AiChatActivity extends AppCompatActivity {
                 com.example.budgetapp.vector.BgeEmbedder.get(this).warmUpAsync();
             }
 
-            if (aiConfig.isVisionReady()) {
-                runOnUiThread(() -> updateAiText(statusMsg, "正在用视觉模型识别截图...", true));
-                try {
-                    List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, mimeType);
-                    applyVectorCategoryFirst(drafts);
-                    List<AssetAccount> assets = loadAccountingAssets();
-                    long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-                    runOnUiThread(() -> {
-                        if (isDestroyed() || isFinishing()) return;
-                        bridge.setRefreshing(false);
-                        bridge.removeMessage(statusMsg);
-                        addDraftCardsReply(
-                                drafts,
-                                assets,
-                                "☁️ 云端视觉识别完成（总耗时 **" + elapsedMs + " ms**），下面这些卡片可以直接保存，也可以继续修改。"
-                        );
-                    });
-                    return;
-                } catch (Exception ignored) {
-                    runOnUiThread(() -> updateAiText(statusMsg, "视觉模型识别失败，尝试用 OCR + 文本模型降级识别...", true));
-                }
-            }
-
-            if (aiConfig.isTextReady()) {
-                runOnUiThread(() -> updateAiText(statusMsg, "正在用 OCR 提取文字并转云端文本模型...", true));
-                try {
-                    OcrExtractResult ocrResult = getOrCreateOcrHelper().extract(bitmap);
-                    if (ocrResult.hasText()) {
-                        runOnUiThread(() -> updateAiText(statusMsg, "OCR 已提取文字，正在用文本模型生成账单...", true));
-                        List<TransactionDraft> drafts = aiClient.parseText(this, ocrResult.buildPrompt());
-                        applyVectorCategoryFirst(drafts);
-                        List<AssetAccount> assets = loadAccountingAssets();
-                        long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-                        runOnUiThread(() -> {
-                            if (isDestroyed() || isFinishing()) return;
-                            bridge.setRefreshing(false);
-                            bridge.removeMessage(statusMsg);
-                            addDraftCardsReply(
-                                    drafts,
-                                    assets,
-                                    "☁️ 云端文本识别完成（总耗时 **" + elapsedMs + " ms**），下面这些卡片可以直接保存，也可以继续修改。"
-                            );
-                        });
-                    } else {
-                        runOnUiThread(() -> {
-                            if (isDestroyed() || isFinishing()) return;
-                            bridge.setRefreshing(false);
-                            updateAiText(statusMsg, "识别失败：OCR 未提取到有效文字，且视觉模型不可用或识别失败。", true);
-                        });
-                    }
-                } catch (Exception textError) {
-                    runOnUiThread(() -> {
-                        if (isDestroyed() || isFinishing()) return;
-                        bridge.setRefreshing(false);
-                        updateAiText(statusMsg, "识别失败：" + textError.getMessage(), true);
-                    });
-                }
-            } else {
+            if (!aiConfig.isVisionReady()) {
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing()) return;
                     bridge.setRefreshing(false);
-                    updateAiText(statusMsg, "未配置视觉模型和文本模型，无法识别截图。请先在 AI 设置中配置。", true);
+                    updateAiText(statusMsg, "截图识账需要配置视觉模型，请前往右上角「AI 记账配置 → 视觉模型」填写（接口地址与密钥留空将自动复用文本模型配置）。", true);
+                });
+                return;
+            }
+
+            runOnUiThread(() -> updateAiText(statusMsg, "正在用视觉模型识别截图...", true));
+            try {
+                List<TransactionDraft> drafts = aiClient.parseVisionImage(this, "请提取截图里的记账信息。", imageBytes, mimeType);
+                applyVectorCategoryFirst(drafts);
+                List<AssetAccount> assets = loadAccountingAssets();
+                long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    bridge.setRefreshing(false);
+                    bridge.removeMessage(statusMsg);
+                    addDraftCardsReply(
+                            drafts,
+                            assets,
+                            "☁️ 云端视觉识别完成（总耗时 **" + elapsedMs + " ms**），下面这些卡片可以直接保存，也可以继续修改。"
+                    );
+                });
+            } catch (Exception visionError) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    bridge.setRefreshing(false);
+                    updateAiText(statusMsg, "视觉模型识别失败：" + visionError.getMessage(), true);
                 });
             }
         });
@@ -1067,8 +994,8 @@ public class AiChatActivity extends AppCompatActivity {
     private boolean ensureScreenshotReady() {
         aiConfig = AiConfig.load(this);
         aiClient.setConfig(aiConfig);
-        if (aiConfig.enabled && aiConfig.hasAnyScreenshotSupport()) return true;
-        Toast.makeText(this, "截图记账至少需要启用 AI，并配置 Base URL、API Key、文本模型。", Toast.LENGTH_LONG).show();
+        if (aiConfig.enabled && aiConfig.isVisionReady()) return true;
+        Toast.makeText(this, "截图记账需要配置视觉模型，请前往「AI 记账配置 → 视觉模型」填写。", Toast.LENGTH_LONG).show();
         return false;
     }
 

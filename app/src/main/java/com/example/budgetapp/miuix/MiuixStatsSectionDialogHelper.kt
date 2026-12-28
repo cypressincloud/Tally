@@ -4,8 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.ViewGroup
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -331,6 +334,28 @@ object MiuixStatsSectionDialogHelper {
 
         var draggingKey by remember { mutableStateOf<String?>(null) }
         var dragOffsetY by remember { mutableFloatStateOf(0f) }
+        var settlingKey by remember { mutableStateOf<String?>(null) }
+        val settlingOffsetY = remember { Animatable(0f) }
+
+        fun finishDrag(key: String) {
+            val residualOffset = dragOffsetY
+            draggingKey = null
+            dragOffsetY = 0f
+            settlingKey = key
+            HapticUtils.tick(view, HapticUtils.Scope.DRAG_REORDER)
+            saveSectionOrder(context, orderedSections.map { it.key })
+            onChanged()
+            scope.launch {
+                settlingOffsetY.snapTo(residualOffset)
+                settlingOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                )
+                if (settlingKey == key) {
+                    settlingKey = null
+                }
+            }
+        }
 
         WindowBottomSheet(
             show = show,
@@ -361,17 +386,16 @@ object MiuixStatsSectionDialogHelper {
                     items(orderedSections, key = { it.key }) { item ->
                         val checked = stateMap[item.key] ?: true
                         val isDragging = draggingKey == item.key
+                        val isSettling = settlingKey == item.key
+                        val isElevated = isDragging || isSettling
                         val isOtherDragging = draggingKey != null && !isDragging
-                        val scale by animateFloatAsState(
-                            targetValue = if (isDragging) 1.015f else 1f,
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
-                            label = "dragScale"
+                        val liftProgress by animateFloatAsState(
+                            targetValue = if (isDragging) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f),
+                            label = "dragLift"
                         )
-                        val dragElevationPx by animateFloatAsState(
-                            targetValue = if (isDragging) with(density) { 10.dp.toPx() } else 0f,
-                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
-                            label = "dragElevation"
-                        )
+                        val scale = 1f + 0.015f * liftProgress
+                        val dragElevationPx = with(density) { (10.dp * liftProgress).toPx() }
                         val itemAlpha by animateFloatAsState(
                             targetValue = if (isOtherDragging) 0.78f else 1f,
                             animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
@@ -383,52 +407,64 @@ object MiuixStatsSectionDialogHelper {
                             sp.edit().putBoolean(item.key, next).apply()
                             onChanged()
                         }
-                        val handleColor = if (isDragging) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.52f)
-                        }
+                        val handleColor by animateColorAsState(
+                            targetValue = if (isDragging) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.52f)
+                            },
+                            animationSpec = spring(dampingRatio = 0.9f, stiffness = 460f),
+                            label = "handleColor"
+                        )
                         val cardShape = RoundedCornerShape(16.dp)
+                        val restSurfaceColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
                         val dragSurfaceColor = if (isDark) {
                             MiuixTheme.colorScheme.surfaceContainerHigh
                         } else {
                             ComposeColor.White
                         }
+                        val animatedCardBg = lerp(restSurfaceColor, dragSurfaceColor, liftProgress)
+                        val borderAlpha = (if (isDark) 0.24f else 0.12f) * liftProgress
+                        val activeTranslationY = when {
+                            isDragging -> dragOffsetY
+                            isSettling -> settlingOffsetY.value
+                            else -> 0f
+                        }
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (isDragging) Modifier else Modifier.animateItem())
-                                .zIndex(if (isDragging) 10f else 0f)
+                                .then(if (isElevated) Modifier else Modifier.animateItem())
+                                .zIndex(if (isDragging) 10f else if (isSettling) 9f else 0f)
                                 .graphicsLayer {
-                                    translationY = if (isDragging) dragOffsetY else 0f
+                                    translationY = activeTranslationY
                                     scaleX = scale
                                     scaleY = scale
                                     alpha = itemAlpha
                                     shape = cardShape
                                     shadowElevation = dragElevationPx
-                                    ambientShadowColor = ComposeColor.Black.copy(alpha = if (isDark) 0.36f else 0.10f)
-                                    spotShadowColor = ComposeColor.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
+                                    ambientShadowColor = ComposeColor.Black.copy(alpha = (if (isDark) 0.36f else 0.10f) * liftProgress)
+                                    spotShadowColor = ComposeColor.Black.copy(alpha = (if (isDark) 0.45f else 0.16f) * liftProgress)
                                     clip = false
                                 }
                                 .then(
-                                    if (isDragging) {
+                                    if (liftProgress > 0.01f) {
                                         Modifier
                                             .clip(cardShape)
-                                            .background(dragSurfaceColor)
+                                            .background(animatedCardBg)
                                             .border(
                                                 width = 0.5.dp,
-                                                color = MiuixTheme.colorScheme.outline.copy(alpha = if (isDark) 0.24f else 0.12f),
+                                                color = MiuixTheme.colorScheme.outline.copy(alpha = borderAlpha),
                                                 shape = cardShape
                                             )
                                     } else {
                                         Modifier.miuixDialogItemGlass(
                                             cornerRadius = 16.dp,
-                                            fallbackBg = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+                                            fallbackBg = restSurfaceColor
                                         )
                                     }
                                 )
-                                .clickable(enabled = draggingKey == null) { toggle(!checked) }
+                                .clickable(enabled = draggingKey == null && settlingKey == null) { toggle(!checked) }
                                 .padding(start = 6.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -439,21 +475,16 @@ object MiuixStatsSectionDialogHelper {
                                     .pointerInput(item.key) {
                                         detectVerticalDragGestures(
                                             onDragStart = {
+                                                settlingKey = null
                                                 draggingKey = item.key
                                                 dragOffsetY = 0f
-                                                HapticUtils.longPress(view)
+                                                HapticUtils.longPress(view, HapticUtils.Scope.DRAG_REORDER)
                                             },
                                             onDragEnd = {
-                                                draggingKey = null
-                                                dragOffsetY = 0f
-                                                saveSectionOrder(context, orderedSections.map { it.key })
-                                                onChanged()
+                                                finishDrag(item.key)
                                             },
                                             onDragCancel = {
-                                                draggingKey = null
-                                                dragOffsetY = 0f
-                                                saveSectionOrder(context, orderedSections.map { it.key })
-                                                onChanged()
+                                                finishDrag(item.key)
                                             },
                                             onVerticalDrag = { change, dragAmount ->
                                                 change.consume()
@@ -475,7 +506,7 @@ object MiuixStatsSectionDialogHelper {
                                                         val moved = orderedSections.removeAt(curIdx)
                                                         orderedSections.add(curIdx + 1, moved)
                                                         dragOffsetY -= (nextInfo.size + spacingPx)
-                                                        HapticUtils.tick(view)
+                                                        HapticUtils.tick(view, HapticUtils.Scope.DRAG_REORDER)
                                                     }
                                                 } else if (dragOffsetY < 0f && curIdx > 0) {
                                                     val prevKey = orderedSections[curIdx - 1].key
@@ -484,7 +515,7 @@ object MiuixStatsSectionDialogHelper {
                                                         val moved = orderedSections.removeAt(curIdx)
                                                         orderedSections.add(curIdx - 1, moved)
                                                         dragOffsetY += (prevInfo.size + spacingPx)
-                                                        HapticUtils.tick(view)
+                                                        HapticUtils.tick(view, HapticUtils.Scope.DRAG_REORDER)
                                                     }
                                                 }
 

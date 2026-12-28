@@ -434,6 +434,10 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             if (com.example.budgetapp.widget.MiuixWidgetEngine.ACTION_AI_CHAT.equals(action)) {
+                if (com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(this)) {
+                    android.widget.Toast.makeText(this, "当前为纯本地模式，已隐藏 AI 记账功能", android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 startActivity(new Intent(MainActivity.this, com.example.budgetapp.ui.AiChatActivity.class));
                 return;
             }

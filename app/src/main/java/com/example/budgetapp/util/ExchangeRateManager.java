@@ -171,6 +171,12 @@ public class ExchangeRateManager {
      * 从API获取汇率
      */
     private void fetchRatesFromAPI(String baseCurrency, ExchangeRateCallback callback, String targetCurrency) {
+        if (LocalOnlyModeManager.isEnabled(context)) {
+            if (callback != null) {
+                callback.onError("纯本地模式下已停用在线汇率更新");
+            }
+            return;
+        }
         com.example.budgetapp.util.AppExecutors.runOnNetwork(() -> {
             try {
                 String urlString = String.format(API_URL_TEMPLATE, baseCurrency);

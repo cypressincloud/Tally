@@ -273,7 +273,7 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                                     TextField(
                                         value = visionModel,
                                         onValueChange = { visionModel = it },
-                                        label = "视觉模型名称（可选，用于识图）",
+                                        label = "视觉模型名称（截图记账必填）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -628,25 +628,28 @@ private fun MiuixAssistantManagerScreen(
                                     }
                                 }
                             )
-                            SuperSwitch(
-                                title = "未触发小爱记账时转内置 AI",
-                                summary = "三指上滑未命中原生记账时，自动把截图交给项目内 AI 识别",
-                                checked = xiaoAiFallbackAi,
-                                onCheckedChange = {
-                                    xiaoAiFallbackAi = it
-                                    XiaoAiHookConfig.setFallbackAiEnabled(context, it)
-                                }
-                            )
-                            if (xiaoAiFallbackAi) {
+                            val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+                            if (!localOnlyMode) {
                                 SuperSwitch(
-                                    title = "重定向 AI 静默入库",
-                                    summary = "关闭时即时弹出记账确认悬浮窗；开启后直接后台静默入账",
-                                    checked = xiaoAiFallbackSilent,
+                                    title = "未触发小爱记账时转内置 AI",
+                                    summary = "三指上滑未命中原生记账时，自动把截图交给项目内 AI 识别",
+                                    checked = xiaoAiFallbackAi,
                                     onCheckedChange = {
-                                        xiaoAiFallbackSilent = it
-                                        XiaoAiHookConfig.setFallbackAiSilent(context, it)
+                                        xiaoAiFallbackAi = it
+                                        XiaoAiHookConfig.setFallbackAiEnabled(context, it)
                                     }
                                 )
+                                if (xiaoAiFallbackAi) {
+                                    SuperSwitch(
+                                        title = "重定向 AI 静默入库",
+                                        summary = "关闭时即时弹出记账确认悬浮窗；开启后直接后台静默入账",
+                                        checked = xiaoAiFallbackSilent,
+                                        onCheckedChange = {
+                                            xiaoAiFallbackSilent = it
+                                            XiaoAiHookConfig.setFallbackAiSilent(context, it)
+                                        }
+                                    )
+                                }
                             }
                         }
                         SuperSwitch(

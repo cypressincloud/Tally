@@ -1860,6 +1860,9 @@ public class BackupManager {
         if (restoreDepth.get() > 0) return;
 
         final Context appCtx = context.getApplicationContext();
+        if (com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(appCtx)) {
+            return; // 纯本地模式下禁止 WebDAV 自动联网上传
+        }
         if (com.example.budgetapp.util.DemoModeManager.isDemoMode(appCtx)) {
             return; // 演示模式下禁止自动上传，避免覆盖云端真实备份
         }
@@ -1889,6 +1892,9 @@ public class BackupManager {
         if (restoreDepth.get() > 0) return;
 
         final Context appCtx = context.getApplicationContext();
+        if (com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(appCtx)) {
+            return; // 纯本地模式下禁止 WebDAV 自动联网上传
+        }
         if (com.example.budgetapp.util.DemoModeManager.isDemoMode(appCtx)) {
             return;
         }

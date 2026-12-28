@@ -41,10 +41,14 @@ class MiuixQuickBarWidget : AppWidgetProvider() {
                         R.id.btn_bar_add,
                         MiuixWidgetEngine.openQuickRecordIntent(context, 6002)
                     )
-                    views.setOnClickPendingIntent(
-                        R.id.btn_bar_ai,
-                        MiuixWidgetEngine.openAiChatIntent(context, 6003)
-                    )
+                    val isLocalOnly = com.example.budgetapp.util.LocalOnlyModeManager.isEnabled(context)
+                    views.setViewVisibility(R.id.btn_bar_ai, if (isLocalOnly) android.view.View.GONE else android.view.View.VISIBLE)
+                    if (!isLocalOnly) {
+                        views.setOnClickPendingIntent(
+                            R.id.btn_bar_ai,
+                            MiuixWidgetEngine.openAiChatIntent(context, 6003)
+                        )
+                    }
                     views.setOnClickPendingIntent(
                         R.id.btn_bar_report,
                         MiuixWidgetEngine.openFinancialReportIntent(context, 6004)

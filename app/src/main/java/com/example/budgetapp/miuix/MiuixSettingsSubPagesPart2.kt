@@ -386,18 +386,21 @@ internal fun MiuixCurrencySettingsScreen(onBack: () -> Unit) {
                                 prefs.edit().putBoolean("enable_currency", it).apply()
                             }
                         )
-                        SuperSwitch(
-                            title = "统一货币汇总模式",
-                            summary = "总资产与跨币种转账将按汇率自动换算",
-                            checked = singleCurrency,
-                            onCheckedChange = {
-                                singleCurrency = it
-                                prefs.edit().putBoolean("single_currency_mode", it).apply()
-                                if (it) {
-                                    Toast.makeText(context, "已开启统一货币模式，总资产将按汇率转换", Toast.LENGTH_SHORT).show()
+                        val localOnlyMode = com.example.budgetapp.util.LocalOnlyModeManager.isLocalOnly
+                        if (!localOnlyMode) {
+                            SuperSwitch(
+                                title = "统一货币汇总模式",
+                                summary = "总资产与跨币种转账将按汇率自动换算",
+                                checked = singleCurrency,
+                                onCheckedChange = {
+                                    singleCurrency = it
+                                    prefs.edit().putBoolean("single_currency_mode", it).apply()
+                                    if (it) {
+                                        Toast.makeText(context, "已开启统一货币模式，总资产将按汇率转换", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
 

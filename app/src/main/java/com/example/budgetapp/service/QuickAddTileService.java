@@ -473,7 +473,14 @@ public class QuickAddTileService extends TileService {
                     return;
                 }
                 try {
-                    double finalAmount = Double.parseDouble(amountStr);
+                    Double evaluated = com.example.budgetapp.util.AmountExpressionHelper.evaluateOrNull(amountStr);
+                    if (evaluated == null || evaluated <= 0.0) {
+                        String msg = com.example.budgetapp.util.AmountExpressionHelper.hasDivisionByZero(amountStr)
+                                ? "除数不能为 0" : "请输入有效金额";
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    double finalAmount = evaluated;
                     String finalNote = com.example.budgetapp.miuix.MiuixQuickOverlayController.formatNoteTimestamp(selectedTime[0]);
                     String finalRemark = etRemark.getText().toString().trim();
 

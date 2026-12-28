@@ -463,12 +463,15 @@ public final class FloatingConfirmWindowHelper {
                 }
                 double finalAmount;
                 try {
-                    finalAmount = Double.parseDouble(amountStr);
-                    if (finalAmount <= 0) {
+                    Double evaluated = com.example.budgetapp.util.AmountExpressionHelper.evaluateOrNull(amountStr);
+                    if (evaluated == null || evaluated <= 0) {
                         HapticUtils.reject(v);
-                        Toast.makeText(appCtx, "金额必须大于 0", Toast.LENGTH_SHORT).show();
+                        String msg = com.example.budgetapp.util.AmountExpressionHelper.hasDivisionByZero(amountStr)
+                                ? "除数不能为 0" : "金额必须大于 0";
+                        Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    finalAmount = evaluated;
                 } catch (Exception e) {
                     HapticUtils.reject(v);
                     Toast.makeText(appCtx, "金额格式不正确", Toast.LENGTH_SHORT).show();
