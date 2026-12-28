@@ -29,7 +29,7 @@ public final class AiPrivacySanitizer {
             "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
     );
 
-    // 转账抓屏模式："待张三13800138000确认收款" / "待张三确认收款"
+    // 转账抓屏模式："待张三13800138000确认收款" / "待李四确认收款"
     private static final Pattern WAIT_RECEIVE_PATTERN = Pattern.compile("待[^\\s,，。；;]{1,24}?确认收款");
 
     // 括号内脱敏人名后缀："(**侠)"、"（**运）"
