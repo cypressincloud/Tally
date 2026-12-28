@@ -1780,8 +1780,10 @@ class MiuixStatsPage(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
+                        val isMasked = PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "-%s%.2f", currencySymbol, tx.effectiveAmount),
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "-%s%.2f", currencySymbol, tx.effectiveAmount),
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = expenseGreen
@@ -1820,8 +1822,10 @@ class MiuixStatsPage(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val isMasked = PrivacyMaskManager.isMasked
                             Text(
-                                text = String.format(Locale.CHINA, "%d 次 · %s%.2f", place.count, currencySymbol, place.total),
+                                text = if (isMasked) "${place.count} 次 · ${PrivacyMaskManager.MASK_TEXT}"
+                                else String.format(Locale.CHINA, "%d 次 · %s%.2f", place.count, currencySymbol, place.total),
                                 fontSize = 12.5.sp,
                                 color = colors.onSurfaceVariantSummary
                             )
@@ -1893,8 +1897,10 @@ class MiuixStatsPage(
                                 color = colors.onSurfaceVariantSummary
                             )
                         }
+                        val isMasked = PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", currencySymbol, item.total),
+                            text = if (isMasked) PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", currencySymbol, item.total),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = expenseGreen
@@ -1939,14 +1945,19 @@ class MiuixStatsPage(
                                     fontSize = 13.sp,
                                     color = colors.onSurface
                                 )
+                                val isMasked = PrivacyMaskManager.isMasked
                                 Text(
-                                    text = String.format(
-                                        Locale.CHINA,
-                                        "%s%.2f (%.0f%%)",
-                                        currencySymbol,
-                                        amt,
-                                        ratio * 100f
-                                    ),
+                                    text = if (isMasked) {
+                                        String.format(Locale.CHINA, "%s (%.0f%%)", PrivacyMaskManager.MASK_TEXT, ratio * 100f)
+                                    } else {
+                                        String.format(
+                                            Locale.CHINA,
+                                            "%s%.2f (%.0f%%)",
+                                            currencySymbol,
+                                            amt,
+                                            ratio * 100f
+                                        )
+                                    },
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.onSurfaceVariantSummary
@@ -2000,6 +2011,7 @@ class MiuixStatsPage(
                 )
             }
         ) {
+            val isMasked = PrivacyMaskManager.isMasked
             // 1. 顶部三栏色块：支出(绿) / 收入(红) / 结余(主题蓝) 一眼看清
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2007,19 +2019,19 @@ class MiuixStatsPage(
             ) {
                 SummaryHighlightChip(
                     label = "累计支出",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalExpense),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalExpense),
                     accent = expenseGreen,
                     modifier = Modifier.weight(1f)
                 )
                 SummaryHighlightChip(
                     label = "累计收入",
-                    value = String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalIncome),
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, model.totalIncome),
                     accent = incomeRed,
                     modifier = Modifier.weight(1f)
                 )
                 SummaryHighlightChip(
                     label = balanceTagText,
-                    value = String.format(
+                    value = if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(
                         Locale.CHINA,
                         "%s%s%.2f",
                         if (balance > 0.004) "+" else "",
@@ -2047,7 +2059,7 @@ class MiuixStatsPage(
                                 }
                                 append("，共 ")
                                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = expenseGreen)) {
-                                    append(String.format(Locale.CHINA, "%s%.2f", currencySymbol, cat.amount))
+                                    append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, cat.amount))
                                 }
                                 append("（占 ")
                                 withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = expenseGreen)) {
@@ -2069,7 +2081,7 @@ class MiuixStatsPage(
                             }
                             append("，共 ")
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = incomeRed)) {
-                                append(String.format(Locale.CHINA, "%s%.2f", currencySymbol, topIncCat.amount))
+                                append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "%s%.2f", currencySymbol, topIncCat.amount))
                             }
                             append("（占 ")
                             withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = incomeRed)) {
@@ -2090,7 +2102,7 @@ class MiuixStatsPage(
                             }
                             append("，累计 ")
                             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = primaryBlue)) {
-                                append(String.format(Locale.CHINA, "+%s%.2f", currencySymbol, model.overtimeTotal))
+                                append(if (isMasked) PrivacyMaskManager.MASK_TEXT else String.format(Locale.CHINA, "+%s%.2f", currencySymbol, model.overtimeTotal))
                             }
                         }
                     )

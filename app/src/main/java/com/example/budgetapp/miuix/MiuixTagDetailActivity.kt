@@ -246,9 +246,11 @@ private fun MiuixTagDetailScreen(
                             }
                         }
 
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", sym, totalExpense),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", sym, totalExpense),
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = expenseColor
@@ -265,7 +267,9 @@ private fun MiuixTagDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "共 ${taggedList.size} 笔" + if (totalIncome > 0.004) " · 收入 ${String.format(Locale.CHINA, "%s%.2f", sym, totalIncome)}" else "",
+                                text = "共 ${taggedList.size} 笔" + if (totalIncome > 0.004) {
+                                    if (isMasked) " · 收入 ****" else " · 收入 ${String.format(Locale.CHINA, "%s%.2f", sym, totalIncome)}"
+                                } else "",
                                 fontSize = 12.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
@@ -307,8 +311,10 @@ private fun MiuixTagDetailScreen(
                                             fontSize = 13.sp,
                                             color = MiuixTheme.colorScheme.onSurface
                                         )
+                                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                         Text(
-                                            text = String.format(Locale.CHINA, "%s%.2f (%.1f%%)", sym, sum, ratio * 100f),
+                                            text = if (isMasked) String.format(Locale.CHINA, "**** (%.1f%%)", ratio * 100f)
+                                            else String.format(Locale.CHINA, "%s%.2f (%.1f%%)", sym, sum, ratio * 100f),
                                             fontSize = 12.5.sp,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                         )
@@ -401,8 +407,10 @@ private fun MiuixTagDetailScreen(
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(horizontalAlignment = Alignment.End) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Text(
-                                    text = String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, shownAmt),
+                                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                    else String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, shownAmt),
                                     fontSize = 15.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = amtColor

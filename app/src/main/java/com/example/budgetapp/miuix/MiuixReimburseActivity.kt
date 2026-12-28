@@ -187,8 +187,10 @@ private fun MiuixReimburseScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                         Spacer(Modifier.height(6.dp))
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", sym, totalPendingAmount),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", sym, totalPendingAmount),
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (totalPendingAmount > 0.004) amber else green
@@ -205,7 +207,8 @@ private fun MiuixReimburseScreen(
                             )
                             ReimburseStatCell(
                                 label = "累计已抵扣",
-                                value = String.format(Locale.CHINA, "%s%.2f", sym, totalReimbursedAmount),
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else String.format(Locale.CHINA, "%s%.2f", sym, totalReimbursedAmount),
                                 modifier = Modifier.weight(1f)
                             )
                             ReimburseStatCell(
@@ -425,6 +428,7 @@ private fun ReimburseBillCard(
             )
 
             Spacer(Modifier.height(12.dp))
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -432,14 +436,14 @@ private fun ReimburseBillCard(
             ) {
                 Column {
                     Text(
-                        text = String.format(Locale.CHINA, "原支出 %s%.2f", sym, tx.amount),
+                        text = if (isMasked) "原支出 ****" else String.format(Locale.CHINA, "原支出 %s%.2f", sym, tx.amount),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     if (tx.hasReimbursement()) {
                         val destHint = if (!reimburseAssetName.isNullOrBlank()) " → $reimburseAssetName" else ""
                         Text(
-                            text = String.format(Locale.CHINA, "已抵扣 %s%.2f%s", sym, tx.reimbursedAmount, destHint),
+                            text = if (isMasked) "已抵扣 ****$destHint" else String.format(Locale.CHINA, "已抵扣 %s%.2f%s", sym, tx.reimbursedAmount, destHint),
                             fontSize = 12.sp,
                             color = primary
                         )
@@ -452,7 +456,8 @@ private fun ReimburseBillCard(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Text(
-                        text = String.format(Locale.CHINA, "%s%.2f", sym, if (isPending) remaining else tx.effectiveAmount),
+                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                        else String.format(Locale.CHINA, "%s%.2f", sym, if (isPending) remaining else tx.effectiveAmount),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isPending) amber else MiuixTheme.colorScheme.onSurface

@@ -647,9 +647,12 @@ private fun CreditBillingReminderCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            if (acc.amount > 0.005) "当前待还 $sym${String.format(Locale.US, "%.2f", acc.amount)}"
-                            else "当前已结清",
+                            if (acc.amount > 0.005) {
+                                if (isMasked) "当前待还 ${com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT}"
+                                else "当前待还 $sym${String.format(Locale.US, "%.2f", acc.amount)}"
+                            } else "当前已结清",
                             color = colors.onSurfaceVariantSummary,
                             fontSize = 12.5.sp
                         )
@@ -729,8 +732,13 @@ private fun DailyBudgetCard(
                     fontSize = 13.sp
                 )
             } else {
+                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 val statusColor = if (budget.exceeded) FinanceColors.incomeRed else FinanceColors.expenseGreen
-                val amounts = String.format(Locale.getDefault(), "已用 %.2f / 日预算 %.2f", budget.spent, budget.limit)
+                val amounts = if (isMasked) {
+                    "已用 **** / 日预算 ****"
+                } else {
+                    String.format(Locale.getDefault(), "已用 %.2f / 日预算 %.2f", budget.spent, budget.limit)
+                }
                 Text(amounts, color = colors.onSurfaceVariantSummary, fontSize = 13.sp)
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
@@ -740,7 +748,7 @@ private fun DailyBudgetCard(
                 )
                 val status = if (budget.exceeded) "已超支" else "剩余"
                 Text(
-                    String.format(Locale.getDefault(), "%s %.2f", status, abs(budget.limit - budget.spent)),
+                    if (isMasked) "$status ****" else String.format(Locale.getDefault(), "%s %.2f", status, abs(budget.limit - budget.spent)),
                     color = statusColor,
                     fontSize = 13.sp
                 )

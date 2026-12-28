@@ -393,6 +393,7 @@ private fun MiuixFinancialReportScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "总净支出",
@@ -401,7 +402,8 @@ private fun MiuixFinancialReportScreen(
                                     )
                                     Spacer(Modifier.height(3.dp))
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", sym, cur.totalExpense),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", sym, cur.totalExpense),
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = expenseColor
@@ -423,7 +425,8 @@ private fun MiuixFinancialReportScreen(
                                     )
                                     Spacer(Modifier.height(3.dp))
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", sym, cur.totalIncome),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", sym, cur.totalIncome),
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = incomeColor
@@ -446,8 +449,9 @@ private fun MiuixFinancialReportScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Text(
-                                    text = String.format(Locale.CHINA, "净结余 %s%+.2f", sym, cur.netBalance),
+                                    text = if (isMasked) "净结余 ****" else String.format(Locale.CHINA, "净结余 %s%+.2f", sym, cur.netBalance),
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (cur.netBalance >= 0) incomeColor else expenseColor
@@ -512,8 +516,10 @@ private fun MiuixFinancialReportScreen(
                                                 fontWeight = FontWeight.Medium,
                                                 color = MiuixTheme.colorScheme.onSurface
                                             )
+                                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                             Text(
-                                                text = String.format(Locale.CHINA, "%s%.2f (%.1f%%)", sym, cat.amount, cat.ratio * 100f),
+                                                text = if (isMasked) String.format(Locale.CHINA, "**** (%.1f%%)", cat.ratio * 100f)
+                                                else String.format(Locale.CHINA, "%s%.2f (%.1f%%)", sym, cat.amount, cat.ratio * 100f),
                                                 fontSize = 12.5.sp,
                                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             )
@@ -551,16 +557,20 @@ private fun MiuixFinancialReportScreen(
                                 cur.maxSingleExpense?.let { max ->
                                     HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
                                     val remarkPart = if (max.remark.isNotEmpty()) "（${max.remark}）" else ""
+                                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                     Text(
-                                        text = "单笔最大：${max.dateLabel} · ${max.category}$remarkPart ${String.format(Locale.CHINA, "%s%.2f", sym, max.amount)}",
+                                        text = if (isMasked) "单笔最大：${max.dateLabel} · ${max.category}$remarkPart ****"
+                                        else "单笔最大：${max.dateLabel} · ${max.category}$remarkPart ${String.format(Locale.CHINA, "%s%.2f", sym, max.amount)}",
                                         fontSize = 12.5.sp,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
                                 }
 
                                 if (cur.totalReimbursedInPeriod > 0.004) {
+                                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                     Text(
-                                        text = "已自动扣除本周期报销 / 退款抵扣 ${String.format(Locale.CHINA, "%s%.2f", sym, cur.totalReimbursedInPeriod)}",
+                                        text = if (isMasked) "已自动扣除本周期报销 / 退款抵扣 ****"
+                                        else "已自动扣除本周期报销 / 退款抵扣 ${String.format(Locale.CHINA, "%s%.2f", sym, cur.totalReimbursedInPeriod)}",
                                         fontSize = 12.sp,
                                         color = MiuixTheme.colorScheme.primary
                                     )
@@ -611,10 +621,12 @@ private fun MiuixFinancialReportScreen(
                                     value = cur.peakDayOfWeek,
                                     modifier = Modifier.weight(1f)
                                 )
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 ReportHabitPill(
                                     label = "单日最高消费",
                                     value = cur.highestSpendDay?.let {
-                                        "${it.dateLabel} ${String.format(Locale.CHINA, "%s%.0f", sym, it.amount)}"
+                                        if (isMasked) "${it.dateLabel} ****"
+                                        else "${it.dateLabel} ${String.format(Locale.CHINA, "%s%.0f", sym, it.amount)}"
                                     } ?: "暂无",
                                     modifier = Modifier.weight(1f)
                                 )
@@ -641,8 +653,10 @@ private fun MiuixFinancialReportScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                         Text(
-                                            text = "${p.count} 次 · ${String.format(Locale.CHINA, "%s%.2f", sym, p.amount)}",
+                                            text = if (isMasked) "${p.count} 次 · ****"
+                                            else "${p.count} 次 · ${String.format(Locale.CHINA, "%s%.2f", sym, p.amount)}",
                                             fontSize = 12.5.sp,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                         )
@@ -665,8 +679,10 @@ private fun MiuixFinancialReportScreen(
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.primary
                                     )
+                                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                     Text(
-                                        text = "${topTag.count} 笔 · ${String.format(Locale.CHINA, "%s%.2f", sym, topTag.amount)} ›",
+                                        text = if (isMasked) "${topTag.count} 笔 · **** ›"
+                                        else "${topTag.count} 笔 · ${String.format(Locale.CHINA, "%s%.2f", sym, topTag.amount)} ›",
                                         fontSize = 12.5.sp,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
@@ -692,6 +708,7 @@ private fun MiuixFinancialReportScreen(
                                 color = MiuixTheme.colorScheme.onSurface
                             )
 
+                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -700,7 +717,8 @@ private fun MiuixFinancialReportScreen(
                                     Text("当前净资产", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", sym, cur.netWorth),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", sym, cur.netWorth),
                                         fontSize = 15.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MiuixTheme.colorScheme.primary
@@ -710,7 +728,8 @@ private fun MiuixFinancialReportScreen(
                                     Text("待报销余额", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", sym, cur.pendingReimburseTotal),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", sym, cur.pendingReimburseTotal),
                                         fontSize = 15.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (cur.pendingReimburseCount > 0) amberColor else MiuixTheme.colorScheme.onSurface
@@ -720,7 +739,8 @@ private fun MiuixFinancialReportScreen(
                                     Text("大件日均 (${cur.activeBigItemCount}件)", fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f/天", sym, cur.activeBigItemDailyCost),
+                                        text = if (isMasked) "****/天"
+                                        else String.format(Locale.CHINA, "%s%.2f/天", sym, cur.activeBigItemDailyCost),
                                         fontSize = 15.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MiuixTheme.colorScheme.onSurface
@@ -731,7 +751,8 @@ private fun MiuixFinancialReportScreen(
                             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
                             Text(
                                 text = if (cur.upcomingFixedExpense > 0.004) {
-                                    "下月已知固定支出 / 待还约 ${String.format(Locale.CHINA, "%s%.0f", sym, cur.upcomingFixedExpense)}，建议提前预留资金"
+                                    if (isMasked) "下月已知固定支出 / 待还约 ****，建议提前预留资金"
+                                    else "下月已知固定支出 / 待还约 ${String.format(Locale.CHINA, "%s%.0f", sym, cur.upcomingFixedExpense)}，建议提前预留资金"
                                 } else {
                                     "下月暂无已知固定扣款或信用待还账单"
                                 },

@@ -281,22 +281,26 @@ private fun MiuixDateDetailScreen(
                         val summarySymbol = remember(detailPrefs, isCurrencyEnabled) {
                             if (isCurrencyEnabled) (detailPrefs.getString("default_currency_symbol", "¥") ?: "¥") else ""
                         }
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Row(modifier = Modifier.fillMaxWidth()) {
                             SummaryStatColumn(
                                 label = "支出",
-                                value = String.format(Locale.CHINA, "-%s%.2f", summarySymbol, dayExpense),
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else String.format(Locale.CHINA, "-%s%.2f", summarySymbol, dayExpense),
                                 valueColor = expenseColor,
                                 modifier = Modifier.weight(1f)
                             )
                             SummaryStatColumn(
                                 label = "收入",
-                                value = String.format(Locale.CHINA, "+%s%.2f", summarySymbol, dayIncome),
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else String.format(Locale.CHINA, "+%s%.2f", summarySymbol, dayIncome),
                                 valueColor = incomeColor,
                                 modifier = Modifier.weight(1f)
                             )
                             SummaryStatColumn(
                                 label = "结余",
-                                value = String.format(
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else String.format(
                                     Locale.CHINA,
                                     "%s%s%.2f",
                                     if (dayBalance >= 0) "+" else "-",
@@ -625,8 +629,9 @@ private fun MiuixTransactionListRow(
                 }
                 if (isTransfer && tx.transferFee > 0.004) {
                     Spacer(modifier = Modifier.width(6.dp))
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "手续费 %s%.2f", symbol, tx.transferFee),
+                        text = if (isMasked) "手续费 ****" else String.format(Locale.CHINA, "手续费 %s%.2f", symbol, tx.transferFee),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.primary,
@@ -696,15 +701,18 @@ private fun MiuixTransactionListRow(
             MiuixTheme.colorScheme.onSurfaceVariantSummary
         } else amountColor
         Column(horizontalAlignment = Alignment.End) {
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             Text(
-                text = String.format(Locale.CHINA, "%s%s%.2f", effectivePrefix, symbol, shownAmount),
+                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                else String.format(Locale.CHINA, "%s%s%.2f", effectivePrefix, symbol, shownAmount),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = effectiveAmountColor
             )
             if (tx.hasReimbursement()) {
                 Text(
-                    text = String.format(Locale.CHINA, "原 %s%.2f · 已抵 %s%.2f", symbol, tx.amount, symbol, tx.reimbursedAmount),
+                    text = if (isMasked) "原 **** · 已抵 ****"
+                    else String.format(Locale.CHINA, "原 %s%.2f · 已抵 %s%.2f", symbol, tx.amount, symbol, tx.reimbursedAmount),
                     fontSize = 10.5.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )

@@ -144,12 +144,15 @@ class MiuixLedgerManagerActivity : ComponentActivity() {
 private val amountFormatter = DecimalFormat("#,##0.##")
 
 private fun formatSummaryLine(currency: String, expense: Double, income: Double, count: Int): String {
+    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
     return if (count <= 0) {
         "暂无账单 · 共 0 笔"
     } else if (expense > 0.0 || income <= 0.0) {
-        "累计支出 $currency${amountFormatter.format(expense)} · 共 $count 笔"
+        if (isMasked) "累计支出 **** · 共 $count 笔"
+        else "累计支出 $currency${amountFormatter.format(expense)} · 共 $count 笔"
     } else {
-        "累计收入 $currency${amountFormatter.format(income)} · 共 $count 笔"
+        if (isMasked) "累计收入 **** · 共 $count 笔"
+        else "累计收入 $currency${amountFormatter.format(income)} · 共 $count 笔"
     }
 }
 

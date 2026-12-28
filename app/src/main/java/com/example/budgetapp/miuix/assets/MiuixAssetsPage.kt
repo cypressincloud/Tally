@@ -929,21 +929,38 @@ class MiuixAssetsPage(
             }
         }
 
-        val infoText = String.format(
-            Locale.CHINA,
-            "%s (%s | %s)\n本金: %s%.2f\n存入: %s | 结算: %s\n周期: %d个月 | 年化: %.2f%%\n预计结算: %s%.2f",
-            item.name.orEmpty(),
-            typeStr,
-            interestModeStr,
-            symbol,
-            item.amount,
-            depositStr,
-            settlementStr,
-            item.durationMonths,
-            item.interestRate,
-            symbol,
-            item.expectedReturn
-        )
+        val isMasked = PrivacyMaskManager.isMasked
+        val infoText = if (isMasked) {
+            String.format(
+                Locale.CHINA,
+                "%s (%s | %s)\n本金: %s\n存入: %s | 结算: %s\n周期: %d个月 | 年化: %.2f%%\n预计结算: %s",
+                item.name.orEmpty(),
+                typeStr,
+                interestModeStr,
+                PrivacyMaskManager.MASK_TEXT,
+                depositStr,
+                settlementStr,
+                item.durationMonths,
+                item.interestRate,
+                PrivacyMaskManager.MASK_TEXT
+            )
+        } else {
+            String.format(
+                Locale.CHINA,
+                "%s (%s | %s)\n本金: %s%.2f\n存入: %s | 结算: %s\n周期: %d个月 | 年化: %.2f%%\n预计结算: %s%.2f",
+                item.name.orEmpty(),
+                typeStr,
+                interestModeStr,
+                symbol,
+                item.amount,
+                depositStr,
+                settlementStr,
+                item.durationMonths,
+                item.interestRate,
+                symbol,
+                item.expectedReturn
+            )
+        }
 
         val customColorArgb = resolveCustomColorArgb(item)
         val hasHighlight = isDefault || customColorArgb != null

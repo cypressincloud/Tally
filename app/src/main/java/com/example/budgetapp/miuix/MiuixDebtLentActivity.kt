@@ -364,8 +364,10 @@ private fun DebtLentOverviewScreen(
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = "$totalSym${String.format(Locale.US, "%.2f", totalRemaining)}",
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else "$totalSym${String.format(Locale.US, "%.2f", totalRemaining)}",
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = pendingColor,
@@ -495,6 +497,7 @@ private fun DebtLentOverviewScreen(
                                 }
                             }
 
+                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                             // 核心剩余金额
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -508,7 +511,8 @@ private fun DebtLentOverviewScreen(
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
                                     Text(
-                                        text = "$sym${String.format(Locale.US, "%.2f", item.remaining)}",
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else "$sym${String.format(Locale.US, "%.2f", item.remaining)}",
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (item.isSettled) settledColor else pendingColor,
@@ -517,7 +521,10 @@ private fun DebtLentOverviewScreen(
                                 }
                                 if (item.settledAmount > 0.005 || isInstallment) {
                                     Text(
-                                        text = if (isInstallment) {
+                                        text = if (isMasked) {
+                                            if (isInstallment) "每期 ****"
+                                            else "${if (isLiability) "已还" else "已收回"} ****"
+                                        } else if (isInstallment) {
                                             "每期 $sym${String.format(Locale.US, "%.2f", acc.installmentAmount)}"
                                         } else {
                                             "${if (isLiability) "已还" else "已收回"} $sym${String.format(Locale.US, "%.2f", item.settledAmount)}"
@@ -561,10 +568,17 @@ private fun DebtLentOverviewScreen(
                                         color = highlightColor
                                     )
                                     val detailLine = buildString {
-                                        append("本期应还 $sym${String.format(Locale.US, "%.2f", billingSummary.statementDue)}")
-                                        append(" · 下期未出 $sym${String.format(Locale.US, "%.2f", billingSummary.unbilledAmount)}")
-                                        if (billingSummary.creditLimit > 0.0) {
-                                            append(" · 可用 $sym${String.format(Locale.US, "%.2f", billingSummary.availableCredit)}")
+                                        if (isMasked) {
+                                            append("本期应还 **** · 下期未出 ****")
+                                            if (billingSummary.creditLimit > 0.0) {
+                                                append(" · 可用 ****")
+                                            }
+                                        } else {
+                                            append("本期应还 $sym${String.format(Locale.US, "%.2f", billingSummary.statementDue)}")
+                                            append(" · 下期未出 $sym${String.format(Locale.US, "%.2f", billingSummary.unbilledAmount)}")
+                                            if (billingSummary.creditLimit > 0.0) {
+                                                append(" · 可用 $sym${String.format(Locale.US, "%.2f", billingSummary.availableCredit)}")
+                                            }
                                         }
                                     }
                                     Text(
@@ -772,8 +786,10 @@ private fun DebtLentDetailScreen(
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = "$sym${String.format(Locale.US, "%.2f", stats.remaining)}",
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else "$sym${String.format(Locale.US, "%.2f", stats.remaining)}",
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isLiability) expenseColor else incomeColor,
@@ -785,11 +801,13 @@ private fun DebtLentDetailScreen(
                         ) {
                             SummaryStatItem(
                                 label = if (isInstallment) "分期总额" else if (isLiability) "累计待还+已还" else "累计借出",
-                                value = "$sym${String.format(Locale.US, "%.2f", stats.remaining + stats.settledAmount)}"
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else "$sym${String.format(Locale.US, "%.2f", stats.remaining + stats.settledAmount)}"
                             )
                             SummaryStatItem(
                                 label = if (isLiability) "累计已还" else "累计收回",
-                                value = "$sym${String.format(Locale.US, "%.2f", stats.settledAmount)}"
+                                value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else "$sym${String.format(Locale.US, "%.2f", stats.settledAmount)}"
                             )
                             SummaryStatItem(
                                 label = "关联账单",
@@ -933,8 +951,10 @@ private fun DebtLentDetailScreen(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
+                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                             Text(
-                                text = "$amountPrefix$txSym${String.format(Locale.US, "%.2f", abs(tx.amount))}",
+                                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else "$amountPrefix$txSym${String.format(Locale.US, "%.2f", abs(tx.amount))}",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = amountColor,

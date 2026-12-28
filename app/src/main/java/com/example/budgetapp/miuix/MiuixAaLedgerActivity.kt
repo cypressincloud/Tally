@@ -583,8 +583,10 @@ private fun AaOverviewCard(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = "$currency${AaSplitCalculator.formatCents(totalCents)}",
+                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                        else "$currency${AaSplitCalculator.formatCents(totalCents)}",
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = MiuixTheme.colorScheme.onSurface
@@ -620,6 +622,7 @@ private fun AaOverviewCard(
                 )
             }
 
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             // 我的实付 / 应摊 / 净额三栏
             Row(
                 modifier = Modifier
@@ -631,12 +634,14 @@ private fun AaOverviewCard(
             ) {
                 OverviewMetricColumn(
                     label = "${myNickname}垫付",
-                    value = "$currency${AaSplitCalculator.formatCents(myPaidCents)}",
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else "$currency${AaSplitCalculator.formatCents(myPaidCents)}",
                     valueColor = MiuixTheme.colorScheme.onSurface
                 )
                 OverviewMetricColumn(
                     label = "个人应摊",
-                    value = "$currency${AaSplitCalculator.formatCents(myShareCents)}",
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else "$currency${AaSplitCalculator.formatCents(myShareCents)}",
                     valueColor = MiuixTheme.colorScheme.onSurface
                 )
                 val netLabel = when {
@@ -651,7 +656,8 @@ private fun AaOverviewCard(
                 }
                 OverviewMetricColumn(
                     label = netLabel,
-                    value = "$currency${AaSplitCalculator.formatCents(kotlin.math.abs(myNetCents))}",
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else "$currency${AaSplitCalculator.formatCents(kotlin.math.abs(myNetCents))}",
                     valueColor = netColor
                 )
             }
@@ -839,15 +845,25 @@ private fun AaExpenseCard(
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
+                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 Text(
-                    text = "$currency${AaSplitCalculator.formatCents(expense.totalAmount)}",
+                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else "$currency${AaSplitCalculator.formatCents(expense.totalAmount)}",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+                val maskedPerspectiveLabel = if (isMasked) {
+                    when (perspective.type) {
+                        AaSplitCalculator.PerspectiveType.RECEIVABLE -> "应收 ****"
+                        AaSplitCalculator.PerspectiveType.PAYABLE -> "应付 ****"
+                        AaSplitCalculator.PerspectiveType.SELF_PAID -> "自付"
+                        AaSplitCalculator.PerspectiveType.NOT_INVOLVED -> "未参与"
+                    }
+                } else perspective.label
                 Text(
-                    text = perspective.label,
+                    text = maskedPerspectiveLabel,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = perspectiveColor,
@@ -1265,18 +1281,20 @@ private fun AaSettlementDialog(
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             // 1. 成员净余额明细
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "成员收支汇总（总支出 $currency${AaSplitCalculator.formatCents(settlement.totalExpenseCents)}）",
+                    text = if (isMasked) "成员收支汇总（总支出 ****）"
+                    else "成员收支汇总（总支出 $currency${AaSplitCalculator.formatCents(settlement.totalExpenseCents)}）",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
                 settlement.memberBalances.forEach { mb ->
                     val netText = when {
-                        mb.netBalanceCents > 0L -> "应收 $currency${AaSplitCalculator.formatCents(mb.netBalanceCents)}"
-                        mb.netBalanceCents < 0L -> "应付 $currency${AaSplitCalculator.formatCents(-mb.netBalanceCents)}"
+                        mb.netBalanceCents > 0L -> if (isMasked) "应收 ****" else "应收 $currency${AaSplitCalculator.formatCents(mb.netBalanceCents)}"
+                        mb.netBalanceCents < 0L -> if (isMasked) "应付 ****" else "应付 $currency${AaSplitCalculator.formatCents(-mb.netBalanceCents)}"
                         else -> "已结平"
                     }
                     val netColor = when {
@@ -1303,7 +1321,8 @@ private fun AaSettlementDialog(
                                 color = MiuixTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "垫付 $currency${AaSplitCalculator.formatCents(mb.paidCents)} · 应摊 $currency${AaSplitCalculator.formatCents(mb.shareCents)}",
+                                text = if (isMasked) "垫付 **** · 应摊 ****"
+                                else "垫付 $currency${AaSplitCalculator.formatCents(mb.paidCents)} · 应摊 $currency${AaSplitCalculator.formatCents(mb.shareCents)}",
                                 fontSize = 11.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
@@ -1355,7 +1374,8 @@ private fun AaSettlementDialog(
                                 color = MiuixTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "$currency${AaSplitCalculator.formatCents(tr.amountCents)}",
+                                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else "$currency${AaSplitCalculator.formatCents(tr.amountCents)}",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MiuixTheme.colorScheme.primary

@@ -353,10 +353,12 @@ private fun CalendarDay(
         billHighlightColor != null -> "账单"
         else -> ""
     }
+    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
     val secondary = when {
         !showAmount && creditTagText.isNotEmpty() -> creditTagText
         !showAmount -> lunar
         filter == 4 -> String.format(Locale.US, "%.1fh", amount)
+        isMasked -> com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
         else -> String.format(Locale.US, "%.2f", amount).let { if (it.length <= 6) it else it.substringBefore('.') }
     }
     val primaryColor = when {

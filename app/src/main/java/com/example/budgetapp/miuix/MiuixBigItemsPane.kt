@@ -378,8 +378,10 @@ fun MiuixBigItemsPane(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Row(verticalAlignment = Alignment.Bottom) {
+                                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", sym, totalDailyCost),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", sym, totalDailyCost),
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MiuixTheme.colorScheme.primary
@@ -394,6 +396,7 @@ fun MiuixBigItemsPane(
                                 }
                             }
                             Column(horizontalAlignment = Alignment.End) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Text(
                                     text = "在用总投入",
                                     fontSize = 11.5.sp,
@@ -401,7 +404,8 @@ fun MiuixBigItemsPane(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = String.format(Locale.CHINA, "%s%.0f", sym, totalActiveInvest),
+                                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                    else String.format(Locale.CHINA, "%s%.0f", sym, totalActiveInvest),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MiuixTheme.colorScheme.onSurface
@@ -579,7 +583,14 @@ private fun BigItemCard(
                     }
 
                     Spacer(Modifier.height(4.dp))
-                    val subLine = if (item.status == BigItem.STATUS_RESOLD && item.resalePrice > 0.004) {
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
+                    val subLine = if (isMasked) {
+                        if (item.status == BigItem.STATUS_RESOLD && item.resalePrice > 0.004) {
+                            "净 **** (回血 ****) · 已用 $usedDays 天"
+                        } else {
+                            "购入 **** · 已用 $usedDays 天"
+                        }
+                    } else if (item.status == BigItem.STATUS_RESOLD && item.resalePrice > 0.004) {
                         String.format(Locale.CHINA, "净 %s%.0f (回血 %s%.0f) · 已用 %d 天", sym, netCost, sym, item.resalePrice, usedDays)
                     } else {
                         String.format(Locale.CHINA, "购入 %s%.0f · 已用 %d 天", sym, item.purchasePrice, usedDays)
@@ -595,8 +606,9 @@ private fun BigItemCard(
 
                 Spacer(Modifier.width(12.dp))
                 Column(horizontalAlignment = Alignment.End) {
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "%s%.2f/天", sym, dailyCost),
+                        text = if (isMasked) "****/天" else String.format(Locale.CHINA, "%s%.2f/天", sym, dailyCost),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (item.status == BigItem.STATUS_ACTIVE) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface

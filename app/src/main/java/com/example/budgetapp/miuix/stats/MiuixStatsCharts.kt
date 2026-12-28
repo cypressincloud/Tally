@@ -166,18 +166,19 @@ internal fun StatsTrendLineChart(
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface
                     )
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "支 %s%.2f", currencySymbol, exp),
+                        text = if (isMasked) "支 ****" else String.format(Locale.CHINA, "支 %s%.2f", currencySymbol, exp),
                         fontSize = 11.5.sp,
                         color = expenseColor
                     )
                     Text(
-                        text = String.format(Locale.CHINA, "收 %s%.2f", currencySymbol, inc),
+                        text = if (isMasked) "收 ****" else String.format(Locale.CHINA, "收 %s%.2f", currencySymbol, inc),
                         fontSize = 11.5.sp,
                         color = incomeColor
                     )
                     Text(
-                        text = String.format(Locale.CHINA, "结 %s%.2f", currencySymbol, bal),
+                        text = if (isMasked) "结 ****" else String.format(Locale.CHINA, "结 %s%.2f", currencySymbol, bal),
                         fontSize = 11.5.sp,
                         color = balanceColor,
                         maxLines = 1,
@@ -461,13 +462,18 @@ internal fun StatsDonutPieSection(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 Text(
-                    text = String.format(
-                        Locale.CHINA,
-                        "%s%.2f",
-                        currencySymbol,
-                        activeSlice?.amount ?: totalAmount
-                    ),
+                    text = if (isMasked) {
+                        com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    } else {
+                        String.format(
+                            Locale.CHINA,
+                            "%s%.2f",
+                            currencySymbol,
+                            activeSlice?.amount ?: totalAmount
+                        )
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
@@ -530,8 +536,10 @@ internal fun StatsDonutPieSection(
                         color = colors.onSurfaceVariantSummary,
                         modifier = Modifier.padding(end = 10.dp)
                     )
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "%s%.2f", currencySymbol, slice.amount),
+                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                        else String.format(Locale.CHINA, "%s%.2f", currencySymbol, slice.amount),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurface

@@ -735,23 +735,27 @@ private fun EventHeroCard(data: EventReportModel, isDark: Boolean) {
                 )
             }
             HorizontalDivider(color = colors.dividerLine)
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 EventKpiColumn(
                     label = "总支出",
-                    value = String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.totalExpense),
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.totalExpense),
                     valueColor = expenseColor
                 )
                 EventKpiColumn(
                     label = "日均花费",
-                    value = String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.dailyAverage),
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.dailyAverage),
                     valueColor = colors.onSurface
                 )
                 EventKpiColumn(
                     label = if (data.isAaMode) "人均 (${data.memberCount}人)" else "笔均花费",
-                    value = String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.perPersonAverage),
+                    value = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, data.perPersonAverage),
                     valueColor = colors.primary
                 )
             }
@@ -809,8 +813,10 @@ private fun EventCategoryBreakdownCard(data: EventReportModel) {
                                 color = colors.onSurface
                             )
                         }
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f  %d%%", data.currencySymbol, cat.amount, pct),
+                            text = if (isMasked) "****  $pct%"
+                            else String.format(Locale.CHINA, "%s%.2f  %d%%", data.currencySymbol, cat.amount, pct),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface
@@ -874,8 +880,10 @@ private fun EventHighlightBillCard(top: EventHighlightBill, sym: String, isDark:
                 Text(text = sub, fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
             }
             Spacer(Modifier.width(12.dp))
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             Text(
-                text = String.format(Locale.CHINA, "%s%.2f", sym, top.amount),
+                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                else String.format(Locale.CHINA, "%s%.2f", sym, top.amount),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent
@@ -902,10 +910,11 @@ private fun EventAaSettlementCard(data: EventReportModel) {
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSurface
             )
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             data.members.forEach { m ->
                 val netStr = when {
-                    m.net > 0.004 -> String.format(Locale.CHINA, "应收 +%s%.2f", data.currencySymbol, m.net)
-                    m.net < -0.004 -> String.format(Locale.CHINA, "应付 -%s%.2f", data.currencySymbol, -m.net)
+                    m.net > 0.004 -> if (isMasked) "应收 ****" else String.format(Locale.CHINA, "应收 +%s%.2f", data.currencySymbol, m.net)
+                    m.net < -0.004 -> if (isMasked) "应付 ****" else String.format(Locale.CHINA, "应付 -%s%.2f", data.currencySymbol, -m.net)
                     else -> "已结平"
                 }
                 val netColor = when {
@@ -921,7 +930,7 @@ private fun EventAaSettlementCard(data: EventReportModel) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = m.nickname, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
                         Text(
-                            text = String.format(
+                            text = if (isMasked) "实付 **** · 应摊 ****" else String.format(
                                 Locale.CHINA,
                                 "实付 %s%.2f · 应摊 %s%.2f",
                                 data.currencySymbol, m.paid, data.currencySymbol, m.share
@@ -964,7 +973,8 @@ private fun EventAaSettlementCard(data: EventReportModel) {
                             color = colors.onSurface
                         )
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, tr.amount),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, tr.amount),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.primary
@@ -1023,8 +1033,10 @@ private fun EventTimelineCard(data: EventReportModel) {
                                 color = colors.onSurface
                             )
                         }
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, day.dayTotalExpense),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", data.currencySymbol, day.dayTotalExpense),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurfaceVariantSummary
@@ -1059,8 +1071,10 @@ private fun EventTimelineCard(data: EventReportModel) {
                                 Text(text = meta, fontSize = 11.5.sp, color = colors.onSurfaceVariantSummary)
                             }
                             Spacer(Modifier.width(8.dp))
+                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                             Text(
-                                text = String.format(
+                                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                else String.format(
                                     Locale.CHINA,
                                     "%s%s%.2f",
                                     if (item.isIncome) "+" else "",

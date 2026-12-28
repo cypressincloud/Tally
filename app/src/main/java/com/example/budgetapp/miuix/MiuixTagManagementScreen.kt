@@ -202,13 +202,14 @@ internal fun MiuixTagManagementScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.height(3.dp))
+                                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                     val statsText = buildString {
                                         append("${item.txCount} 笔账单")
                                         if (item.totalExpense > 0.005) {
-                                            append(" · 支出 $currencySymbol${String.format(Locale.CHINA, "%.2f", item.totalExpense)}")
+                                            append(if (isMasked) " · 支出 ****" else " · 支出 $currencySymbol${String.format(Locale.CHINA, "%.2f", item.totalExpense)}")
                                         }
                                         if (item.totalIncome > 0.005) {
-                                            append(" · 收入 $currencySymbol${String.format(Locale.CHINA, "%.2f", item.totalIncome)}")
+                                            append(if (isMasked) " · 收入 ****" else " · 收入 $currencySymbol${String.format(Locale.CHINA, "%.2f", item.totalIncome)}")
                                         }
                                     }
                                     Text(

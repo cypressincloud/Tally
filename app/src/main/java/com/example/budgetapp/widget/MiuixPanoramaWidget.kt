@@ -27,11 +27,15 @@ class MiuixPanoramaWidget : AppWidgetProvider() {
         EXECUTOR.execute {
             try {
                 val snap = MiuixWidgetEngine.loadPanoramaSnapshot(context)
-                val isDark = MiuixWidgetEngine.isDarkMode(context)
-                val barsBitmap = MiuixWidgetEngine.renderSevenDayBarsBitmap(
+                val lightBarsBitmap = MiuixWidgetEngine.renderSevenDayBarsBitmap(
                     values = snap.last7DaysExpense,
                     labels = snap.last7DaysLabels,
-                    isDark = isDark
+                    isDark = false
+                )
+                val darkBarsBitmap = MiuixWidgetEngine.renderSevenDayBarsBitmap(
+                    values = snap.last7DaysExpense,
+                    labels = snap.last7DaysLabels,
+                    isDark = true
                 )
                 val monthTag = "${LocalDate.now().monthValue}月 · 近7天"
                 val balSign = if (snap.monthBalance >= 0) "+" else ""
@@ -43,7 +47,13 @@ class MiuixPanoramaWidget : AppWidgetProvider() {
                     views.setTextViewText(R.id.tv_pano_today_exp, MiuixWidgetEngine.formatExpenseSigned(snap.symbol, snap.todayExpense))
                     views.setTextViewText(R.id.tv_pano_month_exp, MiuixWidgetEngine.formatExpenseSigned(snap.symbol, snap.monthExpense))
                     views.setTextViewText(R.id.tv_pano_month_balance, "$balSign${MiuixWidgetEngine.formatCompact(snap.symbol, snap.monthBalance)}")
-                    views.setImageViewBitmap(R.id.iv_pano_bars, barsBitmap)
+                    MiuixWidgetEngine.setDayNightBitmap(
+                        context,
+                        views,
+                        R.id.iv_pano_bars,
+                        lightBarsBitmap,
+                        darkBarsBitmap
+                    )
 
                     views.setOnClickPendingIntent(
                         R.id.widget_root,

@@ -280,8 +280,10 @@ private fun MiuixInstallmentDetailScreen(
                                     color = colors.onSurfaceVariantSummary
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Text(
-                                    text = String.format(Locale.CHINA, "%s%.2f", symbol, totalAmount),
+                                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                    else String.format(Locale.CHINA, "%s%.2f", symbol, totalAmount),
                                     fontSize = 30.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.onSurface,
@@ -308,8 +310,9 @@ private fun MiuixInstallmentDetailScreen(
                             }
                         }
 
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(
+                            text = if (isMasked) "共 $totalPeriods 期 · 每期 ****" else String.format(
                                 Locale.CHINA,
                                 "共 %d 期 · 每期 %s%.2f",
                                 totalPeriods,
@@ -353,7 +356,8 @@ private fun MiuixInstallmentDetailScreen(
                                         color = colors.onSurfaceVariantSummary
                                     )
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", symbol, paidAmount),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", symbol, paidAmount),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = primaryBlue
@@ -366,7 +370,8 @@ private fun MiuixInstallmentDetailScreen(
                                         color = colors.onSurfaceVariantSummary
                                     )
                                     Text(
-                                        text = String.format(Locale.CHINA, "%s%.2f", symbol, remainingAmount),
+                                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                        else String.format(Locale.CHINA, "%s%.2f", symbol, remainingAmount),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isFinished) colors.onSurfaceVariantSummary else expenseGreen

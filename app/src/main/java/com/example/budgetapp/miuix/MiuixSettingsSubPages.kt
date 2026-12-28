@@ -771,11 +771,14 @@ internal fun MiuixBudgetManagementScreen(onBack: () -> Unit) {
 
             if (isBudgetEnabled) {
                 item {
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     SmallTitle(
                         text = if (isDetailedEnabled) {
-                            "分类月预算 · 合计 ¥${String.format(Locale.US, "%.2f", effectiveMonthly)}"
+                            if (isMasked) "分类月预算 · 合计 ****"
+                            else "分类月预算 · 合计 ¥${String.format(Locale.US, "%.2f", effectiveMonthly)}"
                         } else {
-                            "月度总预算 · 日均 ¥${String.format(Locale.US, "%.2f", dailyAvg)}"
+                            if (isMasked) "月度总预算 · 日均 ****"
+                            else "月度总预算 · 日均 ¥${String.format(Locale.US, "%.2f", dailyAvg)}"
                         }
                     )
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {

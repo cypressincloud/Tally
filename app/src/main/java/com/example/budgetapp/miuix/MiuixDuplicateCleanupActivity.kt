@@ -305,8 +305,10 @@ private fun MiuixDuplicateCleanupScreen(onBack: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 Text(
-                                    text = "${if (group.type == 1) "收入" else "支出"} ${String.format(Locale.CHINA, "%s%.2f", currencySymbol, group.amount)}",
+                                    text = if (isMasked) "${if (group.type == 1) "收入" else "支出"} ****"
+                                    else "${if (group.type == 1) "收入" else "支出"} ${String.format(Locale.CHINA, "%s%.2f", currencySymbol, group.amount)}",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (group.type == 1) incomeColor else expenseColor

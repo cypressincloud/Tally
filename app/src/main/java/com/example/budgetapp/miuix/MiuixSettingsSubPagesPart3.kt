@@ -793,8 +793,10 @@ internal fun MiuixAutoRenewalScreen(onBack: () -> Unit) {
                                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                             )
                                         }
+                                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                         Text(
-                                            text = "¥${String.format(Locale.US, "%.2f", item.amount)}",
+                                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                                            else "¥${String.format(Locale.US, "%.2f", item.amount)}",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = MiuixTheme.colorScheme.error
@@ -1023,8 +1025,10 @@ internal fun MiuixRecurringTransactionScreen(
                         }
                         MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                                 SuperSwitch(
-                                    title = "${rule.category ?: "未分类"}  $sign$sym${String.format(Locale.US, "%.2f", rule.amount)}",
+                                    title = if (isMasked) "${rule.category ?: "未分类"}  ****"
+                                    else "${rule.category ?: "未分类"}  $sign$sym${String.format(Locale.US, "%.2f", rule.amount)}",
                                     summary = summary,
                                     checked = rule.isEnabled,
                                     onCheckedChange = { checked ->

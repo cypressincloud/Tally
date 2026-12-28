@@ -18,4 +18,7 @@
     <color name="widget_warn_soft">#24FF9500</color>
     <color name="widget_danger">#FFEB3B42</color>
     <color name="widget_divider">#140E131D</color>
+    <color name="widget_accent_btn_start">#FF4D9BFF</color>
+    <color name="widget_accent_btn_end">#FF256DF0</color>
+    <color name="widget_accent_btn_stroke">#40FFFFFF</color>
 </resources>

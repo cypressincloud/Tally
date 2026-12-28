@@ -195,8 +195,11 @@ fun StatsCumulativeBurnChartCard(
                         color = colors.onSurfaceVariantSummary
                     )
                 }
+                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 if (hasBaseline) {
-                    val deltaBadge = if (diff > 0.004) {
+                    val deltaBadge = if (isMasked) {
+                        if (diff > 0.004) "超前 ****" else "结余 ****"
+                    } else if (diff > 0.004) {
                         String.format(Locale.CHINA, "超前 +%s%.0f", currencySymbol, diff)
                     } else {
                         String.format(Locale.CHINA, "结余 -%s%.0f", currencySymbol, abs(diff))
@@ -234,15 +237,16 @@ fun StatsCumulativeBurnChartCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "累计 %s%.2f", currencySymbol, curVal),
+                        text = if (isMasked) "累计 ****" else String.format(Locale.CHINA, "累计 %s%.2f", currencySymbol, curVal),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = statusColor
                     )
                     if (hasBaseline) {
                         Text(
-                            text = String.format(Locale.CHINA, "基准 %s%.2f", currencySymbol, baseVal),
+                            text = if (isMasked) "基准 ****" else String.format(Locale.CHINA, "基准 %s%.2f", currencySymbol, baseVal),
                             fontSize = 12.sp,
                             color = colors.onSurfaceVariantSummary
                         )
@@ -502,8 +506,10 @@ fun StatsAccountSpendCard(
                             color = colors.onSurfaceVariantSummary
                         )
                         Spacer(Modifier.width(10.dp))
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%.2f", currencySymbol, item.amount),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%.2f", currencySymbol, item.amount),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface
@@ -595,14 +601,15 @@ fun StatsSixPeriodComboCard(
                     color = colors.onSurface
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     Text(
-                        text = String.format(Locale.CHINA, "收 %s%.0f", currencySymbol, cur.income),
+                        text = if (isMasked) "收 ****" else String.format(Locale.CHINA, "收 %s%.0f", currencySymbol, cur.income),
                         fontSize = 12.sp,
                         color = incomeRed,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = String.format(Locale.CHINA, "支 %s%.0f", currencySymbol, cur.expense),
+                        text = if (isMasked) "支 ****" else String.format(Locale.CHINA, "支 %s%.0f", currencySymbol, cur.expense),
                         fontSize = 12.sp,
                         color = expenseGreen,
                         fontWeight = FontWeight.Medium
@@ -812,12 +819,21 @@ fun StatsAmountTierCard(
                                 fontWeight = FontWeight.Medium,
                                 color = colors.onSurface
                             )
+                            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                             Text(
-                                text = String.format(
-                                    Locale.CHINA,
-                                    "%d笔 (%d%%)  ·  %s%.0f (%d%%)",
-                                    tier.count, countPct, currencySymbol, tier.amount, amtPct
-                                ),
+                                text = if (isMasked) {
+                                    String.format(
+                                        Locale.CHINA,
+                                        "%d笔 (%d%%)  ·  **** (%d%%)",
+                                        tier.count, countPct, amtPct
+                                    )
+                                } else {
+                                    String.format(
+                                        Locale.CHINA,
+                                        "%d笔 (%d%%)  ·  %s%.0f (%d%%)",
+                                        tier.count, countPct, currencySymbol, tier.amount, amtPct
+                                    )
+                                },
                                 fontSize = 11.5.sp,
                                 color = colors.onSurfaceVariantSummary
                             )

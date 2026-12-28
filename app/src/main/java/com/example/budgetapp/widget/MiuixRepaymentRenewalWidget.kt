@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import com.example.budgetapp.R
 import java.util.concurrent.Executors
 
@@ -29,9 +28,6 @@ class MiuixRepaymentRenewalWidget : AppWidgetProvider() {
             try {
                 val symbol = MiuixWidgetEngine.getCurrencySymbol(context)
                 val items = MiuixWidgetEngine.loadUpcomingObligations(context)
-                val warnColor = ContextCompat.getColor(context, R.color.widget_warn)
-                val dangerColor = ContextCompat.getColor(context, R.color.widget_danger)
-                val accentColor = ContextCompat.getColor(context, R.color.widget_accent)
 
                 val rowIds = intArrayOf(R.id.row_obligation_1, R.id.row_obligation_2)
                 val dotIds = intArrayOf(R.id.tv_ob1_dot, R.id.tv_ob2_dot)
@@ -65,12 +61,12 @@ class MiuixRepaymentRenewalWidget : AppWidgetProvider() {
                                     else -> "${ob.daysUntil}天后"
                                 }
                                 views.setTextViewText(daysIds[i], daysLabel)
-                                val pillColor = when {
-                                    ob.daysUntil <= 1 -> dangerColor
-                                    ob.daysUntil <= 5 -> warnColor
-                                    else -> accentColor
+                                val pillColorRes = when {
+                                    ob.daysUntil <= 1 -> R.color.widget_danger
+                                    ob.daysUntil <= 5 -> R.color.widget_warn
+                                    else -> R.color.widget_accent
                                 }
-                                views.setTextColor(daysIds[i], pillColor)
+                                MiuixWidgetEngine.setDynamicTextColor(context, views, daysIds[i], pillColorRes)
                                 views.setInt(
                                     daysIds[i],
                                     "setBackgroundResource",

@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import com.example.budgetapp.R
 import java.time.LocalDate
 import java.util.concurrent.Executors
@@ -29,15 +28,17 @@ class MiuixBudgetRingWidget : AppWidgetProvider() {
         EXECUTOR.execute {
             try {
                 val snap = MiuixWidgetEngine.loadBudgetSnapshot(context)
-                val isDark = MiuixWidgetEngine.isDarkMode(context)
-                val ringBitmap = MiuixWidgetEngine.renderBudgetRingBitmap(
+                val lightRingBitmap = MiuixWidgetEngine.renderBudgetRingBitmap(
                     usedPercent = snap.monthUsedPercent,
                     hasBudget = snap.hasBudget,
-                    isDark = isDark
+                    isDark = false
+                )
+                val darkRingBitmap = MiuixWidgetEngine.renderBudgetRingBitmap(
+                    usedPercent = snap.monthUsedPercent,
+                    hasBudget = snap.hasBudget,
+                    isDark = true
                 )
                 val monthBadge = "${LocalDate.now().monthValue}月"
-                val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
-                val dangerColor = ContextCompat.getColor(context, R.color.widget_danger)
 
                 val remainText = when {
                     !snap.hasBudget -> "点击设置预算"
@@ -54,9 +55,20 @@ class MiuixBudgetRingWidget : AppWidgetProvider() {
                     val views = RemoteViews(context.packageName, R.layout.widget_miuix_budget_ring)
                     MiuixWidgetEngine.applyFrostedBackdrop(context, views, MiuixWidgetEngine.BackdropShape.SQUARE_2X2)
                     views.setTextViewText(R.id.tv_ring_month_badge, monthBadge)
-                    views.setImageViewBitmap(R.id.iv_budget_ring, ringBitmap)
+                    MiuixWidgetEngine.setDayNightBitmap(
+                        context,
+                        views,
+                        R.id.iv_budget_ring,
+                        lightRingBitmap,
+                        darkRingBitmap
+                    )
                     views.setTextViewText(R.id.tv_ring_remain, remainText)
-                    views.setTextColor(R.id.tv_ring_remain, if (snap.monthExceeded) dangerColor else primaryColor)
+                    MiuixWidgetEngine.setDynamicTextColor(
+                        context,
+                        views,
+                        R.id.tv_ring_remain,
+                        if (snap.monthExceeded) R.color.widget_danger else R.color.widget_text_primary
+                    )
                     views.setTextViewText(R.id.tv_ring_total, totalText)
 
                     views.setOnClickPendingIntent(

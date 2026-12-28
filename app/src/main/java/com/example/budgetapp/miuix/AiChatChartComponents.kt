@@ -442,6 +442,10 @@ private fun parseColorOrDefault(hex: String?, fallback: Color): Color {
 }
 
 private fun formatChartValue(value: Double, unit: String): String {
+    val nonCurrencyUnit = unit == "%" || unit == "天" || unit == "笔" || unit == "次" || unit == "个" || unit == "月"
+    if (!nonCurrencyUnit && com.example.budgetapp.util.PrivacyMaskManager.isMasked) {
+        return com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+    }
     val absVal = kotlin.math.abs(value)
     val sign = if (value < 0) "-" else ""
     val num = when {

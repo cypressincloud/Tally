@@ -300,8 +300,10 @@ private fun MiuixCategoryListScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
+                        val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                         Text(
-                            text = String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, summarySym, totalAmount),
+                            text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                            else String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, summarySym, totalAmount),
                             fontSize = 30.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = accentColor,
@@ -309,7 +311,8 @@ private fun MiuixCategoryListScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = String.format(Locale.CHINA, "笔均 %s%.2f", summarySym, avgAmount),
+                            text = if (isMasked) "笔均 ****"
+                            else String.format(Locale.CHINA, "笔均 %s%.2f", summarySym, avgAmount),
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
@@ -514,8 +517,10 @@ private fun CategoryBillRow(
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
+            val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
             Text(
-                text = String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, symbol, tx.effectiveAmount),
+                text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                else String.format(Locale.CHINA, "%s%s%.2f", amountPrefix, symbol, tx.effectiveAmount),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = amountColor,

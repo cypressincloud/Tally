@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Bundle;
 
 import com.example.budgetapp.service.AccessibilityGuardWorker;
@@ -20,6 +21,7 @@ public class MyApplication extends Application {
 
     // 全局静态变量，记录当前是否已经解锁过
     public static boolean isUnlocked = false;
+    private int lastUiNightMode = Configuration.UI_MODE_NIGHT_UNDEFINED;
 
     private final Shizuku.OnBinderReceivedListener binderReceivedListener = () -> {
         // Shizuku Binder 连接成功，如果已有权限则立即做一次自愈加固
@@ -47,6 +49,7 @@ public class MyApplication extends Application {
         // 统一强制切换至 Miuix 主题（兼容旧版本升级迁移）
         com.example.budgetapp.util.ThemeConfig.ensureMiuixMode(this);
         com.example.budgetapp.util.PrivacyMaskManager.ensureInit(this);
+        lastUiNightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
 
         // 1. 注册 Shizuku 事件监听
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener);
@@ -111,6 +114,16 @@ public class MyApplication extends Application {
             );
             return false;
         });
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        int nightMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (nightMode != lastUiNightMode) {
+            lastUiNightMode = nightMode;
+            com.example.budgetapp.widget.WidgetUtils.updateAllWidgets(this);
+        }
     }
 
     @Override

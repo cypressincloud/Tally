@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import com.example.budgetapp.R
 import java.time.LocalDate
 import java.util.concurrent.Executors
@@ -28,12 +27,8 @@ class MiuixQuickSpendWidget : AppWidgetProvider() {
         EXECUTOR.execute {
             try {
                 val snap = MiuixWidgetEngine.loadBudgetSnapshot(context)
-                val isDark = MiuixWidgetEngine.isDarkMode(context)
                 val today = LocalDate.now()
                 val dateBadge = "${today.monthValue}月${today.dayOfMonth}日"
-
-                val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
-                val dangerColor = ContextCompat.getColor(context, R.color.widget_danger)
 
                 val titleText = if (snap.hasBudget) {
                     if (snap.todayExceeded) "今日已超支" else "今日可安心花"
@@ -55,10 +50,15 @@ class MiuixQuickSpendWidget : AppWidgetProvider() {
                 } else {
                     0
                 }
-                val barBitmap = MiuixWidgetEngine.renderCapsuleProgressBitmap(
+                val lightBarBitmap = MiuixWidgetEngine.renderCapsuleProgressBitmap(
                     progress = progress,
                     isExceeded = snap.todayExceeded,
-                    isDark = isDark
+                    isDark = false
+                )
+                val darkBarBitmap = MiuixWidgetEngine.renderCapsuleProgressBitmap(
+                    progress = progress,
+                    isExceeded = snap.todayExceeded,
+                    isDark = true
                 )
 
                 for (id in appWidgetIds) {
@@ -67,9 +67,20 @@ class MiuixQuickSpendWidget : AppWidgetProvider() {
                     views.setTextViewText(R.id.tv_quick_spend_title, titleText)
                     views.setTextViewText(R.id.tv_quick_spend_date, dateBadge)
                     views.setTextViewText(R.id.tv_quick_spend_hero, heroText)
-                    views.setTextColor(R.id.tv_quick_spend_hero, if (snap.todayExceeded) dangerColor else primaryColor)
+                    MiuixWidgetEngine.setDynamicTextColor(
+                        context,
+                        views,
+                        R.id.tv_quick_spend_hero,
+                        if (snap.todayExceeded) R.color.widget_danger else R.color.widget_text_primary
+                    )
                     views.setTextViewText(R.id.tv_quick_spend_sub, subText)
-                    views.setImageViewBitmap(R.id.iv_quick_spend_bar, barBitmap)
+                    MiuixWidgetEngine.setDayNightBitmap(
+                        context,
+                        views,
+                        R.id.iv_quick_spend_bar,
+                        lightBarBitmap,
+                        darkBarBitmap
+                    )
 
                     views.setOnClickPendingIntent(
                         R.id.widget_root,

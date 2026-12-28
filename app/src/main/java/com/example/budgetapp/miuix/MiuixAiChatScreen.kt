@@ -1079,8 +1079,10 @@ private fun AiDraftCard(
                     else -> "-"
                 }
                 val sym = d.currencySymbol.orEmpty().ifBlank { "¥" }
+                val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 Text(
-                    text = String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, d.amount),
+                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                    else String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, d.amount),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = typeColor

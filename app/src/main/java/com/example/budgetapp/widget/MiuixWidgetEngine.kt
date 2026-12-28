@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,9 +18,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.ColorRes
+import androidx.core.content.ContextCompat
 import com.example.budgetapp.MainActivity
 import com.example.budgetapp.R
 import com.example.budgetapp.database.AppDatabase
@@ -119,8 +124,49 @@ object MiuixWidgetEngine {
     )
 
     fun isDarkMode(context: Context): Boolean {
+        // 桌面小组件跟随系统桌面的日夜间模式，优先读取系统 Configuration，避免被 App 内强制主题覆盖
+        val sysMode = Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (sysMode == Configuration.UI_MODE_NIGHT_YES) return true
+        if (sysMode == Configuration.UI_MODE_NIGHT_NO) return false
         val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return mode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    /**
+     * 动态绑定支持系统日/夜间模式自动反色的文字颜色：
+     * Android 12+ 使用 RemoteViews.setColorStateList 传 colorResId，
+     * 桌面切换深浅色时 Launcher 原生重解析 values / values-night，永不出现黑底黑字或白底白字。
+     */
+    fun setDynamicTextColor(context: Context, views: RemoteViews, viewId: Int, @ColorRes colorResId: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(viewId, "setTextColor", colorResId)
+        } else {
+            views.setTextColor(viewId, ContextCompat.getColor(context, colorResId))
+        }
+    }
+
+    /**
+     * 为 Canvas 离屏绘制的矢量图绑定日/夜间双态 Bitmap：
+     * Android 12+ 通过 RemoteViews.setIcon(light, dark) 一次下发两套位图，
+     * 系统切换夜间模式时桌面瞬间自动切换，无需等待进程唤醒。
+     */
+    fun setDayNightBitmap(
+        context: Context,
+        views: RemoteViews,
+        viewId: Int,
+        lightBitmap: Bitmap,
+        darkBitmap: Bitmap
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setIcon(
+                viewId,
+                "setImageIcon",
+                Icon.createWithBitmap(lightBitmap),
+                Icon.createWithBitmap(darkBitmap)
+            )
+        } else {
+            views.setImageViewBitmap(viewId, if (isDarkMode(context)) darkBitmap else lightBitmap)
+        }
     }
 
     fun getCurrencySymbol(context: Context): String {

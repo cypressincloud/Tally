@@ -241,8 +241,9 @@ object MiuixDropdownPopupHelper {
 
                 if (item.id != 0) {
                     val sym = if (isCurrencyEnabled && !item.currencySymbol.isNullOrEmpty()) item.currencySymbol else ""
+                    val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                     val tvBalance = TextView(context).apply {
-                        text = "$sym${decimalFormat.format(item.amount)}"
+                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT else "$sym${decimalFormat.format(item.amount)}"
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTextColor(if (isSelected) ColorUtils.setAlphaComponent(primaryColor, 200) else textSecondary)
                         maxLines = 1
