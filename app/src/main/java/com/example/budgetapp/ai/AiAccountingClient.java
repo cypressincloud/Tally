@@ -667,12 +667,13 @@ public class AiAccountingClient {
         }
 
         // Few-shot 合法 JSON 示例（覆盖支出 + 转账含手续费，无多余转义符）
-        builder.append("\n\n严格只返回 JSON 数组，示例：");
+        builder.append("\n\n若出现外币或明确货币单位，请在可选字段 currency 中填写 3 位 ISO 货币代码（如 USD/HKD/JPY/EUR/CNY），未明确则留空 \"\"。");
+        builder.append("\n严格只返回 JSON 数组，示例：");
         builder.append("[");
-        builder.append("{\"type\":0,\"amount\":19.90,\"category\":\"餐饮\",\"subCategory\":\"快餐\",\"note\":\"麦当劳\",\"asset\":\"\",\"time\":\"")
+        builder.append("{\"type\":0,\"amount\":19.90,\"currency\":\"\",\"category\":\"餐饮\",\"subCategory\":\"快餐\",\"note\":\"麦当劳\",\"asset\":\"\",\"time\":\"")
                 .append(currentTime)
                 .append("\"},");
-        builder.append("{\"type\":2,\"amount\":500.00,\"category\":\"资产互转\",\"subCategory\":\"\",\"note\":\"微信零钱 -> 招商银行\",\"asset\":\"\",\"time\":\"")
+        builder.append("{\"type\":2,\"amount\":500.00,\"currency\":\"\",\"category\":\"资产互转\",\"subCategory\":\"\",\"note\":\"微信零钱 -> 招商银行\",\"asset\":\"\",\"time\":\"")
                 .append(currentTime)
                 .append("\",\"isTransfer\":true,\"fromAsset\":\"微信零钱\",\"toAsset\":\"招商银行\",\"discount\":0,\"transferFee\":0.50}");
         builder.append("]");
@@ -725,8 +726,10 @@ public class AiAccountingClient {
                     continue;
                 }
                 appended = true;
+                String sym = (asset.currencySymbol != null && !asset.currencySymbol.trim().isEmpty())
+                        ? asset.currencySymbol.trim() : "¥";
                 builder.append("\n- ").append(asset.name.trim())
-                        .append(" (").append(getAssetTypeLabel(asset.type)).append(")");
+                        .append(" (").append(getAssetTypeLabel(asset.type)).append(", ").append(sym).append(")");
                 if (asset.id == defaultAssetId) {
                     builder.append(" [默认资产]");
                 }

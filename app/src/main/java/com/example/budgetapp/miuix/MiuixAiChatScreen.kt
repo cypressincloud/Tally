@@ -972,11 +972,16 @@ private fun AiDraftCard(
     val timeFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
 
     val d = entry.draft
+    val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val isCurrencyEnabled = remember(appPrefs) { appPrefs.getBoolean("enable_currency", false) }
     var editType by remember(entry.id, d.type, d.isTransfer) {
         mutableIntStateOf(if (d.isTransfer) 2 else d.type)
     }
     var editAmount by remember(entry.id, d.amount) {
         mutableStateOf(String.format(Locale.US, "%.2f", d.amount))
+    }
+    var editCurrencySymbol by remember(entry.id, d.currencySymbol) {
+        mutableStateOf(com.example.budgetapp.util.CurrencyConversionHelper.normalizeSymbol(d.currencySymbol))
     }
     var editCategory by remember(entry.id, d.category) { mutableStateOf(d.category ?: "") }
     var editSubCategory by remember(entry.id, d.subCategory) { mutableStateOf(d.subCategory ?: "") }
@@ -990,6 +995,34 @@ private fun AiDraftCard(
             if (d.ledgerId > 0) d.ledgerId else LedgerManager.resolveInAppDefaultTargetLedgerId(context, bridge.ledgers)
         )
     }
+
+    val selectedAssetObj = remember(editAssetId, entry.assets) {
+        entry.assets.firstOrNull { it.id == editAssetId && it.id > 0 }
+    }
+    val effectiveTxSym = com.example.budgetapp.util.CurrencyConversionHelper.normalizeSymbol(editCurrencySymbol)
+    val effectiveAssetSym = com.example.budgetapp.util.CurrencyConversionHelper.normalizeSymbol(selectedAssetObj?.currencySymbol)
+    val isSelectedAaLedger = remember(editLedgerId, bridge.ledgers) {
+        bridge.ledgers.firstOrNull { it.id == editLedgerId }?.isAaMode == true
+    }
+    val isCrossCurrency = editType != 2 && !isSelectedAaLedger && selectedAssetObj != null &&
+        com.example.budgetapp.util.CurrencyConversionHelper.isDifferentCurrency(effectiveTxSym, effectiveAssetSym)
+    val parsedDraftAmount = remember(editAmount, d.amount) {
+        editAmount.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: d.amount.takeIf { it > 0.0 }
+    }
+    val conversionState = rememberCurrencyConversionState(
+        context = context,
+        key = entry.id,
+        isCrossCurrency = isCrossCurrency,
+        txSymbol = effectiveTxSym,
+        assetSymbol = effectiveAssetSym,
+        evaluatedAmount = parsedDraftAmount,
+        initialRate = d.exchangeRate,
+        initialConverted = d.assetAmount,
+        onResolvedChange = { rate, conv ->
+            d.exchangeRate = rate
+            d.assetAmount = conv
+        }
+    )
 
     val typeLabel = when {
         d.isTransfer -> "转账"
@@ -1026,7 +1059,14 @@ private fun AiDraftCard(
         copy.fromAssetId = if (editType == 2) editFromAssetId else 0
         copy.toAssetId = if (editType == 2) editToAssetId else 0
         copy.ledgerId = editLedgerId
-        copy.currencySymbol = d.currencySymbol
+        copy.currencySymbol = effectiveTxSym
+        if (isCrossCurrency && copy.assetId > 0) {
+            copy.assetAmount = conversionState.resolveAssetAmount(parsedAmount)
+            copy.exchangeRate = conversionState.resolveExchangeRate(parsedAmount)
+        } else {
+            copy.exchangeRate = 0.0
+            copy.assetAmount = 0.0
+        }
         copy.discount = d.discount
         copy.transferFee = d.transferFee
         copy.photoPath = d.photoPath
@@ -1078,15 +1118,25 @@ private fun AiDraftCard(
                     d.type == 1 -> "+"
                     else -> "-"
                 }
-                val sym = d.currencySymbol.orEmpty().ifBlank { "¥" }
+                val sym = effectiveTxSym
                 val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
-                Text(
-                    text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
-                    else String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, d.amount),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = typeColor
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
+                        else String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, d.amount),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = typeColor
+                    )
+                    if (isCrossCurrency && !isMasked && conversionState.convertedText.isNotEmpty()) {
+                        Text(
+                            text = "≈ $effectiveAssetSym${conversionState.convertedText}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary
+                        )
+                    }
+                }
             }
 
             // 次要元数据行：备注 / 资产 / 时间
@@ -1176,6 +1226,22 @@ private fun AiDraftCard(
                         )
                     }
 
+                    // 支付币种选择（开启多币种或已识别外币时显示）
+                    if ((isCurrencyEnabled || isCrossCurrency) && editType != 2) {
+                        val commonCurrencies = remember {
+                            listOf("¥", "$", "HK$", "€", "£", "JP¥", "NT$", "₩", "S$", "A$", "C$", "฿", "CHF", "RM")
+                        }
+                        DraftChipSelectorRow(
+                            label = "支付币种",
+                            items = if (effectiveTxSym in commonCurrencies) commonCurrencies else listOf(effectiveTxSym) + commonCurrencies,
+                            selected = effectiveTxSym,
+                            onSelect = {
+                                editCurrencySymbol = it
+                                d.currencySymbol = it
+                            }
+                        )
+                    }
+
                     // 分类选择（非转账）
                     if (editType != 2) {
                         val cats = remember(editType) {
@@ -1229,6 +1295,27 @@ private fun AiDraftCard(
                                 onSelect = { editAssetId = it }
                             )
                         }
+                    }
+
+                    // 跨币种换算实时预览与手动调整（复用公共 MiuixCurrencyConversionPanel）
+                    if (isCrossCurrency) {
+                        MiuixCurrencyConversionPanel(
+                            context = context,
+                            state = conversionState,
+                            txSymbol = effectiveTxSym,
+                            assetSymbol = effectiveAssetSym,
+                            evaluatedAmount = parsedDraftAmount,
+                            actionLabel = if (editType == 1) "账户实际入账" else "账户实际扣款",
+                            isDark = androidx.compose.foundation.isSystemInDarkTheme(),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.secondaryContainer.copy(alpha = 0.45f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            onManualChange = { rate, conv ->
+                                d.exchangeRate = rate
+                                d.assetAmount = conv
+                            }
+                        )
                     }
 
                     // 多账本选择（开启多账本且非转账时）

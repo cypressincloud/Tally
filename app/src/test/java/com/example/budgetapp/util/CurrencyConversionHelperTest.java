@@ -72,4 +72,19 @@ public class CurrencyConversionHelperTest {
         legacy.assetAmount = 0.0;
         assertEquals(88.88, legacy.getEffectiveAssetAmount(), 0.0001);
     }
+
+    @Test
+    public void testResolveSymbolFromRawAiCurrency() {
+        assertEquals("HK$", CurrencyUtils.resolveSymbolFromRaw("HKD"));
+        assertEquals("HK$", CurrencyUtils.resolveSymbolFromRaw("港币"));
+        assertEquals("HK$", CurrencyUtils.resolveSymbolFromRaw("HK$"));
+        assertEquals("$", CurrencyUtils.resolveSymbolFromRaw("USD"));
+        assertEquals("$", CurrencyUtils.resolveSymbolFromRaw("美元"));
+        assertEquals("JP¥", CurrencyUtils.resolveSymbolFromRaw("JPY"));
+        assertEquals("JP¥", CurrencyUtils.resolveSymbolFromRaw("日元"));
+        assertEquals("¥", CurrencyUtils.resolveSymbolFromRaw("CNY"));
+        assertEquals("¥", CurrencyUtils.resolveSymbolFromRaw("人民币"));
+        assertEquals("€", CurrencyUtils.resolveSymbolFromRaw("EUR"));
+        assertEquals(null, CurrencyUtils.resolveSymbolFromRaw(""));
+    }
 }

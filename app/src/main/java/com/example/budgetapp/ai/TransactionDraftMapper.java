@@ -57,9 +57,20 @@ public class TransactionDraftMapper {
 
         SharedPreferences prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
         boolean currencyEnabled = prefs.getBoolean("enable_currency", false);
-        draft.currencySymbol = currencyEnabled
+        String defaultSym = currencyEnabled
                 ? prefs.getString("default_currency_symbol", "¥")
                 : "¥";
+        if (defaultSym == null || defaultSym.trim().isEmpty()) {
+            defaultSym = "¥";
+        }
+        String rawCurrency = firstNonEmpty(
+                object.optString("currency", ""),
+                object.optString("currencyCode", ""),
+                object.optString("currencySymbol", ""),
+                object.optString("currency_symbol", "")
+        );
+        String resolvedCurrency = com.example.budgetapp.util.CurrencyUtils.resolveSymbolFromRaw(rawCurrency);
+        draft.currencySymbol = resolvedCurrency != null ? resolvedCurrency : defaultSym;
 
         // 处理转账相关字段
         if (draft.isTransfer) {

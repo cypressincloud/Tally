@@ -15,6 +15,8 @@ public class TransactionDraft {
     public long date;
     public int assetId;
     public String currencySymbol;
+    public double exchangeRate = 0.0; // 支付币种 -> 关联账户币种汇率（<=0 表示由后端按规则自动解析）
+    public double assetAmount = 0.0;  // 折算后的账户实际变动金额（<=0 表示由后端按规则自动解析）
     public boolean excludeFromBudget;
     public String photoPath; // 截图保存路径
     public long ledgerId = 0L; // 所属账本ID（0表示按路由规则默认分配）
@@ -71,6 +73,12 @@ public class TransactionDraft {
             transaction.transferFee = 0d;
         }
         transaction.currencySymbol = currencySymbol;
+        if (exchangeRate > 0.000001) {
+            transaction.exchangeRate = exchangeRate;
+        }
+        if (assetAmount > 0.000001) {
+            transaction.assetAmount = assetAmount;
+        }
         transaction.excludeFromBudget = excludeFromBudget;
         transaction.photoPath = photoPath == null ? "" : photoPath;
         transaction.targetObject = targetObject == null ? "" : targetObject.trim();
