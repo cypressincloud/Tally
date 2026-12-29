@@ -54,13 +54,18 @@ public class HyperIslandActionReceiver extends BroadcastReceiver {
                     return;
                 }
 
-                // 回滚关联资产余额
+                // 回滚关联资产余额（优先按记录的折算账户金额精确回滚）
                 AssetAccountDao assetDao = db.assetAccountDao();
+                double rollbackDelta = latest.getEffectiveAssetAmount();
                 if (latest.type == 2) {
                     if (latest.assetId > 0) {
                         AssetAccount from = assetDao.getAssetByIdSync(latest.assetId);
                         if (from != null) {
-                            from.amount += (latest.amount + Math.max(0d, latest.transferFee));
+                            double feeDelta = latest.transferFee > 0d
+                                    ? CurrencyConversionHelper.round2(
+                                            latest.transferFee * (latest.exchangeRate > 0.000001 ? latest.exchangeRate : 1.0))
+                                    : 0d;
+                            from.amount += (rollbackDelta + feeDelta);
                             from.updateTime = System.currentTimeMillis();
                             assetDao.update(from);
                         }
@@ -68,7 +73,9 @@ public class HyperIslandActionReceiver extends BroadcastReceiver {
                     if (latest.targetAssetId > 0) {
                         AssetAccount to = assetDao.getAssetByIdSync(latest.targetAssetId);
                         if (to != null) {
-                            to.amount -= latest.amount;
+                            double targetDelta = CurrencyConversionHelper.convertAmountSync(
+                                    appCtx, latest.amount, latest.currencySymbol, to.currencySymbol);
+                            to.amount -= targetDelta;
                             to.updateTime = System.currentTimeMillis();
                             assetDao.update(to);
                         }
@@ -77,9 +84,9 @@ public class HyperIslandActionReceiver extends BroadcastReceiver {
                     AssetAccount asset = assetDao.getAssetByIdSync(latest.assetId);
                     if (asset != null) {
                         if (latest.type == 0) {
-                            asset.amount += latest.amount;
+                            asset.amount += rollbackDelta;
                         } else if (latest.type == 1) {
-                            asset.amount -= latest.amount;
+                            asset.amount -= rollbackDelta;
                         }
                         asset.updateTime = System.currentTimeMillis();
                         assetDao.update(asset);

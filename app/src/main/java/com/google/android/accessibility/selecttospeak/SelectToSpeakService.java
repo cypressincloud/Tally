@@ -927,15 +927,20 @@ public class SelectToSpeakService extends AccessibilityService {
                     com.example.budgetapp.util.LedgerSpinnerHelper.attachAboveAnchor(
                             themeContext, getApplicationContext(), spAsset, false, initialAaTakeoverId
                     );
+            final com.example.budgetapp.util.CurrencyConversionBinder[] conversionBinderHolder = { null };
             Button btnSave = floatView.findViewById(R.id.btn_window_save);
             ledgerBinding.setOnLedgerSelectedListener(selectedLedger -> {
                 boolean isAa = selectedLedger != null && selectedLedger.isAaMode();
                 if (isAa) {
                     if (spAsset != null) spAsset.setVisibility(View.GONE);
+                    if (conversionBinderHolder[0] != null) conversionBinderHolder[0].setForceHidden(true);
                     if (btnSave != null) btnSave.setText("记入 AA");
                 } else {
                     if (spAsset != null) {
                         spAsset.setVisibility(config.isAssetsEnabled() ? View.VISIBLE : View.GONE);
+                    }
+                    if (conversionBinderHolder[0] != null) {
+                        conversionBinderHolder[0].setForceHidden(rgType.getCheckedRadioButtonId() == R.id.rb_window_transfer);
                     }
                     if (btnSave != null) btnSave.setText("保存");
                 }
@@ -1104,6 +1109,9 @@ public class SelectToSpeakService extends AccessibilityService {
                 if (cardCategory != null) cardCategory.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
                 if (layoutLedgerAssetRow != null) layoutLedgerAssetRow.setVisibility(isTransfer ? View.GONE : View.VISIBLE);
                 if (layoutTransfer != null) layoutTransfer.setVisibility(isTransfer ? View.VISIBLE : View.GONE);
+                if (conversionBinderHolder[0] != null) {
+                    conversionBinderHolder[0].setForceHidden(isTransfer || ledgerBinding.isSelectedAaLedger());
+                }
                 if (isTransfer) {
                     selectedCategory[0] = "资产互转";
                     selectedSubCategory = null;
@@ -1179,6 +1187,19 @@ public class SelectToSpeakService extends AccessibilityService {
                 spAsset.setVisibility(View.GONE);
             }
 
+            final com.example.budgetapp.util.CurrencyConversionBinder conversionBinder =
+                    new com.example.budgetapp.util.CurrencyConversionBinder(
+                            this, floatView, etAmount, btnCurrency, spAsset,
+                            loadedAssets, config.isAssetsEnabled(), isCurrencyEnabled, null
+                    );
+            conversionBinderHolder[0] = conversionBinder;
+            conversionBinder.setForceHidden(type == 2 || ledgerBinding.isSelectedAaLedger());
+            if (isCurrencyEnabled && btnCurrency != null) {
+                btnCurrency.setOnClickListener(v ->
+                        com.example.budgetapp.util.CurrencyUtils.showCurrencyDialog(
+                                themeContext, btnCurrency, true, conversionBinder::refresh));
+            }
+
             AppDatabase.databaseWriteExecutor.execute(() -> {
                 List<AssetAccount> assets = AppDatabase.getDatabase(this).assetAccountDao().getAssetsByTypeSync(0);
                 List<AssetAccount> liabilities = AppDatabase.getDatabase(this).assetAccountDao().getAssetsByTypeSync(1);
@@ -1211,6 +1232,7 @@ public class SelectToSpeakService extends AccessibilityService {
                                 break;
                             }
                         }
+                        conversionBinder.refresh();
                     }
                     if (transferFromAdapter != null && transferToAdapter != null) {
                         transferFromAdapter.clear();
@@ -1319,10 +1341,11 @@ public class SelectToSpeakService extends AccessibilityService {
                         pendingLearnSource = com.example.budgetapp.database.CategoryVector.SOURCE_A11Y_STRONG;
                     }
 
-                    // 【核心】：带上对方资产信息
-                    // 【修改】：末尾加上 isExcludedFromBudget[0] 与 selectedLedgerId
+                    // 【核心】：带上对方资产信息以及用户在悬浮窗调整后的跨币种汇率/折算金额
                     long selectedLedgerId = ledgerBinding.getSelectedLedgerId();
-                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], selectedTime[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId);
+                    double resolvedRate = finalTypeInt != 2 ? conversionBinder.resolveExchangeRate(finalAmountValue) : 0.0;
+                    double resolvedAssetAmount = finalTypeInt != 2 ? conversionBinder.resolveAssetAmount(finalAmountValue) : 0.0;
+                    saveToDatabase(finalAmountValue, finalTypeInt, finalCatName, selectedSubCategory, finalNoteText, finalRemarkText, assetIdInt, finalSymbol, currentPhotoPath[0], selectedTime[0], targetObject, liabilityLoanType, isExcludedFromBudget[0], selectedLedgerId, resolvedRate, resolvedAssetAmount);
                     closeWindow(windowManager, floatView);
                 } catch (Exception e) {
                     Toast.makeText(this, "金额错误", Toast.LENGTH_SHORT).show();
@@ -1651,8 +1674,12 @@ public class SelectToSpeakService extends AccessibilityService {
     }
 
     // 2. 修改现有的 saveToDatabase 方法（增加 long transactionTime 与 long ledgerId 参数）
-    // 核心入库方法
     private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId) {
+        saveToDatabase(amount, type, category, subCategory, note, remark, assetId, currencySymbol, photoPath, transactionTime, targetObject, liabilityLoanType, excludeFromBudget, ledgerId, 0.0, 0.0);
+    }
+
+    // 核心入库方法（支持携带跨币种换算汇率与折算账户金额）
+    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, long transactionTime, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId, double exchangeRate, double assetAmount) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
             if (ledgerId > 0L) {
@@ -1699,6 +1726,8 @@ public class SelectToSpeakService extends AccessibilityService {
                 pendingTransferFee = 0.0;
             }
             t.currencySymbol = currencySymbol;
+            if (exchangeRate > 0.000001) t.exchangeRate = exchangeRate;
+            if (assetAmount > 0.000001) t.assetAmount = assetAmount;
             t.photoPath = photoPath;
             t.targetObject = targetObject;
             t.excludeFromBudget = excludeFromBudget;
@@ -1718,6 +1747,13 @@ public class SelectToSpeakService extends AccessibilityService {
                 );
                 return;
             }
+            AssetAccount resolvedPrimaryAsset = assetId > 0
+                    ? db.assetAccountDao().getAssetByIdSync(assetId)
+                    : null;
+            double primaryAssetDelta = resolvedPrimaryAsset != null
+                    ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                            getApplicationContext(), t, resolvedPrimaryAsset)
+                    : amount;
             dao.insert(t);
             com.example.budgetapp.util.BookkeepingToastHelper.show(
                     getApplicationContext(), "无障碍自动记账", type, amount, category, subCategory,
@@ -1734,21 +1770,24 @@ public class SelectToSpeakService extends AccessibilityService {
 
             // 0b. 若为转账（type == 2），同步扣减转出账户并增加转入账户（负债账户则抵扣欠款）
             if (type == 2) {
-                if (assetId > 0) {
-                    AssetAccount fromAcc = db.assetAccountDao().getAssetByIdSync(assetId);
-                    if (fromAcc != null) {
-                        double outDelta = amount + Math.max(0.0, t.transferFee);
-                        if (fromAcc.type == 0) fromAcc.amount -= outDelta;
-                        else fromAcc.amount += outDelta;
-                        db.assetAccountDao().update(fromAcc);
-                    }
+                if (resolvedPrimaryAsset != null) {
+                    double feeDelta = t.transferFee > 0.0
+                            ? com.example.budgetapp.util.CurrencyConversionHelper.round2(
+                                    t.transferFee * (t.exchangeRate > 0.000001 ? t.exchangeRate : 1.0))
+                            : 0.0;
+                    double outDelta = primaryAssetDelta + feeDelta;
+                    if (resolvedPrimaryAsset.type == 0) resolvedPrimaryAsset.amount -= outDelta;
+                    else resolvedPrimaryAsset.amount += outDelta;
+                    db.assetAccountDao().update(resolvedPrimaryAsset);
                 }
                 if (t.targetAssetId > 0 && t.targetAssetId != assetId) {
                     AssetAccount toAcc = db.assetAccountDao().getAssetByIdSync(t.targetAssetId);
                     if (toAcc != null) {
-                        if (toAcc.type == 0) toAcc.amount += amount;
+                        double inDelta = com.example.budgetapp.util.CurrencyConversionHelper.convertAmountSync(
+                                getApplicationContext(), amount, t.currencySymbol, toAcc.currencySymbol);
+                        if (toAcc.type == 0) toAcc.amount += inDelta;
                         else {
-                            toAcc.amount -= amount;
+                            toAcc.amount -= inDelta;
                             if (toAcc.amount < 0) toAcc.amount = 0;
                         }
                         db.assetAccountDao().update(toAcc);
@@ -1800,18 +1839,15 @@ public class SelectToSpeakService extends AccessibilityService {
             }
 
             // 2. 同步己方资产
-            if (assetId != 0) {
-                AssetAccount asset = db.assetAccountDao().getAssetByIdSync(assetId);
-                if (asset != null) {
-                    if (asset.type == 0) {
-                        if (type == 1) asset.amount += amount;
-                        else asset.amount -= amount;
-                    } else if (asset.type == 1 || asset.type == 2) {
-                        if (type == 1) asset.amount -= amount;
-                        else asset.amount += amount;
-                    }
-                    db.assetAccountDao().update(asset);
+            if (resolvedPrimaryAsset != null) {
+                if (resolvedPrimaryAsset.type == 0) {
+                    if (type == 1) resolvedPrimaryAsset.amount += primaryAssetDelta;
+                    else resolvedPrimaryAsset.amount -= primaryAssetDelta;
+                } else if (resolvedPrimaryAsset.type == 1 || resolvedPrimaryAsset.type == 2) {
+                    if (type == 1) resolvedPrimaryAsset.amount -= primaryAssetDelta;
+                    else resolvedPrimaryAsset.amount += primaryAssetDelta;
                 }
+                db.assetAccountDao().update(resolvedPrimaryAsset);
             }
 
             // 👇👇👇 一键刷新所有桌面小组件 👇👇👇

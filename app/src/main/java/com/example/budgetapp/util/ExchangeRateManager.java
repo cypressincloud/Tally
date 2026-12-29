@@ -229,6 +229,107 @@ public class ExchangeRateManager {
     }
     
     /**
+     * 从本地缓存读取 fromCurrency -> toCurrency 汇率（支持直接、倒数与交叉换算）。
+     * @param requireFresh true 表示要求在 24 小时有效期内；false 允许读取上次缓存的旧汇率
+     */
+    public double getCachedRate(String fromCurrency, String toCurrency, boolean requireFresh) {
+        if (fromCurrency == null || toCurrency == null || fromCurrency.equals(toCurrency)) {
+            return 1.0;
+        }
+        if (requireFresh) {
+            long lastUpdate = prefs.getLong(KEY_LAST_UPDATE, 0);
+            if (lastUpdate <= 0L || (System.currentTimeMillis() - lastUpdate) >= CACHE_VALIDITY_MS) {
+                return -1;
+            }
+        }
+        try {
+            String ratesJson = prefs.getString(KEY_RATES, "{}");
+            String cachedBase = prefs.getString(KEY_BASE_CURRENCY, "");
+            if (cachedBase == null || cachedBase.isEmpty()) return -1;
+            JSONObject rates = new JSONObject(ratesJson);
+            if (cachedBase.equals(fromCurrency) && rates.has(toCurrency)) {
+                double r = rates.optDouble(toCurrency, -1);
+                return r > 0 ? r : -1;
+            }
+            if (cachedBase.equals(toCurrency) && rates.has(fromCurrency)) {
+                double r = rates.optDouble(fromCurrency, -1);
+                return r > 0 ? (1.0 / r) : -1;
+            }
+            if (rates.has(fromCurrency) && rates.has(toCurrency)) {
+                double fromR = rates.optDouble(fromCurrency, -1);
+                double toR = rates.optDouble(toCurrency, -1);
+                if (fromR > 0 && toR > 0) {
+                    return toR / fromR;
+                }
+            }
+        } catch (JSONException e) {
+            Log.e(TAG, "Error reading cache", e);
+        }
+        return -1;
+    }
+
+    /**
+     * 供后台线程同步获取汇率：优先使用有效缓存，无缓存且非纯本地模式时同步请求一次，失败回退旧缓存。
+     */
+    public double fetchRateSync(String fromCurrency, String toCurrency) {
+        if (fromCurrency == null || toCurrency == null || fromCurrency.equals(toCurrency)) {
+            return 1.0;
+        }
+        double fresh = getCachedRate(fromCurrency, toCurrency, true);
+        if (fresh > 0) {
+            return fresh;
+        }
+        if (!LocalOnlyModeManager.isEnabled(context)) {
+            double fetched = fetchRatesBlocking(fromCurrency, toCurrency);
+            if (fetched > 0) {
+                return fetched;
+            }
+        }
+        return getCachedRate(fromCurrency, toCurrency, false);
+    }
+
+    private double fetchRatesBlocking(String baseCurrency, String targetCurrency) {
+        HttpURLConnection conn = null;
+        try {
+            String urlString = String.format(API_URL_TEMPLATE, baseCurrency);
+            URL url = new URL(urlString);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+
+            if (conn.getResponseCode() == 200) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder response = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    response.append(line);
+                }
+                reader.close();
+
+                JSONObject json = new JSONObject(response.toString());
+                JSONObject rates = json.getJSONObject("rates");
+                prefs.edit()
+                        .putString(KEY_RATES, rates.toString())
+                        .putString(KEY_BASE_CURRENCY, baseCurrency)
+                        .putLong(KEY_LAST_UPDATE, System.currentTimeMillis())
+                        .apply();
+                if (targetCurrency != null && rates.has(targetCurrency)) {
+                    double r = rates.optDouble(targetCurrency, -1);
+                    if (r > 0) return r;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Blocking rate fetch failed: " + baseCurrency + " -> " + targetCurrency, e);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+        return -1;
+    }
+
+    /**
      * 清除缓存
      */
     public void clearCache() {

@@ -370,6 +370,17 @@ public final class FloatingConfirmWindowHelper {
                 spAsset.setVisibility(View.GONE);
             }
 
+            final com.example.budgetapp.util.CurrencyConversionBinder conversionBinder =
+                    new com.example.budgetapp.util.CurrencyConversionBinder(
+                            appCtx, floatView, etAmount, btnCurrency, spAsset,
+                            loadedAssets, config.isAssetsEnabled(), isCurrencyEnabled, null
+                    );
+            conversionBinder.setForceHidden(draft.type == 2);
+            if (isCurrencyEnabled && btnCurrency != null) {
+                btnCurrency.setOnClickListener(v ->
+                        CurrencyUtils.showCurrencyDialog(themeCtx, btnCurrency, true, conversionBinder::refresh));
+            }
+
             AppDatabase.databaseWriteExecutor.execute(() -> {
                 List<AssetAccount> assets = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(0);
                 List<AssetAccount> liabilities = AppDatabase.getDatabase(appCtx).assetAccountDao().getAssetsByTypeSync(1);
@@ -403,6 +414,7 @@ public final class FloatingConfirmWindowHelper {
                                 }
                             }
                         }
+                        conversionBinder.refresh();
                     }
                     if (transferFromAdapter != null && transferToAdapter != null) {
                         transferFromAdapter.clear();
@@ -440,11 +452,13 @@ public final class FloatingConfirmWindowHelper {
                         rgType.check(R.id.rb_window_expense);
                     }
                     if (spAsset != null) spAsset.setVisibility(View.GONE);
+                    conversionBinder.setForceHidden(true);
                     btnSave.setText("记入 AA");
                 } else {
                     if (spAsset != null) {
                         spAsset.setVisibility(config.isAssetsEnabled() ? View.VISIBLE : View.GONE);
                     }
+                    conversionBinder.setForceHidden(rgType.getCheckedRadioButtonId() == R.id.rb_window_transfer);
                     btnSave.setText("保存");
                 }
             });
@@ -570,6 +584,9 @@ public final class FloatingConfirmWindowHelper {
                     return;
                 }
 
+                final double resolvedRateFinal = txType != 2 ? conversionBinder.resolveExchangeRate(finalAmount) : 0.0;
+                final double resolvedAssetAmountFinal = txType != 2 ? conversionBinder.resolveAssetAmount(finalAmount) : 0.0;
+
                 AppDatabase.databaseWriteExecutor.execute(() -> {
                     if (isAaTargetFinal) {
                         com.example.budgetapp.aa.AaQuickRecordHelper.QuickAaInsertResult res =
@@ -606,6 +623,8 @@ public final class FloatingConfirmWindowHelper {
                     tx.targetAssetId = txType == 2 ? transferTargetIdFinal : 0;
                     tx.transferFee = txType == 2 ? Math.max(0.0, transferFeeFinal) : 0.0;
                     tx.currencySymbol = finalSymbol;
+                    if (resolvedRateFinal > 0.000001) tx.exchangeRate = resolvedRateFinal;
+                    if (resolvedAssetAmountFinal > 0.000001) tx.assetAmount = resolvedAssetAmountFinal;
                     tx.excludeFromBudget = excludeBudgetFinal;
                     tx.targetObject = targetObjectFinal;
                     tx.photoPath = "";
@@ -613,35 +632,42 @@ public final class FloatingConfirmWindowHelper {
                             ? selectedLedgerIdFinal
                             : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(appCtx);
 
+                    AssetAccount primaryAcc = assetId > 0
+                            ? db.assetAccountDao().getAssetByIdSync(assetId)
+                            : null;
+                    double primaryDelta = primaryAcc != null
+                            ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                                    appCtx, tx, primaryAcc)
+                            : finalAmount;
                     db.transactionDao().insert(tx);
                     if (txType == 2) {
-                        if (assetId > 0) {
-                            AssetAccount fromAcc = db.assetAccountDao().getAssetByIdSync(assetId);
-                            if (fromAcc != null) {
-                                double outDelta = finalAmount + Math.max(0.0, transferFeeFinal);
-                                if (fromAcc.type == 0) fromAcc.amount -= outDelta;
-                                else if (fromAcc.type == 1 || fromAcc.type == 2) fromAcc.amount += outDelta;
-                                fromAcc.updateTime = System.currentTimeMillis();
-                                db.assetAccountDao().update(fromAcc);
-                            }
+                        if (primaryAcc != null) {
+                            double feeDelta = transferFeeFinal > 0.0
+                                    ? com.example.budgetapp.util.CurrencyConversionHelper.round2(
+                                            transferFeeFinal * (tx.exchangeRate > 0.000001 ? tx.exchangeRate : 1.0))
+                                    : 0.0;
+                            double outDelta = primaryDelta + feeDelta;
+                            if (primaryAcc.type == 0) primaryAcc.amount -= outDelta;
+                            else if (primaryAcc.type == 1 || primaryAcc.type == 2) primaryAcc.amount += outDelta;
+                            primaryAcc.updateTime = System.currentTimeMillis();
+                            db.assetAccountDao().update(primaryAcc);
                         }
                         if (transferTargetIdFinal > 0 && transferTargetIdFinal != assetId) {
                             AssetAccount toAcc = db.assetAccountDao().getAssetByIdSync(transferTargetIdFinal);
                             if (toAcc != null) {
-                                if (toAcc.type == 0) toAcc.amount += finalAmount;
-                                else if (toAcc.type == 1 || toAcc.type == 2) toAcc.amount = Math.max(0.0, toAcc.amount - finalAmount);
+                                double inDelta = com.example.budgetapp.util.CurrencyConversionHelper.convertAmountSync(
+                                        appCtx, finalAmount, tx.currencySymbol, toAcc.currencySymbol);
+                                if (toAcc.type == 0) toAcc.amount += inDelta;
+                                else if (toAcc.type == 1 || toAcc.type == 2) toAcc.amount = Math.max(0.0, toAcc.amount - inDelta);
                                 toAcc.updateTime = System.currentTimeMillis();
                                 db.assetAccountDao().update(toAcc);
                             }
                         }
-                    } else if (assetId > 0) {
-                        AssetAccount acc = db.assetAccountDao().getAssetByIdSync(assetId);
-                        if (acc != null) {
-                            if (txType == 1) acc.amount += finalAmount;
-                            else if (txType == 0) acc.amount -= finalAmount;
-                            acc.updateTime = System.currentTimeMillis();
-                            db.assetAccountDao().update(acc);
-                        }
+                    } else if (primaryAcc != null) {
+                        if (txType == 1) primaryAcc.amount += primaryDelta;
+                        else if (txType == 0) primaryAcc.amount -= primaryDelta;
+                        primaryAcc.updateTime = System.currentTimeMillis();
+                        db.assetAccountDao().update(primaryAcc);
                     }
                     BackupManager.triggerAutoUploadIfEnabled(appCtx);
                 });

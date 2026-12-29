@@ -858,15 +858,18 @@ public class XiaoAiBillReceiver extends BroadcastReceiver {
                     continue;
                 }
                 long txId = db.runInTransaction(() -> {
+                    AssetAccount asset = tx.assetId > 0
+                            ? db.assetAccountDao().getAssetByIdSync(tx.assetId)
+                            : null;
+                    double assetDelta = asset != null
+                            ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(context, tx, asset)
+                            : tx.amount;
                     long id = db.transactionDao().insertAndReturnId(tx);
-                    if (tx.assetId > 0) {
-                        AssetAccount asset = db.assetAccountDao().getAssetByIdSync(tx.assetId);
-                        if (asset != null) {
-                            if (tx.type == 1) asset.amount += tx.amount;
-                            else if (tx.type == 0) asset.amount -= tx.amount;
-                            asset.updateTime = System.currentTimeMillis();
-                            db.assetAccountDao().update(asset);
-                        }
+                    if (asset != null) {
+                        if (tx.type == 1) asset.amount += assetDelta;
+                        else if (tx.type == 0) asset.amount -= assetDelta;
+                        asset.updateTime = System.currentTimeMillis();
+                        db.assetAccountDao().update(asset);
                     }
                     return id;
                 });

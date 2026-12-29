@@ -299,6 +299,31 @@ private fun MiuixRecordEditorScreen(
     }
     var selectedAssetIndex by remember { mutableIntStateOf(0) }
     var selectedTargetAssetIndex by remember { mutableIntStateOf(0) }
+
+    val currentSelectedAsset = if (isAssetEnabled && selectedAssetIndex in selectableAssets.indices) {
+        selectableAssets[selectedAssetIndex].takeIf { it.id > 0 }
+    } else null
+    val effectiveTxCurrencySymbol = if (isCurrencyEnabled) {
+        com.example.budgetapp.util.CurrencyConversionHelper.normalizeSymbol(currencySymbol)
+    } else {
+        "¥"
+    }
+    val effectiveAssetCurrencySymbol = com.example.budgetapp.util.CurrencyConversionHelper.normalizeSymbol(
+        currentSelectedAsset?.currencySymbol
+    )
+    val isCrossCurrency = currentSelectedAsset != null &&
+        com.example.budgetapp.util.CurrencyConversionHelper.isDifferentCurrency(
+            effectiveTxCurrencySymbol,
+            effectiveAssetCurrencySymbol
+        )
+    val evaluatedAmountForConv = remember(amountText) { evaluateAmountExpression(amountText) }
+    val conversionState = rememberCurrencyConversionState(
+        context = context,
+        isCrossCurrency = isCrossCurrency,
+        txSymbol = effectiveTxCurrencySymbol,
+        assetSymbol = effectiveAssetCurrencySymbol,
+        evaluatedAmount = evaluatedAmountForConv
+    )
     var selectedLedgerId by remember { mutableLongStateOf(com.example.budgetapp.util.LedgerManager.DEFAULT_LEDGER_ID) }
     var ledgerInitialized by remember { mutableStateOf(false) }
     val selectedLedgerEntity = remember(selectableLedgers, selectedLedgerId) {
@@ -403,6 +428,14 @@ private fun MiuixRecordEditorScreen(
         if (tx.assetId != 0) {
             val idx = selectableAssets.indexOfFirst { it.id == tx.assetId }
             if (idx >= 0) selectedAssetIndex = idx
+        }
+        // 编辑模式下回显历史保存的跨币种汇率与折算金额，避免被默认汇率覆盖
+        val initAsset = selectableAssets.firstOrNull { it.id == tx.assetId }
+        val initTxSym = if (!tx.currencySymbol.isNullOrEmpty()) tx.currencySymbol else "¥"
+        if (initAsset != null && initAsset.id > 0 &&
+            com.example.budgetapp.util.CurrencyConversionHelper.isDifferentCurrency(initTxSym, initAsset.currencySymbol)
+        ) {
+            conversionState.initFromExisting(initTxSym, initAsset.currencySymbol, tx.amount, tx.exchangeRate, tx.assetAmount)
         }
         if (tx.ledgerId > 0L) {
             selectedLedgerId = tx.ledgerId
@@ -544,7 +577,14 @@ private fun MiuixRecordEditorScreen(
             this.assetId = assetId
             this.targetAssetId = targetAssetId
             this.transferFee = transferFee
-            this.currencySymbol = currencySymbol
+            this.currencySymbol = effectiveTxCurrencySymbol
+            if (isCrossCurrency && assetId > 0) {
+                this.assetAmount = conversionState.resolveAssetAmount(amount)
+                this.exchangeRate = conversionState.resolveExchangeRate(amount)
+            } else {
+                this.exchangeRate = 0.0
+                this.assetAmount = 0.0
+            }
             this.subCategory = if (txType == 0 || txType == 1) selectedSubCategory else ""
             this.targetObject = finalTarget
             this.excludeFromBudget = if (txType == 0) excludeFromBudget else false
@@ -905,6 +945,26 @@ private fun MiuixRecordEditorScreen(
                             thickness = 0.5.dp,
                             color = dividerColor
                         )
+
+                        // 跨币种换算实时预览与手动调整区域
+                        if (isCrossCurrency) {
+                            MiuixCurrencyConversionPanel(
+                                context = context,
+                                state = conversionState,
+                                txSymbol = effectiveTxCurrencySymbol,
+                                assetSymbol = effectiveAssetCurrencySymbol,
+                                evaluatedAmount = evaluatedAmountForConv,
+                                actionLabel = if (typeTabIndex == 1) "账户实际入账" else "账户实际扣款",
+                                isDark = isDark,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                            )
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                thickness = 0.5.dp,
+                                color = dividerColor
+                            )
+                        }
 
                         // Inline remark input
                         Row(

@@ -111,6 +111,17 @@ public class CurrencyUtils {
      * @param isOverlay 是否是在悬浮窗/服务中调用 (需要设置 Window Type)
      */
     public static void showCurrencyDialog(Context context, Button targetBtn, boolean isOverlay) {
+        showCurrencyDialog(context, targetBtn, isOverlay, null);
+    }
+
+    /**
+     * 显示自定义货币选择弹窗（支持选择后回调）
+     * @param context 上下文
+     * @param targetBtn 需要更新文字的目标按钮
+     * @param isOverlay 是否是在悬浮窗/服务中调用 (需要设置 Window Type)
+     * @param onSelected 选中货币后的可选回调
+     */
+    public static void showCurrencyDialog(Context context, Button targetBtn, boolean isOverlay, Runnable onSelected) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_currency_select, null);
         builder.setView(dialogView);
@@ -141,6 +152,9 @@ public class CurrencyUtils {
         CurrencyAdapter adapter = new CurrencyAdapter(displayList, symbolList, current, (symbol, pos) -> {
             targetBtn.setText(symbol);
             dialog.dismiss();
+            if (onSelected != null) {
+                onSelected.run();
+            }
         });
         rv.setAdapter(adapter);
 

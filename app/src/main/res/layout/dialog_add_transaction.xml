@@ -230,6 +230,13 @@
                         style="@style/Widget.MaterialComponents.Button.UnelevatedButton"/>
                 </LinearLayout>
 
+                <!-- 跨币种换算预览与手动调整区域（支付币种与账户币种不同时自动显示） -->
+                <include
+                    layout="@layout/layout_currency_conversion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp" />
+
                 <com.example.budgetapp.ui.CustomHighlightEditText
                     android:id="@+id/et_custom_category"
                     android:layout_width="match_parent"
