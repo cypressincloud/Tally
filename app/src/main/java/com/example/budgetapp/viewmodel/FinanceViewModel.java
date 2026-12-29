@@ -429,43 +429,58 @@ public class FinanceViewModel extends AndroidViewModel {
         return (a == null ? "" : a).equals(b == null ? "" : b);
     }
 
-    // 【增强】撤回账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
+    // 【增强】撤回账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出，支持多币种精确回滚)
     private void revertAssetBalance(AssetAccount asset, Transaction tx) {
-        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
+        double baseDelta = tx.getEffectiveAssetAmount();
+        double feeDelta = 0.0;
+        if (tx.type == 2 && tx.transferFee > 0.0) {
+            double rate = tx.exchangeRate > 0.000001 ? tx.exchangeRate : 1.0;
+            feeDelta = com.example.budgetapp.util.CurrencyConversionHelper.round2(tx.transferFee * rate);
+        }
+        double outDelta = (tx.type == 2) ? (baseDelta + feeDelta) : baseDelta;
         if (asset.type == 0) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseDelta;
         } else if (asset.type == 1) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseDelta;
         } else if (asset.type == 2) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseDelta;
         }
     }
 
-    // 【增强】应用账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
+    // 【增强】应用账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出，支持跨币种自动/手动换算)
     private void applyAssetBalance(AssetAccount asset, Transaction tx) {
-        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
+        double baseDelta = com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                getApplication(), tx, asset);
+        double feeDelta = 0.0;
+        if (tx.type == 2 && tx.transferFee > 0.0) {
+            double rate = tx.exchangeRate > 0.000001 ? tx.exchangeRate : 1.0;
+            feeDelta = com.example.budgetapp.util.CurrencyConversionHelper.round2(tx.transferFee * rate);
+        }
+        double outDelta = (tx.type == 2) ? (baseDelta + feeDelta) : baseDelta;
         if (asset.type == 0) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseDelta;
         } else if (asset.type == 1) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseDelta;
         } else if (asset.type == 2) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseDelta;
         }
     }
 
     // 【转账】应用转账对转入账户的影响（普通资产增加，负债/借出减少，例如储蓄卡还信用卡/花呗）
     private void applyTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
         if (targetAsset == null || tx == null || tx.type != 2) return;
+        double targetDelta = com.example.budgetapp.util.CurrencyConversionHelper.convertAmountSync(
+                getApplication(), tx.amount, tx.currencySymbol, targetAsset.currencySymbol);
         if (targetAsset.type == 0) {
-            targetAsset.amount += tx.amount;
+            targetAsset.amount += targetDelta;
         } else if (targetAsset.type == 1 || targetAsset.type == 2) {
-            targetAsset.amount -= tx.amount;
+            targetAsset.amount -= targetDelta;
             if (targetAsset.amount < 0) targetAsset.amount = 0;
         }
     }
@@ -473,10 +488,12 @@ public class FinanceViewModel extends AndroidViewModel {
     // 【转账】撤回转账对转入账户的影响
     private void revertTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
         if (targetAsset == null || tx == null || tx.type != 2) return;
+        double targetDelta = com.example.budgetapp.util.CurrencyConversionHelper.convertAmountSync(
+                getApplication(), tx.amount, tx.currencySymbol, targetAsset.currencySymbol);
         if (targetAsset.type == 0) {
-            targetAsset.amount -= tx.amount;
+            targetAsset.amount -= targetDelta;
         } else if (targetAsset.type == 1 || targetAsset.type == 2) {
-            targetAsset.amount += tx.amount;
+            targetAsset.amount += targetDelta;
         }
     }
 
@@ -803,26 +820,31 @@ public class FinanceViewModel extends AndroidViewModel {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AssetAccount asset = assetDao.getAssetByIdSync(assetId);
             boolean canProcess = false;
+            SharedPreferences prefs = getApplication().getSharedPreferences("app_prefs", Context.MODE_PRIVATE);
+            String defaultSym = prefs.getString("default_currency_symbol", "¥");
+            Transaction transaction = new Transaction();
+            transaction.amount = renewal.amount;
+            transaction.type = 0;
+            transaction.category = "自动续费";
+            transaction.note = "项目: " + renewal.object;
+            transaction.date = System.currentTimeMillis();
+            transaction.assetId = assetId;
+            transaction.currencySymbol = defaultSym != null ? defaultSym : "¥";
+
             if (asset != null) {
-                if (asset.type == 0 && asset.amount >= renewal.amount) {
-                    asset.amount -= renewal.amount;
+                double deductAmount = com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                        getApplication(), transaction, asset);
+                if (asset.type == 0 && asset.amount >= deductAmount) {
+                    asset.amount -= deductAmount;
                     canProcess = true;
                 } else if (asset.type == 1 || asset.type == 2) { // 【修改这里】兼容借出
-                    asset.amount += renewal.amount;
+                    asset.amount += deductAmount;
                     canProcess = true;
                 }
             }
 
             if (canProcess) {
                 assetDao.update(asset);
-                // 生成对应的账单明细
-                Transaction transaction = new Transaction();
-                transaction.amount = renewal.amount;
-                transaction.type = 0;
-                transaction.category = "自动续费";
-                transaction.note = "项目: " + renewal.object;
-                transaction.date = System.currentTimeMillis();
-                transaction.assetId = assetId;
                 com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
                 transactionDao.insert(transaction);
                 com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
@@ -1000,36 +1022,10 @@ public class FinanceViewModel extends AndroidViewModel {
     }
     
     /**
-     * 将货币符号转换为货币代码
+     * 将货币符号转换为货币代码（统一委托给 CurrencyUtils.symbolToCode）
      */
     private String getCurrencyCode(String symbol) {
-        switch (symbol) {
-            case "¥": return "CNY";
-            case "$": return "USD";
-            case "€": return "EUR";
-            case "£": return "GBP";
-            case "₹": return "INR";
-            case "¢": return "JPY";
-            case "₩": return "KRW";
-            case "A$": return "AUD";
-            case "C$": return "CAD";
-            case "HK$": return "HKD";
-            case "S$": return "SGD";
-            case "₽": return "RUB";
-            case "R$": return "BRL";
-            case "R": return "ZAR";
-            case "₺": return "TRY";
-            case "฿": return "THB";
-            case "₱": return "PHP";
-            case "Rp": return "IDR";
-            case "RM": return "MYR";
-            case "₫": return "VND";
-            case "NT$": return "TWD";
-            case "Fr": return "CHF";
-            case "kr": return "SEK";
-            case "zł": return "PLN";
-            default: return "CNY";
-        }
+        return com.example.budgetapp.util.CurrencyUtils.symbolToCode(symbol);
     }
 // ================= 新增：动态按需加载 API =================
 
@@ -1477,8 +1473,6 @@ public class FinanceViewModel extends AndroidViewModel {
                 tx.isSettled = true;
                 tx.ledgerId = finalLedgerId;
 
-                transactionDao.insert(tx);
-
                 if (finalAssetId > 0) {
                     AssetAccount asset = assetDao.getAssetByIdSync(finalAssetId);
                     if (asset != null) {
@@ -1487,6 +1481,7 @@ public class FinanceViewModel extends AndroidViewModel {
                         assetDao.update(asset);
                     }
                 }
+                transactionDao.insert(tx);
             });
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate();

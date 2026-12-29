@@ -1293,16 +1293,29 @@ public class DetailsFragment extends Fragment {
 
         List<AssetAccount> localAssetList = new ArrayList<>();
         com.example.budgetapp.util.AssetSpinnerAdapter assetAdapter = new com.example.budgetapp.util.AssetSpinnerAdapter(getContext());
+        final AssetAccount noAsset = new AssetAccount("不关联资产", 0, 0);
+        noAsset.id = 0;
 
         if (isAssetEnabled) {
             spAsset.setVisibility(View.VISIBLE);
-            AssetAccount noAsset = new AssetAccount("不关联资产", 0, 0);
-            noAsset.id = 0;
             localAssetList.add(noAsset);
 
             spAsset.setAdapter(assetAdapter);
             com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
+        }
 
+        final com.example.budgetapp.util.CurrencyConversionBinder conversionBinder =
+                new com.example.budgetapp.util.CurrencyConversionBinder(
+                        requireContext(), dialogView, etAmount, btnCurrency, spAsset,
+                        localAssetList, isAssetEnabled, isCurrencyEnabled, existingTransaction
+                );
+        if (isCurrencyEnabled) {
+            btnCurrency.setOnClickListener(v ->
+                    com.example.budgetapp.util.CurrencyUtils.showCurrencyDialog(
+                            getContext(), btnCurrency, false, conversionBinder::refresh));
+        }
+
+        if (isAssetEnabled) {
             viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
                 localAssetList.clear();
                 localAssetList.add(noAsset);
@@ -1334,6 +1347,7 @@ public class DetailsFragment extends Fragment {
                         }
                     }
                 }
+                conversionBinder.refresh();
             });
         } else {
             spAsset.setVisibility(View.GONE);
@@ -1499,6 +1513,7 @@ public class DetailsFragment extends Fragment {
                     updateT.id = existingTransaction.id;
                     updateT.assetId = selectedAssetId;
                     updateT.currencySymbol = currencySymbol;
+                    conversionBinder.applyToTransaction(updateT);
                     updateT.subCategory = selectedSubCategory[0];
                     updateT.photoPath = currentPhotoPath[0];
                     updateT.excludeFromBudget = isExcludedFromBudget[0];
@@ -1509,6 +1524,7 @@ public class DetailsFragment extends Fragment {
                     Transaction newT = new Transaction(ts, type, category, amount, noteContent, userRemark);
                     newT.assetId = selectedAssetId;
                     newT.currencySymbol = currencySymbol;
+                    conversionBinder.applyToTransaction(newT);
                     newT.subCategory = selectedSubCategory[0];
                     newT.photoPath = currentPhotoPath[0];
                     newT.excludeFromBudget = isExcludedFromBudget[0];

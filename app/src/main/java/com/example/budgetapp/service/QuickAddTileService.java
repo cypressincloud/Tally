@@ -388,6 +388,17 @@ public class QuickAddTileService extends TileService {
                 spAsset.setVisibility(View.GONE);
             }
 
+            final com.example.budgetapp.util.CurrencyConversionBinder conversionBinder =
+                    new com.example.budgetapp.util.CurrencyConversionBinder(
+                            this, floatView, etAmount, btnCurrency, spAsset,
+                            loadedAssets, isAssetEnabled, isCurrencyEnabled, null
+                    );
+            if (isCurrencyEnabled && btnCurrency != null) {
+                btnCurrency.setOnClickListener(v ->
+                        com.example.budgetapp.util.CurrencyUtils.showCurrencyDialog(
+                                themeContext, btnCurrency, true, conversionBinder::refresh));
+            }
+
             AppDatabase.databaseWriteExecutor.execute(() -> {
                 List<AssetAccount> assets = AppDatabase.getDatabase(this).assetAccountDao().getAssetsByTypeSync(0);
                 List<AssetAccount> liabilities = AppDatabase.getDatabase(this).assetAccountDao().getAssetsByTypeSync(1);
@@ -421,6 +432,7 @@ public class QuickAddTileService extends TileService {
                                 }
                             }
                         }
+                        conversionBinder.refresh();
                     }
                     if (transferFromAdapter != null && transferToAdapter != null) {
                         transferFromAdapter.clear();
@@ -459,9 +471,11 @@ public class QuickAddTileService extends TileService {
                         rgType.check(R.id.rb_window_expense);
                     }
                     spAsset.setVisibility(View.GONE);
+                    conversionBinder.setForceHidden(true);
                     btnSave.setText("记入 AA");
                 } else {
                     spAsset.setVisibility(isAssetEnabled ? View.VISIBLE : View.GONE);
+                    conversionBinder.setForceHidden(rgType.getCheckedRadioButtonId() == R.id.rb_window_transfer);
                     btnSave.setText("保存");
                 }
             });
@@ -565,8 +579,10 @@ public class QuickAddTileService extends TileService {
                         return;
                     }
 
-                    // 【修改】加上最后的 isExcludedFromBudget[0]、selectedLedgerId、selectedTime[0]、targetAssetId、transferFee
-                    saveToDatabase(finalAmount, finalType, finalCat, finalType == 2 ? "" : selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, finalType != 2 && isExcludedFromBudget[0], selectedLedgerId, selectedTime[0], targetAssetId, transferFee);
+                    // 【修改】加上最后的 isExcludedFromBudget[0]、selectedLedgerId、selectedTime[0]、targetAssetId、transferFee 以及跨币种汇率/折算金额
+                    double resolvedRate = finalType != 2 ? conversionBinder.resolveExchangeRate(finalAmount) : 0.0;
+                    double resolvedAssetAmount = finalType != 2 ? conversionBinder.resolveAssetAmount(finalAmount) : 0.0;
+                    saveToDatabase(finalAmount, finalType, finalCat, finalType == 2 ? "" : selectedSubCategory, finalNote, finalRemark, assetId, symbol, currentPhotoPath[0], targetObject, liabilityLoanType, finalType != 2 && isExcludedFromBudget[0], selectedLedgerId, selectedTime[0], targetAssetId, transferFee, resolvedRate, resolvedAssetAmount);
                     closeWindow(windowManager, floatView);
                     if (!isAaSelected) {
                         com.example.budgetapp.util.BookkeepingToastHelper.show(
@@ -777,7 +793,7 @@ public class QuickAddTileService extends TileService {
         }
     }
 
-    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId, long txTime, int targetAssetId, double transferFee) {
+    private void saveToDatabase(double amount, int type, String category, String subCategory, String note, String remark, int assetId, String currencySymbol, String photoPath, String targetObject, int liabilityLoanType, boolean excludeFromBudget, long ledgerId, long txTime, int targetAssetId, double transferFee, double exchangeRate, double assetAmount) {
         final long finalTxTime = txTime > 0L ? txTime : System.currentTimeMillis();
         AppDatabase.databaseWriteExecutor.execute(() -> {
             AppDatabase db = AppDatabase.getDatabase(getApplicationContext());
@@ -821,6 +837,8 @@ public class QuickAddTileService extends TileService {
             t.targetAssetId = type == 2 ? targetAssetId : 0;
             t.transferFee = type == 2 ? Math.max(0.0, transferFee) : 0.0;
             t.currencySymbol = currencySymbol;
+            if (exchangeRate > 0.000001) t.exchangeRate = exchangeRate;
+            if (assetAmount > 0.000001) t.assetAmount = assetAmount;
             t.photoPath = photoPath;
             t.targetObject = targetObject;
 
@@ -830,6 +848,13 @@ public class QuickAddTileService extends TileService {
                     : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
 
             com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(this, t);
+            AssetAccount resolvedPrimaryAsset = assetId != 0
+                    ? db.assetAccountDao().getAssetByIdSync(assetId)
+                    : null;
+            double primaryAssetDelta = resolvedPrimaryAsset != null
+                    ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                            getApplicationContext(), t, resolvedPrimaryAsset)
+                    : amount;
             db.transactionDao().insert(t);
 
             // 1. 同步影响【对方资产】（负债/借出对象）
@@ -877,35 +902,35 @@ public class QuickAddTileService extends TileService {
 
             // 2. 同步影响【己方资产】（使用的支付/收款账户；转账为双向同步）
             if (type == 2) {
-                if (assetId != 0) {
-                    AssetAccount fromAsset = db.assetAccountDao().getAssetByIdSync(assetId);
-                    if (fromAsset != null) {
-                        double outDelta = amount + Math.max(0.0, transferFee);
-                        if (fromAsset.type == 0) fromAsset.amount -= outDelta;
-                        else if (fromAsset.type == 1 || fromAsset.type == 2) fromAsset.amount += outDelta;
-                        db.assetAccountDao().update(fromAsset);
-                    }
+                if (resolvedPrimaryAsset != null) {
+                    double feeDelta = transferFee > 0.0
+                            ? com.example.budgetapp.util.CurrencyConversionHelper.round2(
+                                    transferFee * (t.exchangeRate > 0.000001 ? t.exchangeRate : 1.0))
+                            : 0.0;
+                    double outDelta = primaryAssetDelta + feeDelta;
+                    if (resolvedPrimaryAsset.type == 0) resolvedPrimaryAsset.amount -= outDelta;
+                    else if (resolvedPrimaryAsset.type == 1 || resolvedPrimaryAsset.type == 2) resolvedPrimaryAsset.amount += outDelta;
+                    db.assetAccountDao().update(resolvedPrimaryAsset);
                 }
                 if (targetAssetId != 0 && targetAssetId != assetId) {
                     AssetAccount toAsset = db.assetAccountDao().getAssetByIdSync(targetAssetId);
                     if (toAsset != null) {
-                        if (toAsset.type == 0) toAsset.amount += amount;
-                        else if (toAsset.type == 1 || toAsset.type == 2) toAsset.amount = Math.max(0.0, toAsset.amount - amount);
+                        double inDelta = com.example.budgetapp.util.CurrencyConversionHelper.convertAmountSync(
+                                getApplicationContext(), amount, t.currencySymbol, toAsset.currencySymbol);
+                        if (toAsset.type == 0) toAsset.amount += inDelta;
+                        else if (toAsset.type == 1 || toAsset.type == 2) toAsset.amount = Math.max(0.0, toAsset.amount - inDelta);
                         db.assetAccountDao().update(toAsset);
                     }
                 }
-            } else if (assetId != 0) {
-                AssetAccount asset = db.assetAccountDao().getAssetByIdSync(assetId);
-                if (asset != null) {
-                    if (asset.type == 0) {
-                        if (type == 1) asset.amount += amount;
-                        else asset.amount -= amount;
-                    } else if (asset.type == 1 || asset.type == 2) {
-                        if (type == 1) asset.amount -= amount;
-                        else asset.amount += amount;
-                    }
-                    db.assetAccountDao().update(asset);
+            } else if (resolvedPrimaryAsset != null) {
+                if (resolvedPrimaryAsset.type == 0) {
+                    if (type == 1) resolvedPrimaryAsset.amount += primaryAssetDelta;
+                    else resolvedPrimaryAsset.amount -= primaryAssetDelta;
+                } else if (resolvedPrimaryAsset.type == 1 || resolvedPrimaryAsset.type == 2) {
+                    if (type == 1) resolvedPrimaryAsset.amount -= primaryAssetDelta;
+                    else resolvedPrimaryAsset.amount += primaryAssetDelta;
                 }
+                db.assetAccountDao().update(resolvedPrimaryAsset);
             }
 
             // 👇👇👇 一键刷新所有桌面小组件 👇👇👇

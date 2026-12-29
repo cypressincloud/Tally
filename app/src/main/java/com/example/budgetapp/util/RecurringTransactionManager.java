@@ -212,17 +212,19 @@ public class RecurringTransactionManager {
         if (transaction.assetId > 0) {
             AssetAccount asset = db.assetAccountDao().getAssetByIdSync(transaction.assetId);
             if (asset != null) {
+                double assetDelta = CurrencyConversionHelper.ensureAssetAmountResolved(context, transaction, asset);
+                db.transactionDao().update(transaction);
                 if (asset.type == 0) {
                     if (transaction.type == 0) {
-                        asset.amount -= transaction.amount;
+                        asset.amount -= assetDelta;
                     } else if (transaction.type == 1) {
-                        asset.amount += transaction.amount;
+                        asset.amount += assetDelta;
                     }
                 } else if (asset.type == 1 || asset.type == 2) {
                     if (transaction.type == 0) {
-                        asset.amount += transaction.amount;
+                        asset.amount += assetDelta;
                     } else if (transaction.type == 1) {
-                        asset.amount -= transaction.amount;
+                        asset.amount -= assetDelta;
                     }
                 }
                 asset.updateTime = System.currentTimeMillis();

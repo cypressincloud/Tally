@@ -88,6 +88,22 @@ public class Transaction {
     @androidx.room.ColumnInfo(defaultValue = "0.0")
     public double transferFee = 0.0;
 
+    // 【多币种换算】支付币种 -> 关联账户币种的汇率（<= 0 表示未显式指定或同币种）
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double exchangeRate = 0.0;
+
+    // 【多币种换算】实际折算到关联账户币种的变动金额（<= 0 表示未显式折算，按 amount 1:1 处理）
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double assetAmount = 0.0;
+
+    /**
+     * 获取该笔账单实际作用于关联资产账户的金额（账户币种）。
+     * 若未记录折算金额（历史老数据或同币种），则回退为原交易金额 amount。
+     */
+    public double getEffectiveAssetAmount() {
+        return assetAmount > 0.000001 ? assetAmount : amount;
+    }
+
     public boolean hasTags() {
         return tags != null && !tags.trim().isEmpty();
     }

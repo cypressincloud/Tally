@@ -81,6 +81,79 @@ public class CurrencyUtils {
         return code != null ? code : "CNY";
     }
 
+    private static final java.util.Map<String, String> CODE_TO_SYMBOL = buildCodeToSymbolMap();
+
+    private static java.util.Map<String, String> buildCodeToSymbolMap() {
+        java.util.Map<String, String> map = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, String> entry : SYMBOL_TO_CODE.entrySet()) {
+            if (!map.containsKey(entry.getValue())) {
+                map.put(entry.getValue(), entry.getKey());
+            }
+        }
+        map.put("RMB", "¥");
+        map.put("CNH", "¥");
+        map.put("NOK", "kr");
+        map.put("DKK", "kr");
+        map.put("ISK", "kr");
+        return java.util.Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * 将 AI 或文本中识别出的原始货币代码/符号/中文名称标准化为应用内使用的货币符号。
+     * 无法识别时返回 null。
+     */
+    public static String resolveSymbolFromRaw(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return null;
+
+        // 1. 直接命中标准符号
+        if (SYMBOL_TO_CODE.containsKey(trimmed)) {
+            return trimmed;
+        }
+        // 兼容常见全角/变体符号
+        if ("￥".equals(trimmed)) return "¥";
+        if ("US$".equalsIgnoreCase(trimmed) || "USD$".equalsIgnoreCase(trimmed)) return "$";
+        if ("HK$".equalsIgnoreCase(trimmed) || "HKD$".equalsIgnoreCase(trimmed)) return "HK$";
+        if ("NT$".equalsIgnoreCase(trimmed) || "TWD$".equalsIgnoreCase(trimmed)) return "NT$";
+        if ("JP¥".equalsIgnoreCase(trimmed) || "JP￥".equalsIgnoreCase(trimmed) || "JPY¥".equalsIgnoreCase(trimmed)) return "JP¥";
+        if ("CA$".equalsIgnoreCase(trimmed) || "CAD$".equalsIgnoreCase(trimmed)) return "C$";
+        if ("AU$".equalsIgnoreCase(trimmed) || "AUD$".equalsIgnoreCase(trimmed)) return "A$";
+        if ("SG$".equalsIgnoreCase(trimmed) || "SGD$".equalsIgnoreCase(trimmed)) return "S$";
+
+        // 2. 命中 ISO 代码（不区分大小写）
+        String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
+        String byCode = CODE_TO_SYMBOL.get(upper);
+        if (byCode != null) {
+            return byCode;
+        }
+
+        // 3. 常见中文货币名称匹配
+        if (trimmed.contains("人民币") || trimmed.contains("元人民币")) return "¥";
+        if (trimmed.contains("港币") || trimmed.contains("港元")) return "HK$";
+        if (trimmed.contains("新台币") || trimmed.contains("台币")) return "NT$";
+        if (trimmed.contains("美元") || trimmed.contains("美金") || trimmed.contains("美刀")) return "$";
+        if (trimmed.contains("欧元")) return "€";
+        if (trimmed.contains("英镑")) return "£";
+        if (trimmed.contains("日元") || trimmed.contains("日币")) return "JP¥";
+        if (trimmed.contains("韩元") || trimmed.contains("韩币")) return "₩";
+        if (trimmed.contains("加元") || trimmed.contains("加拿大元")) return "C$";
+        if (trimmed.contains("澳元") || trimmed.contains("澳大利亚元") || trimmed.contains("澳币")) return "A$";
+        if (trimmed.contains("新加坡元") || trimmed.contains("新币") || trimmed.contains("坡币")) return "S$";
+        if (trimmed.contains("新西兰元") || trimmed.contains("纽币")) return "NZ$";
+        if (trimmed.contains("泰铢")) return "฿";
+        if (trimmed.contains("瑞郎") || trimmed.contains("瑞士法郎")) return "CHF";
+        if (trimmed.contains("林吉特") || trimmed.contains("马币")) return "RM";
+        if (trimmed.contains("越南盾")) return "₫";
+        if (trimmed.contains("印尼盾")) return "Rp";
+        if (trimmed.contains("比索")) return "₱";
+        if (trimmed.contains("卢比")) return "₹";
+        if (trimmed.contains("卢布")) return "₽";
+        if (trimmed.contains("迪拉姆")) return "DH";
+
+        return null;
+    }
+
 
     public static final String[] CURRENCY_DISPLAY = {
             "¥ 人民币", "$ 美元", "€ 欧元", "£ 英镑", "HK$ 港币", "NT$ 新台币",
@@ -111,6 +184,17 @@ public class CurrencyUtils {
      * @param isOverlay 是否是在悬浮窗/服务中调用 (需要设置 Window Type)
      */
     public static void showCurrencyDialog(Context context, Button targetBtn, boolean isOverlay) {
+        showCurrencyDialog(context, targetBtn, isOverlay, null);
+    }
+
+    /**
+     * 显示自定义货币选择弹窗（支持选择后回调）
+     * @param context 上下文
+     * @param targetBtn 需要更新文字的目标按钮
+     * @param isOverlay 是否是在悬浮窗/服务中调用 (需要设置 Window Type)
+     * @param onSelected 选中货币后的可选回调
+     */
+    public static void showCurrencyDialog(Context context, Button targetBtn, boolean isOverlay, Runnable onSelected) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_currency_select, null);
         builder.setView(dialogView);
@@ -141,6 +225,9 @@ public class CurrencyUtils {
         CurrencyAdapter adapter = new CurrencyAdapter(displayList, symbolList, current, (symbol, pos) -> {
             targetBtn.setText(symbol);
             dialog.dismiss();
+            if (onSelected != null) {
+                onSelected.run();
+            }
         });
         rv.setAdapter(adapter);
 

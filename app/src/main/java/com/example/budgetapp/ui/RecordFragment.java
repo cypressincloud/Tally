@@ -2020,15 +2020,28 @@ public class RecordFragment extends Fragment {
 
         List<AssetAccount> assetList = new ArrayList<>();
         com.example.budgetapp.util.AssetSpinnerAdapter arrayAdapter = new com.example.budgetapp.util.AssetSpinnerAdapter(getContext());
+        final AssetAccount noAsset = new AssetAccount("不关联资产", 0, 0);
+        noAsset.id = 0;
         if (isAssetEnabled) {
             spAsset.setVisibility(View.VISIBLE);
-            AssetAccount noAsset = new AssetAccount("不关联资产", 0, 0);
-            noAsset.id = 0;
             assetList.add(noAsset);
 
             spAsset.setAdapter(arrayAdapter);
             com.example.budgetapp.util.AssetSpinnerAdapter.limitDropDownHeight(spAsset);
+        }
 
+        final com.example.budgetapp.util.CurrencyConversionBinder conversionBinder =
+                new com.example.budgetapp.util.CurrencyConversionBinder(
+                        requireContext(), dialogView, etAmount, btnCurrency, spAsset,
+                        assetList, isAssetEnabled, isCurrencyEnabled, existingTransaction
+                );
+        if (isCurrencyEnabled) {
+            btnCurrency.setOnClickListener(v ->
+                    com.example.budgetapp.util.CurrencyUtils.showCurrencyDialog(
+                            getContext(), btnCurrency, false, conversionBinder::refresh));
+        }
+
+        if (isAssetEnabled) {
             viewModel.getAllAssets().observe(getViewLifecycleOwner(), assets -> {
                 assetList.clear();
                 assetList.add(noAsset);
@@ -2062,6 +2075,7 @@ public class RecordFragment extends Fragment {
                         }
                     }
                 }
+                conversionBinder.refresh();
             });
         } else {
             spAsset.setVisibility(View.GONE);
@@ -2254,6 +2268,9 @@ public class RecordFragment extends Fragment {
                     }
                 }
                 tempTx.assetId = selectedAssetId;
+                tempTx.currencySymbol = existingTransaction.currencySymbol;
+                tempTx.exchangeRate = existingTransaction.exchangeRate;
+                tempTx.assetAmount = existingTransaction.assetAmount;
 
                 // 将包含了最新数据的临时对象传给撤回确认弹窗
                 showRevokeDialog(tempTx, dialog);
@@ -2322,6 +2339,7 @@ public class RecordFragment extends Fragment {
                     Transaction t = new Transaction(ts, type, category, amount, noteContent, userRemark);
                     t.assetId = selectedAssetId;
                     t.currencySymbol = currencySymbol;
+                    conversionBinder.applyToTransaction(t);
                     t.subCategory = selectedSubCategory[0];
                     t.photoPath = currentPhotoPath[0];
                     t.targetObject = targetObj; // 保存对象名称
@@ -2375,41 +2393,46 @@ public class RecordFragment extends Fragment {
                             t.ledgerId = com.example.budgetapp.util.LedgerManager.resolveInAppDefaultTargetLedgerIdSync(getContext());
                         }
                         db.runInTransaction(() -> {
-                            // a. 插入流水
+                            // a. 先按支付币种与账户币种解析实际折算金额，再写入流水与资产余额
+                            AssetAccount originalAsset = finalAssetId != 0
+                                    ? db.assetAccountDao().getAssetByIdSync(finalAssetId)
+                                    : null;
+                            double assetDelta = originalAsset != null
+                                    ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(
+                                            getContext(), t, originalAsset)
+                                    : amount;
+
                             db.transactionDao().insert(t);
                             com.example.budgetapp.util.BookkeepingToastHelper.show(
                                     getContext(), "手动记账", finalType, amount, t.category, t.subCategory, t.remark);
 
                             // b. 更新原资产金额 (例如：微信/支付宝)
-                            if (finalAssetId != 0) {
-                                AssetAccount originalAsset = db.assetAccountDao().getAssetByIdSync(finalAssetId);
-                                if (originalAsset != null) {
-                                    // 根据资产类型和交易类型决定余额变化
-                                    if (originalAsset.type == 0) {
-                                        // 普通资产(0)：支出/借出减少，收入/借入增加
-                                        if (finalType == 0 || finalType == 4) {
-                                            originalAsset.amount -= amount;
-                                        } else if (finalType == 1 || finalType == 3) {
-                                            originalAsset.amount += amount;
-                                        }
-                                    } else if (originalAsset.type == 1) {
-                                        // 负债资产(1)：支出增加负债，收入减少负债（还债）
-                                        if (finalType == 0 || finalType == 4) {
-                                            originalAsset.amount += amount;
-                                        } else if (finalType == 1 || finalType == 3) {
-                                            originalAsset.amount -= amount;
-                                        }
-                                    } else if (originalAsset.type == 2) {
-                                        // 借出资产(2)：支出增加借出，收入减少借出（对方还钱）
-                                        if (finalType == 0 || finalType == 4) {
-                                            originalAsset.amount += amount;
-                                        } else if (finalType == 1 || finalType == 3) {
-                                            originalAsset.amount -= amount;
-                                        }
+                            if (originalAsset != null) {
+                                // 根据资产类型和交易类型决定余额变化
+                                if (originalAsset.type == 0) {
+                                    // 普通资产(0)：支出/借出减少，收入/借入增加
+                                    if (finalType == 0 || finalType == 4) {
+                                        originalAsset.amount -= assetDelta;
+                                    } else if (finalType == 1 || finalType == 3) {
+                                        originalAsset.amount += assetDelta;
                                     }
-                                    originalAsset.updateTime = System.currentTimeMillis();
-                                    db.assetAccountDao().update(originalAsset);
+                                } else if (originalAsset.type == 1) {
+                                    // 负债资产(1)：支出增加负债，收入减少负债（还债）
+                                    if (finalType == 0 || finalType == 4) {
+                                        originalAsset.amount += assetDelta;
+                                    } else if (finalType == 1 || finalType == 3) {
+                                        originalAsset.amount -= assetDelta;
+                                    }
+                                } else if (originalAsset.type == 2) {
+                                    // 借出资产(2)：支出增加借出，收入减少借出（对方还钱）
+                                    if (finalType == 0 || finalType == 4) {
+                                        originalAsset.amount += assetDelta;
+                                    } else if (finalType == 1 || finalType == 3) {
+                                        originalAsset.amount -= assetDelta;
+                                    }
                                 }
+                                originalAsset.updateTime = System.currentTimeMillis();
+                                db.assetAccountDao().update(originalAsset);
                             }
 
                             // c. 同步到资产模块对应的【负债】或【借出】板块
@@ -2474,6 +2497,7 @@ public class RecordFragment extends Fragment {
                     updateT.id = existingTransaction.id;
                     updateT.assetId = selectedAssetId;
                     updateT.currencySymbol = currencySymbol;
+                    conversionBinder.applyToTransaction(updateT);
                     updateT.subCategory = selectedSubCategory[0];
                     updateT.photoPath = currentPhotoPath[0];
                     updateT.targetObject = targetObj;

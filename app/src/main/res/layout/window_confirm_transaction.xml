@@ -284,6 +284,9 @@
                             android:layout_marginEnd="14dp"
                             android:background="#22888888" />
 
+                        <!-- 跨币种换算预览与手动调整区域（支付币种与关联账户币种不同时自动显示） -->
+                        <include layout="@layout/layout_currency_conversion" />
+
                         <!-- 内联备注 + 时间选择胶囊 -->
                         <LinearLayout
                             android:layout_width="match_parent"

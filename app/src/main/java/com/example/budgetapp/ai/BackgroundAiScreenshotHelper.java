@@ -352,20 +352,24 @@ public final class BackgroundAiScreenshotHelper {
         Transaction tx = draft.toTransaction();
         tx.ledgerId = defaultLedgerId;
         TagManager.autoPopulateTagsIfNeeded(appCtx, tx);
+
+        AssetAccount asset = tx.assetId > 0
+                ? db.assetAccountDao().getAssetByIdSync(tx.assetId)
+                : null;
+        double assetDelta = asset != null
+                ? com.example.budgetapp.util.CurrencyConversionHelper.ensureAssetAmountResolved(appCtx, tx, asset)
+                : tx.amount;
         db.transactionDao().insert(tx);
 
-        if (tx.assetId > 0) {
-            AssetAccount asset = db.assetAccountDao().getAssetByIdSync(tx.assetId);
-            if (asset != null) {
-                if (asset.type == 0) {
-                    if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
-                    else asset.amount -= tx.amount;
-                } else if (asset.type == 1 || asset.type == 2) {
-                    if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
-                    else asset.amount += tx.amount;
-                }
-                db.assetAccountDao().update(asset);
+        if (asset != null) {
+            if (asset.type == 0) {
+                if (tx.type == 1 || tx.type == 3) asset.amount += assetDelta;
+                else asset.amount -= assetDelta;
+            } else if (asset.type == 1 || asset.type == 2) {
+                if (tx.type == 1 || tx.type == 3) asset.amount -= assetDelta;
+                else asset.amount += assetDelta;
             }
+            db.assetAccountDao().update(asset);
         }
         return true;
     }
