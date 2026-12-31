@@ -353,12 +353,115 @@ object MiuixQuickOverlayController {
                     return appPrefs.getString("default_currency_symbol", "¥") ?: "¥"
                 }
 
+                val tvCrossCurrencyHint = TextView(context).apply {
+                    tag = "miuix_overlay_cross_currency_hint"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(primaryColor)
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                    setPadding(dp(14), 0, dp(14), dp(8))
+                    visibility = View.GONE
+                }
+
+                val spAssetView = floatView.findViewById<android.widget.Spinner>(R.id.sp_asset)
+                val spTransferFromView = floatView.findViewById<android.widget.Spinner>(R.id.sp_window_transfer_from)
+                val spTransferToView = floatView.findViewById<android.widget.Spinner>(R.id.sp_window_transfer_to)
+                val rgTypeView = floatView.findViewById<android.widget.RadioGroup>(R.id.rg_window_type)
+
+                val assistantCfg = com.example.budgetapp.util.AssistantConfig(context)
+
+                fun updateCrossCurrencyHint() {
+                    val currencyEnabled = appPrefs.getBoolean("enable_currency", false)
+                    val assetEnabled = assistantCfg.isAssetsEnabled
+                    if (!currencyEnabled || !assetEnabled) {
+                        tvCrossCurrencyHint.visibility = View.GONE
+                        return
+                    }
+                    val rawAmtText = etAmount.text?.toString().orEmpty()
+                    val evalAmt = if (AmountExpressionHelper.hasOperator(rawAmtText)) {
+                        AmountExpressionHelper.evaluateOrNull(rawAmtText) ?: 0.0
+                    } else {
+                        rawAmtText.trim().toDoubleOrNull() ?: 0.0
+                    }
+                    val txSym = resolveCurrencySymbol().ifEmpty { "¥" }
+                    val txCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(txSym)
+
+                    val checkedId = rgTypeView?.checkedRadioButtonId ?: View.NO_ID
+                    val isTransfer = checkedId == R.id.rb_window_transfer
+                    val isIncome = checkedId == R.id.rb_window_income
+
+                    val fromAsset = if (isTransfer) {
+                        (spTransferFromView?.selectedItem as? com.example.budgetapp.database.AssetAccount)?.takeIf { it.id > 0 }
+                    } else {
+                        (spAssetView?.selectedItem as? com.example.budgetapp.database.AssetAccount)?.takeIf { it.id > 0 }
+                    }
+                    val toAsset = if (isTransfer) {
+                        (spTransferToView?.selectedItem as? com.example.budgetapp.database.AssetAccount)?.takeIf { it.id > 0 }
+                    } else null
+
+                    val parts = mutableListOf<String>()
+                    if (fromAsset != null) {
+                        val accSym = fromAsset.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+                        if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(txSym, accSym)) {
+                            val accCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(accSym)
+                            val rate = com.example.budgetapp.util.ExchangeRateManager.getEffectiveRateSync(context, txCode, accCode)
+                            val action = when {
+                                isIncome -> "入账"
+                                isTransfer -> "转出扣款"
+                                else -> "扣款"
+                            }
+                            val convertedText = if (evalAmt > 0.004) {
+                                String.format(Locale.CHINA, " %s%.2f", accSym, evalAmt * rate)
+                            } else ""
+                            parts.add(
+                                String.format(
+                                    Locale.CHINA,
+                                    "「%s」将按 1 %s ≈ %s %s %s%s",
+                                    fromAsset.name,
+                                    txCode,
+                                    com.example.budgetapp.util.ExchangeRateManager.formatRate(rate),
+                                    accCode,
+                                    action,
+                                    convertedText
+                                )
+                            )
+                        }
+                    }
+                    if (toAsset != null) {
+                        val toSym = toAsset.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+                        if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(txSym, toSym)) {
+                            val toCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(toSym)
+                            val rate = com.example.budgetapp.util.ExchangeRateManager.getEffectiveRateSync(context, txCode, toCode)
+                            val convertedText = if (evalAmt > 0.004) {
+                                String.format(Locale.CHINA, " %s%.2f", toSym, evalAmt * rate)
+                            } else ""
+                            parts.add(
+                                String.format(
+                                    Locale.CHINA,
+                                    "「%s」将按 1 %s ≈ %s %s 到账%s",
+                                    toAsset.name,
+                                    txCode,
+                                    com.example.budgetapp.util.ExchangeRateManager.formatRate(rate),
+                                    toCode,
+                                    convertedText
+                                )
+                            )
+                        }
+                    }
+                    if (parts.isNotEmpty()) {
+                        tvCrossCurrencyHint.text = parts.joinToString("\n")
+                        tvCrossCurrencyHint.visibility = View.VISIBLE
+                    } else {
+                        tvCrossCurrencyHint.visibility = View.GONE
+                    }
+                }
+
                 fun updateCalcPreview(text: String) {
                     val hasOp = AmountExpressionHelper.hasOperator(text)
                     etAmount.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (hasOp) 21f else 26f)
                     if (!hasOp) {
                         tvPreview.visibility = View.GONE
                         tvApply.visibility = View.GONE
+                        updateCrossCurrencyHint()
                         return
                     }
                     val divZero = AmountExpressionHelper.hasDivisionByZero(text)
@@ -377,6 +480,7 @@ object MiuixQuickOverlayController {
                         tvPreview.setTextColor(errorColor)
                         tvApply.visibility = View.GONE
                     }
+                    updateCrossCurrencyHint()
                 }
 
                 var isSanitizing = false
@@ -453,10 +557,55 @@ object MiuixQuickOverlayController {
                 val dividerIndex = if (heroDivider != null) cardHero.indexOfChild(heroDivider) else -1
                 if (dividerIndex >= 0) {
                     cardHero.addView(calcBar, dividerIndex)
+                    cardHero.addView(tvCrossCurrencyHint, dividerIndex + 1)
                 } else {
                     cardHero.addView(calcBar)
+                    cardHero.addView(tvCrossCurrencyHint)
+                }
+
+                // 监听币种切换、资产切换与收支类型切换，实时刷新跨币种汇率换算提示
+                btnCurrency?.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        updateCalcPreview(etAmount.text?.toString().orEmpty())
+                    }
+                })
+                fun wrapSpinnerForHint(spinner: android.widget.Spinner?) {
+                    if (spinner == null) return
+                    val prev = spinner.onItemSelectedListener
+                    spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(
+                            parent: android.widget.AdapterView<*>?,
+                            view: View?,
+                            position: Int,
+                            id: Long
+                        ) {
+                            prev?.onItemSelected(parent, view, position, id)
+                            updateCrossCurrencyHint()
+                        }
+
+                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
+                            prev?.onNothingSelected(parent)
+                            updateCrossCurrencyHint()
+                        }
+                    }
+                }
+                wrapSpinnerForHint(spAssetView)
+                wrapSpinnerForHint(spTransferFromView)
+                wrapSpinnerForHint(spTransferToView)
+                if (rgTypeView != null) {
+                    for (i in 0 until rgTypeView.childCount) {
+                        rgTypeView.getChildAt(i)?.setOnTouchListener { _, event ->
+                            if (event.action == MotionEvent.ACTION_UP) {
+                                rgTypeView.post { updateCrossCurrencyHint() }
+                            }
+                            false
+                        }
+                    }
                 }
                 updateCalcPreview(etAmount.text?.toString().orEmpty())
+                floatView.postDelayed({ updateCrossCurrencyHint() }, 200L)
             }
         }
 
