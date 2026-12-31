@@ -157,12 +157,16 @@ public class FinanceViewModel extends AndroidViewModel {
                         int targetType = (transaction.type == 3) ? 1 : 2;
                         AssetAccount targetAccount = assetDao.getAssetByNameAndType(transaction.targetObject, targetType);
                         if (targetAccount == null) {
-                            // 如果是新对象，直接创建这个资产
+                            // 如果是新对象，直接创建这个资产并继承交易币种
                             targetAccount = new AssetAccount(transaction.targetObject, transaction.amount, targetType);
+                            targetAccount.currencySymbol = (transaction.currencySymbol != null && !transaction.currencySymbol.isEmpty())
+                                    ? transaction.currencySymbol : "¥";
                             assetDao.insert(targetAccount);
                         } else {
-                            // 如果已有对象，累加欠款/借出额
-                            targetAccount.amount += transaction.amount;
+                            // 如果已有对象，累加欠款/借出额（跨币种自动换算）
+                            double delta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                    getApplication(), transaction.amount, transaction.currencySymbol, targetAccount.currencySymbol);
+                            targetAccount.amount += delta;
                             assetDao.update(targetAccount);
                         }
                     }
@@ -269,6 +273,8 @@ public class FinanceViewModel extends AndroidViewModel {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             database.runInTransaction(() -> {
                 // 1. 处理己方支付账户（如微信、支付宝）的资产变更
+                newTx.assetAmount = 0.0;
+                newTx.targetAssetAmount = 0.0;
                 if (oldTx.assetId == newTx.assetId && oldTx.assetId != 0) {
                     AssetAccount asset = assetDao.getAssetByIdSync(oldTx.assetId);
                     if (asset != null) {
@@ -429,54 +435,87 @@ public class FinanceViewModel extends AndroidViewModel {
         return (a == null ? "" : a).equals(b == null ? "" : b);
     }
 
-    // 【增强】撤回账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
+    // 【增强】撤回账单对己方/转出资产的影响 (兼容跨币种精准回滚 + 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
     private void revertAssetBalance(AssetAccount asset, Transaction tx) {
-        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
+        double baseAmt = (tx.assetAmount > 0.004) ? tx.assetAmount : tx.amount;
+        double feeAmt = Math.max(0.0, tx.transferFee);
+        if (tx.type == 2 && feeAmt > 0.004 && tx.assetAmount > 0.004 && tx.amount > 0.004) {
+            feeAmt = Math.round(feeAmt * (tx.assetAmount / tx.amount) * 100.0) / 100.0;
+        }
+        double outDelta = (tx.type == 2) ? (baseAmt + feeAmt) : baseAmt;
         if (asset.type == 0) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseAmt;
         } else if (asset.type == 1) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseAmt;
         } else if (asset.type == 2) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseAmt;
         }
     }
 
-    // 【增强】应用账单对己方/转出资产的影响 (兼容 0支出, 1收入, 2转账转出+手续费, 3负债, 4借出)
+    // 【增强】应用账单对己方/转出资产的影响 (支持跨币种自动汇率换算并记录 assetAmount 以便精准撤回)
     private void applyAssetBalance(AssetAccount asset, Transaction tx) {
-        double outDelta = (tx.type == 2) ? (tx.amount + Math.max(0.0, tx.transferFee)) : tx.amount;
+        double baseAmt;
+        if (tx.assetAmount > 0.004) {
+            baseAmt = tx.assetAmount;
+        } else if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(tx.currencySymbol, asset.currencySymbol)) {
+            baseAmt = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                    getApplication(), tx.amount, tx.currencySymbol, asset.currencySymbol);
+            tx.assetAmount = baseAmt;
+        } else {
+            baseAmt = tx.amount;
+            tx.assetAmount = 0.0;
+        }
+        double feeAmt = Math.max(0.0, tx.transferFee);
+        if (tx.type == 2 && feeAmt > 0.004 && !com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(tx.currencySymbol, asset.currencySymbol)) {
+            feeAmt = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                    getApplication(), feeAmt, tx.currencySymbol, asset.currencySymbol);
+        }
+        double outDelta = (tx.type == 2) ? (baseAmt + feeAmt) : baseAmt;
         if (asset.type == 0) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount -= outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount += tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount += baseAmt;
         } else if (asset.type == 1) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseAmt;
         } else if (asset.type == 2) {
             if (tx.type == 0 || tx.type == 2 || tx.type == 4) asset.amount += outDelta;
-            else if (tx.type == 1 || tx.type == 3) asset.amount -= tx.amount;
+            else if (tx.type == 1 || tx.type == 3) asset.amount -= baseAmt;
         }
     }
 
-    // 【转账】应用转账对转入账户的影响（普通资产增加，负债/借出减少，例如储蓄卡还信用卡/花呗）
+    // 【转账】应用转账对转入账户的影响（支持跨币种换算并记录 targetAssetAmount）
     private void applyTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
         if (targetAsset == null || tx == null || tx.type != 2) return;
+        double inAmt;
+        if (tx.targetAssetAmount > 0.004) {
+            inAmt = tx.targetAssetAmount;
+        } else if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(tx.currencySymbol, targetAsset.currencySymbol)) {
+            inAmt = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                    getApplication(), tx.amount, tx.currencySymbol, targetAsset.currencySymbol);
+            tx.targetAssetAmount = inAmt;
+        } else {
+            inAmt = tx.amount;
+            tx.targetAssetAmount = 0.0;
+        }
         if (targetAsset.type == 0) {
-            targetAsset.amount += tx.amount;
+            targetAsset.amount += inAmt;
         } else if (targetAsset.type == 1 || targetAsset.type == 2) {
-            targetAsset.amount -= tx.amount;
+            targetAsset.amount -= inAmt;
             if (targetAsset.amount < 0) targetAsset.amount = 0;
         }
     }
 
-    // 【转账】撤回转账对转入账户的影响
+    // 【转账】撤回转账对转入账户的影响（优先按历史记录的 targetAssetAmount 精准回滚）
     private void revertTransferTargetBalance(AssetAccount targetAsset, Transaction tx) {
         if (targetAsset == null || tx == null || tx.type != 2) return;
+        double inAmt = (tx.targetAssetAmount > 0.004) ? tx.targetAssetAmount : tx.amount;
         if (targetAsset.type == 0) {
-            targetAsset.amount -= tx.amount;
+            targetAsset.amount -= inAmt;
         } else if (targetAsset.type == 1 || targetAsset.type == 2) {
-            targetAsset.amount += tx.amount;
+            targetAsset.amount += inAmt;
         }
     }
 
@@ -728,10 +767,12 @@ public class FinanceViewModel extends AndroidViewModel {
                     tx.reimburseAssetId = targetAssetId;
                     AssetAccount asset = assetDao.getAssetByIdSync(targetAssetId);
                     if (asset != null) {
+                        double assetDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                getApplication(), actualDelta, tx.currencySymbol, asset.currencySymbol);
                         if (asset.type == 0) {
-                            asset.amount += actualDelta;
+                            asset.amount += assetDelta;
                         } else if (asset.type == 1 || asset.type == 2) {
-                            asset.amount = Math.max(0.0, asset.amount - actualDelta);
+                            asset.amount = Math.max(0.0, asset.amount - assetDelta);
                         }
                         assetDao.update(asset);
                     }
@@ -765,10 +806,12 @@ public class FinanceViewModel extends AndroidViewModel {
                 if (prevReimbursed > 0.004 && prevAssetId > 0) {
                     AssetAccount asset = assetDao.getAssetByIdSync(prevAssetId);
                     if (asset != null) {
+                        double assetDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                getApplication(), prevReimbursed, tx.currencySymbol, asset.currencySymbol);
                         if (asset.type == 0) {
-                            asset.amount -= prevReimbursed;
+                            asset.amount -= assetDelta;
                         } else if (asset.type == 1 || asset.type == 2) {
-                            asset.amount += prevReimbursed;
+                            asset.amount += assetDelta;
                         }
                         assetDao.update(asset);
                     }
@@ -842,195 +885,99 @@ public class FinanceViewModel extends AndroidViewModel {
             // 实际扣款金额 = 设定转账金额 - 优惠金额
             double actualDeduct = amount - discount;
 
-            // 【新增】货币转换逻辑
-            SharedPreferences prefs = getApplication().getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE);
-            boolean isCurrencyEnabled = prefs.getBoolean("enable_currency", false);
-            boolean singleCurrencyMode = prefs.getBoolean("single_currency_mode", false);
-            
-            // 如果启用了货币功能且开启了统一货币模式，需要进行汇率转换
-            if (isCurrencyEnabled && singleCurrencyMode) {
-                String fromCurrencySymbol = (fromAccount.currencySymbol != null && !fromAccount.currencySymbol.isEmpty()) 
+            String fromCurrencySymbol = (fromAccount.currencySymbol != null && !fromAccount.currencySymbol.isEmpty())
                     ? fromAccount.currencySymbol : "¥";
-                String toCurrencySymbol = (toAccount.currencySymbol != null && !toAccount.currencySymbol.isEmpty()) 
+            String toCurrencySymbol = (toAccount.currencySymbol != null && !toAccount.currencySymbol.isEmpty())
                     ? toAccount.currencySymbol : "¥";
-                
-                String fromCurrencyCode = getCurrencyCode(fromCurrencySymbol);
-                String toCurrencyCode = getCurrencyCode(toCurrencySymbol);
-                
-                // 如果转出和转入账户的货币不同，需要进行汇率转换
-                if (!fromCurrencyCode.equals(toCurrencyCode)) {
-                    // 使用汇率管理器进行同步转换
-                    // 注意：这里使用简化处理，实际应该异步处理并在UI层显示转换结果
-                    // 但考虑到 ViewModel 已经在后台线程执行，我们直接同步获取缓存汇率
-                    com.example.budgetapp.util.ExchangeRateManager rateManager = 
-                        new com.example.budgetapp.util.ExchangeRateManager(getApplication());
-                    
-                    // 从缓存获取汇率（这里使用简化逻辑，假设缓存已存在）
-                    // 实际转账金额按汇率转换
-                    double convertedAmount = convertAmountSync(rateManager, amount, fromCurrencyCode, toCurrencyCode);
-                    double convertedDiscount = convertAmountSync(rateManager, discount, fromCurrencyCode, toCurrencyCode);
-                    double convertedActualDeduct = convertedAmount - convertedDiscount;
-                    
-                    // 1. 处理转出账户余额 (以转出币种的实际扣款金额计算)
-                    if (fromAccount.type == 1) {
-                        fromAccount.amount += actualDeduct;
-                    } else {
-                        fromAccount.amount -= actualDeduct;
-                    }
 
-                    // 2. 处理转入账户余额 (以转入币种的转换后金额计算)
-                    if (toAccount.type == 1) {
-                        toAccount.amount -= convertedAmount;
-                    } else {
-                        toAccount.amount += convertedAmount;
-                    }
+            // 只要转出与转入账户货币不同，一律按有效汇率换算（不再错误绑定 single_currency_mode）
+            if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(fromCurrencySymbol, toCurrencySymbol)) {
+                double convertedAmount = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                        getApplication(), amount, fromCurrencySymbol, toCurrencySymbol);
 
-                    // 更新数据库中的资产信息
-                    assetDao.update(fromAccount);
-                    assetDao.update(toAccount);
-
-                    // 3. 生成对应的账单明细
-                    Transaction transaction = new Transaction();
-                    transaction.amount = actualDeduct; // 账单记录实际支出的金额（转出币种）
-                    transaction.type = 2; // 转账
-                    transaction.category = "资产互转";
-
-                    String noteContent = fromAccount.name + "(" + fromCurrencySymbol + String.format("%.2f", amount) + ") -> " 
-                                       + toAccount.name + "(" + toCurrencySymbol + String.format("%.2f", convertedAmount) + ")";
-                    if (discount > 0) {
-                        noteContent += " (优惠:" + discount + ")";
-                    }
-                    transaction.note = noteContent + (note.isEmpty() ? "" : " | 备注: " + note);
-                    transaction.date = System.currentTimeMillis();
-                    transaction.assetId = fromAccount.id;
-                    transaction.targetAssetId = toAccount.id;
-
-                    com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
-                transactionDao.insert(transaction);
-                    com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
-                    notifyWidgetUpdate();
-                    return;
+                // 1. 处理转出账户余额 (以转出币种的实际扣款金额计算)
+                if (fromAccount.type == 1) {
+                    fromAccount.amount += actualDeduct;
+                } else {
+                    fromAccount.amount -= actualDeduct;
                 }
+
+                // 2. 处理转入账户余额 (以转入币种的转换后金额计算)
+                if (toAccount.type == 1) {
+                    toAccount.amount -= convertedAmount;
+                    if (toAccount.amount < 0) toAccount.amount = 0;
+                } else {
+                    toAccount.amount += convertedAmount;
+                }
+
+                assetDao.update(fromAccount);
+                assetDao.update(toAccount);
+
+                // 3. 生成对应的账单明细，记录原币种与目标账户实际入账金额以便编辑/撤回 100% 精准回滚
+                Transaction transaction = new Transaction();
+                transaction.amount = actualDeduct;
+                transaction.type = 2;
+                transaction.category = "资产互转";
+                transaction.currencySymbol = fromCurrencySymbol;
+                transaction.targetAssetAmount = convertedAmount;
+                transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
+
+                String noteContent = fromAccount.name + "(" + fromCurrencySymbol + String.format(java.util.Locale.CHINA, "%.2f", amount) + ") -> "
+                        + toAccount.name + "(" + toCurrencySymbol + String.format(java.util.Locale.CHINA, "%.2f", convertedAmount) + ")";
+                if (discount > 0) {
+                    noteContent += " (优惠:" + discount + ")";
+                }
+                transaction.note = noteContent + (note.isEmpty() ? "" : " | 备注: " + note);
+                transaction.date = System.currentTimeMillis();
+                transaction.assetId = fromAccount.id;
+                transaction.targetAssetId = toAccount.id;
+
+                com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
+                transactionDao.insert(transaction);
+                com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
+                notifyWidgetUpdate();
+                return;
             }
-            
-            // 【原有逻辑】：相同货币或未启用货币转换
-            // 1. 处理转出账户余额 (以实际扣款金额计算)
+
+            // 同币种转账
             if (fromAccount.type == 1) {
-                // 从负债账户转出（例如用信用卡取现借出），意味着负债增加
                 fromAccount.amount += actualDeduct;
             } else {
-                // 从资产(0)、借出(2)、理财(3)转出，余额减少
                 fromAccount.amount -= actualDeduct;
             }
-
-            // 2. 处理转入账户余额 (目标账户全额入账或全额抵扣负债)
             if (toAccount.type == 1) {
-                // 转入负债账户（例如还信用卡），负债减少目标全额
                 toAccount.amount -= amount;
+                if (toAccount.amount < 0) toAccount.amount = 0;
             } else {
-                // 转入资产(0)、借出(2)、理财(3)，余额增加全额
                 toAccount.amount += amount;
             }
 
-            // 更新数据库中的资产信息
             assetDao.update(fromAccount);
             assetDao.update(toAccount);
 
-            // 3. 生成对应的账单明细
             Transaction transaction = new Transaction();
-            transaction.amount = actualDeduct; // 账单记录实际支出的金额
-            transaction.type = 2; // 转账
+            transaction.amount = actualDeduct;
+            transaction.type = 2;
             transaction.category = "资产互转";
+            transaction.currencySymbol = fromCurrencySymbol;
+            transaction.ledgerId = LedgerManager.getDefaultLedgerIdSync(getApplication());
 
             String noteContent = fromAccount.name + " -> " + toAccount.name;
-            // 如果存在优惠，在备注里标明原单金额和优惠
             if (discount > 0) {
                 noteContent += " (账单:" + amount + " 优惠:" + discount + ")";
             }
             transaction.note = noteContent + (note.isEmpty() ? "" : " | 备注: " + note);
             transaction.date = System.currentTimeMillis();
-            transaction.assetId = fromAccount.id; // 关联转出账户
-            transaction.targetAssetId = toAccount.id; // 关联转入账户
+            transaction.assetId = fromAccount.id;
+            transaction.targetAssetId = toAccount.id;
 
+            com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(getApplication(), transaction);
             transactionDao.insert(transaction);
             com.example.budgetapp.BackupManager.triggerAutoUploadIfEnabled(getApplication());
             notifyWidgetUpdate();
         });
     }
     
-    /**
-     * 同步获取汇率并转换金额（从缓存）
-     */
-    private double convertAmountSync(com.example.budgetapp.util.ExchangeRateManager rateManager, 
-                                     double amount, String fromCurrency, String toCurrency) {
-        if (fromCurrency.equals(toCurrency)) {
-            return amount;
-        }
-        
-        // 尝试从缓存获取汇率
-        SharedPreferences ratePrefs = getApplication().getSharedPreferences("exchange_rate_prefs", android.content.Context.MODE_PRIVATE);
-        try {
-            String ratesJson = ratePrefs.getString("rates_json", "{}");
-            String baseCurrency = ratePrefs.getString("base_currency", "");
-            
-            org.json.JSONObject rates = new org.json.JSONObject(ratesJson);
-            
-            // 如果基础货币是转出货币，直接获取转入货币汇率
-            if (baseCurrency.equals(fromCurrency) && rates.has(toCurrency)) {
-                double rate = rates.getDouble(toCurrency);
-                return amount * rate;
-            }
-            // 如果基础货币是转入货币，需要取倒数
-            else if (baseCurrency.equals(toCurrency) && rates.has(fromCurrency)) {
-                double rate = rates.getDouble(fromCurrency);
-                return amount / rate;
-            }
-            // 如果基础货币都不是，需要交叉计算
-            else if (rates.has(fromCurrency) && rates.has(toCurrency)) {
-                double fromRate = rates.getDouble(fromCurrency);
-                double toRate = rates.getDouble(toCurrency);
-                return amount * (toRate / fromRate);
-            }
-        } catch (Exception e) {
-            android.util.Log.e("FinanceViewModel", "Error converting currency", e);
-        }
-        
-        // 如果无法转换，返回原金额
-        return amount;
-    }
-    
-    /**
-     * 将货币符号转换为货币代码
-     */
-    private String getCurrencyCode(String symbol) {
-        switch (symbol) {
-            case "¥": return "CNY";
-            case "$": return "USD";
-            case "€": return "EUR";
-            case "£": return "GBP";
-            case "₹": return "INR";
-            case "¢": return "JPY";
-            case "₩": return "KRW";
-            case "A$": return "AUD";
-            case "C$": return "CAD";
-            case "HK$": return "HKD";
-            case "S$": return "SGD";
-            case "₽": return "RUB";
-            case "R$": return "BRL";
-            case "R": return "ZAR";
-            case "₺": return "TRY";
-            case "฿": return "THB";
-            case "₱": return "PHP";
-            case "Rp": return "IDR";
-            case "RM": return "MYR";
-            case "₫": return "VND";
-            case "NT$": return "TWD";
-            case "Fr": return "CHF";
-            case "kr": return "SEK";
-            case "zł": return "PLN";
-            default: return "CNY";
-        }
-    }
 // ================= 新增：动态按需加载 API =================
 
     /**

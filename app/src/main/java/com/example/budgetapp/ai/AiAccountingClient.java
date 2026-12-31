@@ -238,7 +238,7 @@ public class AiAccountingClient {
 
         try (DataOutputStream stream = new DataOutputStream(connection.getOutputStream())) {
             // SiliconFlow API 只需要 model 和 file 两个参数
-            writeFormField(stream, boundary, "model", config.audioModel);
+            writeFormField(stream, boundary, "model", AiConfig.sanitizeSingleLine(config.audioModel));
             writeFileField(stream, boundary, "file", fileName, mimeType, audioBytes);
             stream.writeBytes("--" + boundary + "--\r\n");
             stream.flush();
@@ -358,7 +358,7 @@ public class AiAccountingClient {
 
     private String chatWithEndpoint(String model, String baseUrl, String apiKey, String systemPrompt, JSONObject userMessage, int maxTokens) throws Exception {
         JSONObject payload = new JSONObject();
-        payload.put("model", model);
+        payload.put("model", AiConfig.sanitizeSingleLine(model));
         payload.put("temperature", 0.1);
         if (maxTokens > 0) {
             payload.put("max_tokens", maxTokens);
@@ -559,7 +559,7 @@ public class AiAccountingClient {
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(READ_TIMEOUT_MS);
-        connection.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
+        connection.setRequestProperty("Authorization", "Bearer " + AiConfig.sanitizeSingleLine(apiKey));
         if (jsonContentType) {
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         }
@@ -570,8 +570,8 @@ public class AiAccountingClient {
         return resolveUrlWithBase(config.baseUrl, endpoint);
     }
 
-    private String resolveUrlWithBase(String baseUrl, String endpoint) throws Exception {
-        String raw = baseUrl == null ? "" : baseUrl.trim();
+    public static String resolveUrlWithBase(String baseUrl, String endpoint) throws Exception {
+        String raw = AiConfig.sanitizeSingleLine(baseUrl);
         if (raw.isEmpty()) {
             throw new IOException("请先填写 Base URL。");
         }
@@ -580,19 +580,20 @@ public class AiAccountingClient {
         }
         URI uri = new URI(raw);
         String path = uri.getPath() == null ? "" : uri.getPath().trim();
+        while (path.endsWith("/")) {
+            path = path.substring(0, path.length() - 1);
+        }
         String normalizedPath;
         if (path.endsWith("/chat/completions")) {
             normalizedPath = path.substring(0, path.length() - "/chat/completions".length()) + endpoint;
         } else if (path.endsWith("/audio/transcriptions")) {
             normalizedPath = path.substring(0, path.length() - "/audio/transcriptions".length()) + endpoint;
-        } else if (path.endsWith("/v1")) {
-            normalizedPath = path + endpoint;
-        } else if (path.contains("/v1/")) {
-            normalizedPath = path;
-        } else if (path.isEmpty() || "/".equals(path)) {
+        } else if (path.isEmpty()) {
             normalizedPath = "/v1" + endpoint;
+        } else if (hasVersionOrOpenAiSuffix(path)) {
+            normalizedPath = path + endpoint;
         } else {
-            normalizedPath = path + (path.endsWith("/") ? "v1" + endpoint : "/v1" + endpoint);
+            normalizedPath = path + "/v1" + endpoint;
         }
         URI normalizedUri = new URI(
                 uri.getScheme(),
@@ -604,6 +605,20 @@ public class AiAccountingClient {
                 uri.getFragment()
         );
         return normalizedUri.toString();
+    }
+
+    private static boolean hasVersionOrOpenAiSuffix(String normalizedPathNoTrailingSlash) {
+        if (normalizedPathNoTrailingSlash == null || normalizedPathNoTrailingSlash.isEmpty()) {
+            return false;
+        }
+        int lastSlash = normalizedPathNoTrailingSlash.lastIndexOf('/');
+        String lastSeg = (lastSlash >= 0
+                ? normalizedPathNoTrailingSlash.substring(lastSlash + 1)
+                : normalizedPathNoTrailingSlash).toLowerCase(Locale.ROOT);
+        if ("openai".equals(lastSeg)) {
+            return true;
+        }
+        return lastSeg.matches("v\\d+[a-z0-9._-]*");
     }
 
     public String buildSystemPrompt(Context context) {

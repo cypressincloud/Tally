@@ -1191,26 +1191,6 @@ class MiuixAssetsPage(
         }
     }
 
-    private fun symbolToCurrencyCode(symbol: String?): String = when (symbol) {
-        null, "", "¥" -> "CNY"
-        "$" -> "USD"
-        "€" -> "EUR"
-        "£" -> "GBP"
-        "HK$" -> "HKD"
-        "NT$" -> "TWD"
-        "JP¥" -> "JPY"
-        "₩" -> "KRW"
-        "C$" -> "CAD"
-        "A$" -> "AUD"
-        "S$" -> "SGD"
-        "NZ$" -> "NZD"
-        "₹" -> "INR"
-        "₽" -> "RUB"
-        "฿" -> "THB"
-        "₫" -> "VND"
-        "₱" -> "PHP"
-        "R$" -> "BRL"
-        "Rp" -> "IDR"
-        else -> "CNY"
-    }
+    private fun symbolToCurrencyCode(symbol: String?): String =
+        ExchangeRateManager.symbolToCurrencyCode(symbol)
 }

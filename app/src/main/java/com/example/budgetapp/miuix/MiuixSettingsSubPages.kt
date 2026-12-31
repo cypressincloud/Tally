@@ -866,9 +866,10 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
     val prefs = remember { activity.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE) }
     var url by remember { mutableStateOf(prefs.getString("webdav_url", "") ?: "") }
     var username by remember { mutableStateOf(prefs.getString("webdav_username", "") ?: "") }
-    var password by remember {
-        mutableStateOf(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, "webdav_password"))
+    val initialPwdRes = remember {
+        com.example.budgetapp.util.SecurePrefsHelper.readSecret(prefs, "webdav_password")
     }
+    var password by remember { mutableStateOf(initialPwdRes.value) }
     var autoSync by remember { mutableStateOf(prefs.getBoolean("webdav_auto_sync", false)) }
     var lastBackupTime by remember { mutableStateOf(prefs.getLong("webdav_last_backup_time", 0L)) }
     var syncDirty by remember { mutableStateOf(com.example.budgetapp.BackupManager.isAutoSyncDirty(activity)) }
@@ -920,9 +921,10 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val stripBreaks: (String) -> String = { it.replace("\r", "").replace("\n", "") }
                         TextField(
                             value = url,
-                            onValueChange = { url = it },
+                            onValueChange = { url = stripBreaks(it) },
                             label = "WebDAV 服务器地址",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -936,14 +938,14 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                         }
                         TextField(
                             value = username,
-                            onValueChange = { username = it },
+                            onValueChange = { username = stripBreaks(it) },
                             label = "用户名",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         TextField(
                             value = password,
-                            onValueChange = { password = it },
+                            onValueChange = { password = stripBreaks(it) },
                             label = "应用密码",
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
@@ -952,16 +954,21 @@ internal fun MiuixWebdavScreen(activity: ComponentActivity, onBack: () -> Unit) 
                         TextButton(
                             text = "保存配置",
                             onClick = {
-                                if (url.isBlank() || username.isBlank() || password.isBlank()) {
+                                val cleanUrl = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(url)
+                                val cleanUser = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(username)
+                                val cleanPwd = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(password)
+                                if (cleanUrl.isBlank() || cleanUser.isBlank() || (cleanPwd.isBlank() && !initialPwdRes.decryptFailed)) {
                                     Toast.makeText(activity, "请填写完整配置信息", Toast.LENGTH_SHORT).show()
                                 } else {
                                     val editor = prefs.edit()
-                                        .putString("webdav_url", url.trim())
-                                        .putString("webdav_username", username.trim())
+                                        .putString("webdav_url", cleanUrl)
+                                        .putString("webdav_username", cleanUser)
                                         .putBoolean("webdav_auto_sync", autoSync)
-                                    com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, "webdav_password", password.trim())
+                                    if (cleanPwd.isNotEmpty() || !initialPwdRes.decryptFailed) {
+                                        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, "webdav_password", cleanPwd)
+                                    }
                                     editor.apply()
-                                    val tip = if (url.trim().lowercase().startsWith("http://")) {
+                                    val tip = if (cleanUrl.lowercase().startsWith("http://")) {
                                         "WebDAV 配置已保存（建议改用 https:// 以保护隐私）"
                                     } else {
                                         "WebDAV 配置已保存"

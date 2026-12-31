@@ -151,7 +151,6 @@ private fun MiuixAssetTransferScreen(
 
     val prefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     val isCurrencyEnabled = remember { prefs.getBoolean("enable_currency", false) }
-    val singleCurrencyMode = remember { prefs.getBoolean("single_currency_mode", false) }
 
     val fromItems = remember(allAssets) {
         buildList {
@@ -200,9 +199,9 @@ private fun MiuixAssetTransferScreen(
         }
     }
 
-    // 实时货币转换提示
+    // 实时货币转换提示（只要转出与转入账户币种不同即显示，不再受 singleCurrencyMode 限制）
     LaunchedEffect(fromIndex, toIndex, amountText, allAssets) {
-        if (!isCurrencyEnabled || !singleCurrencyMode || fromIndex <= 0 || toIndex <= 0) {
+        if (fromIndex <= 0 || toIndex <= 0) {
             conversionHint = null
             return@LaunchedEffect
         }
@@ -215,25 +214,31 @@ private fun MiuixAssetTransferScreen(
         }
         val fromSym = if (!fromAcc.currencySymbol.isNullOrEmpty()) fromAcc.currencySymbol else "¥"
         val toSym = if (!toAcc.currencySymbol.isNullOrEmpty()) toAcc.currencySymbol else "¥"
-        val fromCode = CurrencyUtils.symbolToCode(fromSym)
-        val toCode = CurrencyUtils.symbolToCode(toSym)
+        val fromCode = ExchangeRateManager.symbolToCurrencyCode(fromSym)
+        val toCode = ExchangeRateManager.symbolToCurrencyCode(toSym)
         if (fromCode == toCode) {
             conversionHint = null
             return@LaunchedEffect
         }
+        val syncRate = ExchangeRateManager.getEffectiveRateSync(context, fromCode, toCode)
+        conversionHint = String.format(
+            Locale.CHINA,
+            "约等于 %s%.2f（汇率 1 %s ≈ %s %s）",
+            toSym, amount * syncRate, fromCode, ExchangeRateManager.formatRate(syncRate), toCode
+        )
         val rateManager = ExchangeRateManager(context)
         rateManager.getExchangeRate(fromCode, toCode, object : ExchangeRateManager.ExchangeRateCallback {
             override fun onSuccess(rate: Double) {
                 val converted = amount * rate
                 conversionHint = String.format(
                     Locale.CHINA,
-                    "约等于 %s%.2f（汇率 1 %s = %.4f %s）",
-                    toSym, converted, fromCode, rate, toCode
+                    "约等于 %s%.2f（汇率 1 %s = %s %s）",
+                    toSym, converted, fromCode, ExchangeRateManager.formatRate(rate), toCode
                 )
             }
 
             override fun onError(errorMessage: String) {
-                conversionHint = null
+                // 保留本地缓存/参考汇率预览，不清空
             }
         })
     }

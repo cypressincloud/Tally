@@ -850,7 +850,7 @@ class MiuixRecordPage(
         ) {
             if (transactions != null) {
                 value = (firstDay..endDay.minusDays(1)) to withContext(Dispatchers.Default) {
-                    RecordCalendarLedger.from(transactions, zone)
+                    RecordCalendarLedger.from(transactions, zone, activity)
                 }
             }
         }

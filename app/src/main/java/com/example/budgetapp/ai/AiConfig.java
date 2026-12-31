@@ -30,20 +30,23 @@ public class AiConfig {
         if (context == null) return false;
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_ENABLED, false)) return false;
-        boolean hasUrl = !trim(prefs.getString(KEY_BASE_URL, "")).isEmpty()
-                || !trim(prefs.getString(KEY_TEXT_BASE_URL, "")).isEmpty()
-                || !trim(prefs.getString(KEY_VISION_BASE_URL, "")).isEmpty()
-                || !trim(prefs.getString(KEY_AUDIO_BASE_URL, "")).isEmpty();
+        boolean hasUrl = !sanitizeSingleLine(prefs.getString(KEY_BASE_URL, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_TEXT_BASE_URL, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_VISION_BASE_URL, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_AUDIO_BASE_URL, "")).isEmpty();
         if (!hasUrl) return false;
-        boolean hasKey = !trim(prefs.getString(KEY_API_KEY, "")).isEmpty()
-                || !trim(prefs.getString(KEY_TEXT_API_KEY, "")).isEmpty()
-                || !trim(prefs.getString(KEY_VISION_API_KEY, "")).isEmpty()
-                || !trim(prefs.getString(KEY_AUDIO_API_KEY, "")).isEmpty();
+        boolean hasKey = !sanitizeSingleLine(prefs.getString(KEY_API_KEY, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_TEXT_API_KEY, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_VISION_API_KEY, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_AUDIO_API_KEY, "")).isEmpty();
         if (!hasKey) return false;
-        return !trim(prefs.getString(KEY_TEXT_MODEL, "")).isEmpty()
-                || !trim(prefs.getString(LEGACY_KEY_MODEL, "")).isEmpty()
-                || !trim(prefs.getString(KEY_VISION_MODEL, "")).isEmpty()
-                || !trim(prefs.getString(KEY_AUDIO_MODEL, "")).isEmpty();
+        boolean hasNewModelKey = prefs.contains(KEY_TEXT_MODEL)
+                || prefs.contains(KEY_VISION_MODEL)
+                || prefs.contains(KEY_AUDIO_MODEL);
+        return !sanitizeSingleLine(prefs.getString(KEY_TEXT_MODEL, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_VISION_MODEL, "")).isEmpty()
+                || !sanitizeSingleLine(prefs.getString(KEY_AUDIO_MODEL, "")).isEmpty()
+                || (!hasNewModelKey && !sanitizeSingleLine(prefs.getString(LEGACY_KEY_MODEL, "")).isEmpty());
     }
     
     // 共享连接信息（向后兼容）
@@ -96,33 +99,57 @@ public class AiConfig {
     public String audioApiKey;
     public boolean audioTestOk;
 
+    // 内部标记：若本次加载时磁盘已有密文但 Keystore 临时解密失败，保存时避免用空串覆写磁盘原密文
+    private boolean apiKeyDecryptFailed;
+    private boolean textApiKeyDecryptFailed;
+    private boolean visionApiKeyDecryptFailed;
+    private boolean audioApiKeyDecryptFailed;
+
     public static AiConfig load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String legacyModel = trim(prefs.getString(LEGACY_KEY_MODEL, ""));
+        String legacyModel = sanitizeSingleLine(prefs.getString(LEGACY_KEY_MODEL, ""));
 
         AiConfig config = new AiConfig();
         config.enabled = prefs.getBoolean(KEY_ENABLED, false);
         
         // 加载共享连接信息（向后兼容，支持旧明文自动加密迁移）
-        config.baseUrl = trim(prefs.getString(KEY_BASE_URL, ""));
-        config.apiKey = trim(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, KEY_API_KEY));
+        config.baseUrl = sanitizeSingleLine(prefs.getString(KEY_BASE_URL, ""));
+        com.example.budgetapp.util.SecurePrefsHelper.SecretReadResult sharedKeyRes =
+                com.example.budgetapp.util.SecurePrefsHelper.readSecret(prefs, KEY_API_KEY);
+        config.apiKey = sanitizeSingleLine(sharedKeyRes.value);
+        config.apiKeyDecryptFailed = sharedKeyRes.decryptFailed;
         
-        // 加载文本模型配置
-        config.textModel = firstNonEmpty(trim(prefs.getString(KEY_TEXT_MODEL, "")), legacyModel);
-        config.textBaseUrl = trim(prefs.getString(KEY_TEXT_BASE_URL, ""));
-        config.textApiKey = trim(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, KEY_TEXT_API_KEY));
+        // 加载文本模型配置（仅在从未写入新键时才回退到旧版 LEGACY_KEY_MODEL）
+        config.textModel = prefs.contains(KEY_TEXT_MODEL)
+                ? sanitizeSingleLine(prefs.getString(KEY_TEXT_MODEL, ""))
+                : legacyModel;
+        config.textBaseUrl = sanitizeSingleLine(prefs.getString(KEY_TEXT_BASE_URL, ""));
+        com.example.budgetapp.util.SecurePrefsHelper.SecretReadResult textKeyRes =
+                com.example.budgetapp.util.SecurePrefsHelper.readSecret(prefs, KEY_TEXT_API_KEY);
+        config.textApiKey = sanitizeSingleLine(textKeyRes.value);
+        config.textApiKeyDecryptFailed = textKeyRes.decryptFailed;
         config.textTestOk = prefs.getBoolean(KEY_TEXT_TEST_OK, !config.textModel.isEmpty());
         
-        // 加载视觉模型配置
-        config.visionModel = firstNonEmpty(trim(prefs.getString(KEY_VISION_MODEL, "")), legacyModel);
-        config.visionBaseUrl = trim(prefs.getString(KEY_VISION_BASE_URL, ""));
-        config.visionApiKey = trim(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, KEY_VISION_API_KEY));
+        // 加载视觉模型配置（用户主动清空后不再偷偷回退到 LEGACY_KEY_MODEL）
+        config.visionModel = prefs.contains(KEY_VISION_MODEL)
+                ? sanitizeSingleLine(prefs.getString(KEY_VISION_MODEL, ""))
+                : legacyModel;
+        config.visionBaseUrl = sanitizeSingleLine(prefs.getString(KEY_VISION_BASE_URL, ""));
+        com.example.budgetapp.util.SecurePrefsHelper.SecretReadResult visionKeyRes =
+                com.example.budgetapp.util.SecurePrefsHelper.readSecret(prefs, KEY_VISION_API_KEY);
+        config.visionApiKey = sanitizeSingleLine(visionKeyRes.value);
+        config.visionApiKeyDecryptFailed = visionKeyRes.decryptFailed;
         config.visionTestOk = prefs.getBoolean(KEY_VISION_TEST_OK, prefs.getBoolean(LEGACY_KEY_SUPPORTS_VISION, false));
         
-        // 加载音频模型配置
-        config.audioModel = firstNonEmpty(trim(prefs.getString(KEY_AUDIO_MODEL, "")), legacyModel);
-        config.audioBaseUrl = trim(prefs.getString(KEY_AUDIO_BASE_URL, ""));
-        config.audioApiKey = trim(com.example.budgetapp.util.SecurePrefsHelper.getSecret(prefs, KEY_AUDIO_API_KEY));
+        // 加载音频模型配置（用户主动清空后不再偷偷回退到 LEGACY_KEY_MODEL）
+        config.audioModel = prefs.contains(KEY_AUDIO_MODEL)
+                ? sanitizeSingleLine(prefs.getString(KEY_AUDIO_MODEL, ""))
+                : legacyModel;
+        config.audioBaseUrl = sanitizeSingleLine(prefs.getString(KEY_AUDIO_BASE_URL, ""));
+        com.example.budgetapp.util.SecurePrefsHelper.SecretReadResult audioKeyRes =
+                com.example.budgetapp.util.SecurePrefsHelper.readSecret(prefs, KEY_AUDIO_API_KEY);
+        config.audioApiKey = sanitizeSingleLine(audioKeyRes.value);
+        config.audioApiKeyDecryptFailed = audioKeyRes.decryptFailed;
         config.audioTestOk = prefs.getBoolean(KEY_AUDIO_TEST_OK, prefs.getBoolean(LEGACY_KEY_SUPPORTS_AUDIO, false));
         
         return config;
@@ -133,23 +160,37 @@ public class AiConfig {
                 .edit()
                 .putBoolean(KEY_ENABLED, enabled)
                 // 保存共享连接信息（向后兼容）
-                .putString(KEY_BASE_URL, trim(baseUrl))
+                .putString(KEY_BASE_URL, sanitizeSingleLine(baseUrl))
                 // 保存文本模型配置
-                .putString(KEY_TEXT_MODEL, trim(textModel))
-                .putString(KEY_TEXT_BASE_URL, trim(textBaseUrl))
+                .putString(KEY_TEXT_MODEL, sanitizeSingleLine(textModel))
+                .putString(KEY_TEXT_BASE_URL, sanitizeSingleLine(textBaseUrl))
                 .putBoolean(KEY_TEXT_TEST_OK, textTestOk)
                 // 保存视觉模型配置
-                .putString(KEY_VISION_MODEL, trim(visionModel))
-                .putString(KEY_VISION_BASE_URL, trim(visionBaseUrl))
+                .putString(KEY_VISION_MODEL, sanitizeSingleLine(visionModel))
+                .putString(KEY_VISION_BASE_URL, sanitizeSingleLine(visionBaseUrl))
                 .putBoolean(KEY_VISION_TEST_OK, visionTestOk)
                 // 保存音频模型配置
-                .putString(KEY_AUDIO_MODEL, trim(audioModel))
-                .putString(KEY_AUDIO_BASE_URL, trim(audioBaseUrl))
-                .putBoolean(KEY_AUDIO_TEST_OK, audioTestOk);
-        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_API_KEY, apiKey);
-        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_TEXT_API_KEY, textApiKey);
-        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_VISION_API_KEY, visionApiKey);
-        com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_AUDIO_API_KEY, audioApiKey);
+                .putString(KEY_AUDIO_MODEL, sanitizeSingleLine(audioModel))
+                .putString(KEY_AUDIO_BASE_URL, sanitizeSingleLine(audioBaseUrl))
+                .putBoolean(KEY_AUDIO_TEST_OK, audioTestOk)
+                // 清理旧版单模型键，避免后续清空视觉/音频模型时回退旧值
+                .remove(LEGACY_KEY_MODEL);
+        String cleanApiKey = sanitizeSingleLine(apiKey);
+        if (!cleanApiKey.isEmpty() || !apiKeyDecryptFailed) {
+            com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_API_KEY, cleanApiKey);
+        }
+        String cleanTextKey = sanitizeSingleLine(textApiKey);
+        if (!cleanTextKey.isEmpty() || !textApiKeyDecryptFailed) {
+            com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_TEXT_API_KEY, cleanTextKey);
+        }
+        String cleanVisionKey = sanitizeSingleLine(visionApiKey);
+        if (!cleanVisionKey.isEmpty() || !visionApiKeyDecryptFailed) {
+            com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_VISION_API_KEY, cleanVisionKey);
+        }
+        String cleanAudioKey = sanitizeSingleLine(audioApiKey);
+        if (!cleanAudioKey.isEmpty() || !audioApiKeyDecryptFailed) {
+            com.example.budgetapp.util.SecurePrefsHelper.putSecret(editor, KEY_AUDIO_API_KEY, cleanAudioKey);
+        }
         editor.apply();
     }
 
@@ -243,12 +284,16 @@ public class AiConfig {
         return isVisionReady();
     }
 
-    private static String firstNonEmpty(String primary, String fallback) {
-        return !trim(primary).isEmpty() ? trim(primary) : trim(fallback);
+    /**
+     * 去除单行配置字段中的隐藏换行符（\r / \n）及首尾空白。
+     */
+    public static String sanitizeSingleLine(String value) {
+        if (value == null) return "";
+        return value.replace("\r", "").replace("\n", "").trim();
     }
 
     private static String trim(String value) {
-        return value == null ? "" : value.trim();
+        return sanitizeSingleLine(value);
     }
 
     // --- 静默记账开关（AI记账） ---

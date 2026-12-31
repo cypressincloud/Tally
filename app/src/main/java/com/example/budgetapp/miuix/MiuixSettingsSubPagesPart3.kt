@@ -100,7 +100,7 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
     val appPrefs = remember { context.getSharedPreferences(ThemeConfig.PREFS_NAME, Context.MODE_PRIVATE) }
 
     var enabled by remember { mutableStateOf(initial.enabled) }
-    var silentRecording by remember { mutableStateOf(appPrefs.getBoolean("ai_silent_recording", false)) }
+    var silentRecording by remember { mutableStateOf(AiConfig.isSilentAiRecordingEnabled(context)) }
     var screenshotAutoSave by remember { mutableStateOf(screenshotMgr.isEnabled) }
     var saveChatHistory by remember {
         mutableStateOf(com.example.budgetapp.ai.AiChatHistoryManager.isSaveHistoryEnabled(context))
@@ -168,7 +168,7 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                             checked = silentRecording,
                             onCheckedChange = {
                                 silentRecording = it
-                                appPrefs.edit().putBoolean("ai_silent_recording", it).apply()
+                                AiConfig.setSilentAiRecordingEnabled(context, it)
                             }
                         )
                         SuperSwitch(
@@ -202,6 +202,7 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                 }
 
                 item {
+                    val stripBreaks: (String) -> String = { it.replace("\r", "").replace("\n", "") }
                     SmallTitle(text = "默认连接信息")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -212,14 +213,14 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                         ) {
                             TextField(
                                 value = baseUrl,
-                                onValueChange = { baseUrl = it },
+                                onValueChange = { baseUrl = stripBreaks(it) },
                                 label = "Base URL (如 https://api.openai.com/v1)",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             TextField(
                                 value = apiKey,
-                                onValueChange = { apiKey = it },
+                                onValueChange = { apiKey = stripBreaks(it) },
                                 label = "API Key",
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true,
@@ -230,6 +231,7 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                 }
 
                 item {
+                    val stripBreaks: (String) -> String = { it.replace("\r", "").replace("\n", "") }
                     SmallTitle(text = "模型配置（可单独设置 API 地址与 Key）")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -248,21 +250,21 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                                 0 -> {
                                     TextField(
                                         value = textModel,
-                                        onValueChange = { textModel = it },
+                                        onValueChange = { textModel = stripBreaks(it) },
                                         label = "文本模型名称（必填）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = textBaseUrl,
-                                        onValueChange = { textBaseUrl = it },
+                                        onValueChange = { textBaseUrl = stripBreaks(it) },
                                         label = "独立 API 地址（留空使用默认）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = textApiKey,
-                                        onValueChange = { textApiKey = it },
+                                        onValueChange = { textApiKey = stripBreaks(it) },
                                         label = "独立 API Key（留空使用默认）",
                                         visualTransformation = PasswordVisualTransformation(),
                                         singleLine = true,
@@ -272,21 +274,21 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                                 1 -> {
                                     TextField(
                                         value = visionModel,
-                                        onValueChange = { visionModel = it },
+                                        onValueChange = { visionModel = stripBreaks(it) },
                                         label = "视觉模型名称（截图记账必填）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = visionBaseUrl,
-                                        onValueChange = { visionBaseUrl = it },
+                                        onValueChange = { visionBaseUrl = stripBreaks(it) },
                                         label = "独立 API 地址（留空使用默认）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = visionApiKey,
-                                        onValueChange = { visionApiKey = it },
+                                        onValueChange = { visionApiKey = stripBreaks(it) },
                                         label = "独立 API Key（留空使用默认）",
                                         visualTransformation = PasswordVisualTransformation(),
                                         singleLine = true,
@@ -296,21 +298,21 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                                 else -> {
                                     TextField(
                                         value = audioModel,
-                                        onValueChange = { audioModel = it },
+                                        onValueChange = { audioModel = stripBreaks(it) },
                                         label = "音频模型名称（可选，用于语音）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = audioBaseUrl,
-                                        onValueChange = { audioBaseUrl = it },
+                                        onValueChange = { audioBaseUrl = stripBreaks(it) },
                                         label = "独立 API 地址（留空使用默认）",
                                         singleLine = true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     TextField(
                                         value = audioApiKey,
-                                        onValueChange = { audioApiKey = it },
+                                        onValueChange = { audioApiKey = stripBreaks(it) },
                                         label = "独立 API Key（留空使用默认）",
                                         visualTransformation = PasswordVisualTransformation(),
                                         singleLine = true,
@@ -333,17 +335,17 @@ internal fun MiuixAiSettingScreen(onBack: () -> Unit) {
                                     onClick = {
                                         val cfg = AiConfig.load(context).apply {
                                             this.enabled = enabled
-                                            this.baseUrl = baseUrl.trim()
-                                            this.apiKey = apiKey.trim()
-                                            this.textModel = textModel.trim()
-                                            this.textBaseUrl = textBaseUrl.trim()
-                                            this.textApiKey = textApiKey.trim()
-                                            this.visionModel = visionModel.trim()
-                                            this.visionBaseUrl = visionBaseUrl.trim()
-                                            this.visionApiKey = visionApiKey.trim()
-                                            this.audioModel = audioModel.trim()
-                                            this.audioBaseUrl = audioBaseUrl.trim()
-                                            this.audioApiKey = audioApiKey.trim()
+                                            this.baseUrl = AiConfig.sanitizeSingleLine(baseUrl)
+                                            this.apiKey = AiConfig.sanitizeSingleLine(apiKey)
+                                            this.textModel = AiConfig.sanitizeSingleLine(textModel)
+                                            this.textBaseUrl = AiConfig.sanitizeSingleLine(textBaseUrl)
+                                            this.textApiKey = AiConfig.sanitizeSingleLine(textApiKey)
+                                            this.visionModel = AiConfig.sanitizeSingleLine(visionModel)
+                                            this.visionBaseUrl = AiConfig.sanitizeSingleLine(visionBaseUrl)
+                                            this.visionApiKey = AiConfig.sanitizeSingleLine(visionApiKey)
+                                            this.audioModel = AiConfig.sanitizeSingleLine(audioModel)
+                                            this.audioBaseUrl = AiConfig.sanitizeSingleLine(audioBaseUrl)
+                                            this.audioApiKey = AiConfig.sanitizeSingleLine(audioApiKey)
                                         }
                                         if (cfg.enabled && !cfg.isTextReady()) {
                                             Toast.makeText(context, "启用 AI 记账前请先填写文本模型与连接信息", Toast.LENGTH_LONG).show()

@@ -50,19 +50,26 @@ internal class RecordCalendarTotals {
         }
     }
 
-    fun add(tx: Transaction, hours: Double) {
+    fun add(tx: Transaction, hours: Double, context: android.content.Context? = null) {
         if (tx.type == 2 || tx.category == "资产互转") return
+        val convert: (Double) -> Double = { amt ->
+            if (context != null) {
+                com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                    context, amt, tx.currencySymbol
+                )
+            } else amt
+        }
         when {
             tx.type == 0 -> {
-                val net = tx.effectiveAmount
+                val net = convert(tx.effectiveAmount)
                 expense += net
                 if (tx.isSettled && !tx.excludeFromBudget) budgetExpense += net
             }
             tx.type == 1 && tx.category == "加班" -> {
-                overtimePay += tx.amount
+                overtimePay += convert(tx.amount)
                 overtimeHours += hours
             }
-            tx.type == 1 -> income += tx.amount
+            tx.type == 1 -> income += convert(tx.amount)
         }
     }
 }
@@ -76,7 +83,11 @@ internal class RecordCalendarLedger private constructor(
     companion object {
         val Empty = RecordCalendarLedger(emptyMap(), emptyMap(), emptyMap())
 
-        fun from(transactions: List<Transaction>, zone: ZoneId): RecordCalendarLedger {
+        fun from(
+            transactions: List<Transaction>,
+            zone: ZoneId,
+            context: android.content.Context? = null,
+        ): RecordCalendarLedger {
             val bills = mutableMapOf<LocalDate, MutableList<Transaction>>()
             val days = mutableMapOf<LocalDate, RecordCalendarTotals>()
             val months = mutableMapOf<YearMonth, RecordCalendarTotals>()
@@ -86,8 +97,8 @@ internal class RecordCalendarLedger private constructor(
                     overtimeHoursPattern.find(tx.note.orEmpty())?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
                 } else 0.0
                 bills.getOrPut(date) { mutableListOf() }.add(tx)
-                days.getOrPut(date, ::RecordCalendarTotals).add(tx, overtimeHours)
-                months.getOrPut(YearMonth.from(date), ::RecordCalendarTotals).add(tx, overtimeHours)
+                days.getOrPut(date, ::RecordCalendarTotals).add(tx, overtimeHours, context)
+                months.getOrPut(YearMonth.from(date), ::RecordCalendarTotals).add(tx, overtimeHours, context)
             }
             return RecordCalendarLedger(bills, days, months)
         }

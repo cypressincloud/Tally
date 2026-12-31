@@ -675,10 +675,11 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
         onDismissRequest = { showEditDialog = false }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(value = fName, onValueChange = { fName = it }, label = "配置名称", singleLine = true)
-            TextField(value = fModel, onValueChange = { fModel = it }, label = "模型名称", singleLine = true)
-            TextField(value = fUrl, onValueChange = { fUrl = it }, label = "接口地址 (可选)", singleLine = true)
-            TextField(value = fKey, onValueChange = { fKey = it }, label = "API Key (可选)", singleLine = true)
+            val stripBreaks: (String) -> String = { it.replace("\r", "").replace("\n", "") }
+            TextField(value = fName, onValueChange = { fName = stripBreaks(it) }, label = "配置名称", singleLine = true)
+            TextField(value = fModel, onValueChange = { fModel = stripBreaks(it) }, label = "模型名称", singleLine = true)
+            TextField(value = fUrl, onValueChange = { fUrl = stripBreaks(it) }, label = "接口地址 (可选)", singleLine = true)
+            TextField(value = fKey, onValueChange = { fKey = stripBreaks(it) }, label = "API Key (可选)", singleLine = true)
             Spacer(modifier = Modifier.height(4.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TextButton(text = "取消", onClick = { showEditDialog = false }, modifier = Modifier.weight(1f))
@@ -686,10 +687,10 @@ fun MiuixAiModelManagerScreen(modelType: String, onBack: () -> Unit) {
                     text = "保存",
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
-                        val name = fName.trim()
-                        val modelName = fModel.trim()
-                        val baseUrl = fUrl.trim()
-                        val apiKey = fKey.trim()
+                        val name = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(fName)
+                        val modelName = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(fModel)
+                        val baseUrl = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(fUrl)
+                        val apiKey = com.example.budgetapp.ai.AiConfig.sanitizeSingleLine(fKey)
                         if (name.isEmpty()) {
                             Toast.makeText(context, "请输入配置名称", Toast.LENGTH_SHORT).show()
                             return@TextButton

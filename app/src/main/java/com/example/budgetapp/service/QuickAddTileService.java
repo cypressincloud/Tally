@@ -830,7 +830,6 @@ public class QuickAddTileService extends TileService {
                     : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(getApplicationContext());
 
             com.example.budgetapp.util.TagManager.autoPopulateTagsIfNeeded(this, t);
-            db.transactionDao().insert(t);
 
             // 1. 同步影响【对方资产】（负债/借出对象）
             if (targetObject != null && !targetObject.isEmpty() && liabilityLoanType != -1) {
@@ -846,18 +845,25 @@ public class QuickAddTileService extends TileService {
                     }
                 }
                 if (existingTarget != null) {
-                    existingTarget.amount += amount; // 无论负债还是借出，账户总额都增加
+                    double targetDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                            getApplicationContext(), amount, t.currencySymbol, existingTarget.currencySymbol);
+                    existingTarget.amount += targetDelta; // 无论负债还是借出，账户总额都增加
                     db.assetAccountDao().update(existingTarget);
                 } else {
                     AssetAccount newTarget = new AssetAccount(targetObject, 0, liabilityLoanType);
                     newTarget.amount = amount;
+                    if (t.currencySymbol != null && !t.currencySymbol.isEmpty()) {
+                        newTarget.currencySymbol = t.currencySymbol;
+                    }
                     db.assetAccountDao().insert(newTarget);
                 }
             } else if (type == 0 && remark != null && !remark.isEmpty()) {
                 // 支出还款：检查备注是否匹配负债账户名称
                 AssetAccount liabilityAccount = db.assetAccountDao().getAssetByNameAndType(remark, 1);
                 if (liabilityAccount != null) {
-                    liabilityAccount.amount -= amount;
+                    double repayDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                            getApplicationContext(), amount, t.currencySymbol, liabilityAccount.currencySymbol);
+                    liabilityAccount.amount -= repayDelta;
                     if (liabilityAccount.amount <= 0) {
                         liabilityAccount.amount = 0;
                     }
@@ -867,7 +873,9 @@ public class QuickAddTileService extends TileService {
                 // 收入收款：检查备注是否匹配借出账户名称
                 AssetAccount lentAccount = db.assetAccountDao().getAssetByNameAndType(remark, 2);
                 if (lentAccount != null) {
-                    lentAccount.amount -= amount;
+                    double collectDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                            getApplicationContext(), amount, t.currencySymbol, lentAccount.currencySymbol);
+                    lentAccount.amount -= collectDelta;
                     if (lentAccount.amount <= 0) {
                         lentAccount.amount = 0;
                     }
@@ -875,12 +883,19 @@ public class QuickAddTileService extends TileService {
                 }
             }
 
-            // 2. 同步影响【己方资产】（使用的支付/收款账户；转账为双向同步）
+            // 2. 同步影响【己方资产】（使用的支付/收款账户；转账为双向同步，自动跨币种汇率换算）
             if (type == 2) {
                 if (assetId != 0) {
                     AssetAccount fromAsset = db.assetAccountDao().getAssetByIdSync(assetId);
                     if (fromAsset != null) {
-                        double outDelta = amount + Math.max(0.0, transferFee);
+                        double baseDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                getApplicationContext(), amount, t.currencySymbol, fromAsset.currencySymbol);
+                        double feeDelta = transferFee > 0.004
+                                ? com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                getApplicationContext(), transferFee, t.currencySymbol, fromAsset.currencySymbol)
+                                : 0.0;
+                        t.assetAmount = baseDelta;
+                        double outDelta = baseDelta + feeDelta;
                         if (fromAsset.type == 0) fromAsset.amount -= outDelta;
                         else if (fromAsset.type == 1 || fromAsset.type == 2) fromAsset.amount += outDelta;
                         db.assetAccountDao().update(fromAsset);
@@ -889,24 +904,32 @@ public class QuickAddTileService extends TileService {
                 if (targetAssetId != 0 && targetAssetId != assetId) {
                     AssetAccount toAsset = db.assetAccountDao().getAssetByIdSync(targetAssetId);
                     if (toAsset != null) {
-                        if (toAsset.type == 0) toAsset.amount += amount;
-                        else if (toAsset.type == 1 || toAsset.type == 2) toAsset.amount = Math.max(0.0, toAsset.amount - amount);
+                        double inDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                getApplicationContext(), amount, t.currencySymbol, toAsset.currencySymbol);
+                        t.targetAssetAmount = inDelta;
+                        if (toAsset.type == 0) toAsset.amount += inDelta;
+                        else if (toAsset.type == 1 || toAsset.type == 2) toAsset.amount = Math.max(0.0, toAsset.amount - inDelta);
                         db.assetAccountDao().update(toAsset);
                     }
                 }
             } else if (assetId != 0) {
                 AssetAccount asset = db.assetAccountDao().getAssetByIdSync(assetId);
                 if (asset != null) {
+                    double delta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                            getApplicationContext(), amount, t.currencySymbol, asset.currencySymbol);
+                    t.assetAmount = delta;
                     if (asset.type == 0) {
-                        if (type == 1) asset.amount += amount;
-                        else asset.amount -= amount;
+                        if (type == 1) asset.amount += delta;
+                        else asset.amount -= delta;
                     } else if (asset.type == 1 || asset.type == 2) {
-                        if (type == 1) asset.amount -= amount;
-                        else asset.amount += amount;
+                        if (type == 1) asset.amount -= delta;
+                        else asset.amount += delta;
                     }
                     db.assetAccountDao().update(asset);
                 }
             }
+
+            db.transactionDao().insert(t);
 
             // 👇👇👇 一键刷新所有桌面小组件 👇👇👇
             com.example.budgetapp.widget.WidgetUtils.updateAllWidgets(getApplicationContext());

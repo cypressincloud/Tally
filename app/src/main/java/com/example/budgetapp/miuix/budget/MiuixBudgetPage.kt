@@ -833,12 +833,15 @@ class MiuixBudgetPage(
         val catSpentMap = HashMap<String, Double>()
         for (t in expenses) {
             if (t.type != 0 || t.excludeFromBudget || t.date < startOfMonth || t.date > endOfMonth) continue
+            val eff = com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                appCtx, t.effectiveAmount, t.currencySymbol
+            )
             val isTransfer = "资产互转" == t.category
             if (!isTransfer) {
-                actualExpenseSoFar += t.effectiveAmount
+                actualExpenseSoFar += eff
             }
             if (detailedEnabled && t.category != null) {
-                catSpentMap[t.category] = (catSpentMap[t.category] ?: 0.0) + t.effectiveAmount
+                catSpentMap[t.category] = (catSpentMap[t.category] ?: 0.0) + eff
             }
         }
 
@@ -910,7 +913,10 @@ class MiuixBudgetPage(
         for (t in rangeExpenses) {
             if (t.type != 0 || t.excludeFromBudget || "资产互转" == t.category) continue
             val txDay = Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
-            dailyExpenseMap[txDay] = (dailyExpenseMap[txDay] ?: 0.0) + t.effectiveAmount
+            val eff = com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                appCtx, t.effectiveAmount, t.currencySymbol
+            )
+            dailyExpenseMap[txDay] = (dailyExpenseMap[txDay] ?: 0.0) + eff
         }
 
         val createDates = Array(sortedGoals.size) { i ->

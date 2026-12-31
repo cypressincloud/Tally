@@ -33,15 +33,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -898,6 +901,90 @@ private fun MiuixRecordEditorScreen(
                                     }
                                 }
                             }
+                        }
+
+                        // 跨币种自动换算实时预览
+                        val crossCurrencyHint = remember(
+                            isCurrencyEnabled,
+                            isAssetEnabled,
+                            currencySymbol,
+                            selectedAssetIndex,
+                            selectedTargetAssetIndex,
+                            selectableAssets,
+                            typeTabIndex,
+                            amountText,
+                            calcPreview
+                        ) {
+                            if (!isCurrencyEnabled || !isAssetEnabled) return@remember null
+                            val evalAmt = (if (hasCalcOp) calcPreview else amountText.trim().toDoubleOrNull()) ?: 0.0
+                            val txSym = currencySymbol.ifEmpty { "¥" }
+                            val txCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(txSym)
+                            val fromAsset = selectableAssets.getOrNull(selectedAssetIndex)?.takeIf { it.id > 0 }
+                            val toAsset = if (typeTabIndex == 4) {
+                                selectableAssets.getOrNull(selectedTargetAssetIndex)?.takeIf { it.id > 0 }
+                            } else null
+
+                            val parts = mutableListOf<String>()
+                            if (fromAsset != null) {
+                                val accSym = fromAsset.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+                                if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(txSym, accSym)) {
+                                    val accCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(accSym)
+                                    val rate = com.example.budgetapp.util.ExchangeRateManager.getEffectiveRateSync(context, txCode, accCode)
+                                    val action = when (typeTabIndex) {
+                                        1 -> "入账"
+                                        4 -> "转出扣款"
+                                        else -> "扣款"
+                                    }
+                                    val convertedText = if (evalAmt > 0.004) {
+                                        String.format(Locale.CHINA, " %s%.2f", accSym, evalAmt * rate)
+                                    } else ""
+                                    parts.add(
+                                        String.format(
+                                            Locale.CHINA,
+                                            "「%s」将按 1 %s ≈ %s %s %s%s",
+                                            fromAsset.name,
+                                            txCode,
+                                            com.example.budgetapp.util.ExchangeRateManager.formatRate(rate),
+                                            accCode,
+                                            action,
+                                            convertedText
+                                        )
+                                    )
+                                }
+                            }
+                            if (toAsset != null) {
+                                val toSym = toAsset.currencySymbol?.takeIf { it.isNotEmpty() } ?: "¥"
+                                if (!com.example.budgetapp.util.ExchangeRateManager.isSameCurrency(txSym, toSym)) {
+                                    val toCode = com.example.budgetapp.util.ExchangeRateManager.symbolToCurrencyCode(toSym)
+                                    val rate = com.example.budgetapp.util.ExchangeRateManager.getEffectiveRateSync(context, txCode, toCode)
+                                    val convertedText = if (evalAmt > 0.004) {
+                                        String.format(Locale.CHINA, " %s%.2f", toSym, evalAmt * rate)
+                                    } else ""
+                                    parts.add(
+                                        String.format(
+                                            Locale.CHINA,
+                                            "「%s」将按 1 %s ≈ %s %s 到账%s",
+                                            toAsset.name,
+                                            txCode,
+                                            com.example.budgetapp.util.ExchangeRateManager.formatRate(rate),
+                                            toCode,
+                                            convertedText
+                                        )
+                                    )
+                                }
+                            }
+                            parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                        }
+                        if (crossCurrencyHint != null) {
+                            Text(
+                                text = crossCurrencyHint,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 18.dp, end = 18.dp, bottom = 10.dp)
+                            )
                         }
 
                         HorizontalDivider(
@@ -1828,35 +1915,73 @@ private fun MiuixRecordEditorScreen(
             }
         }
 
-        // Currency Picker Dialog (原生 Miuix WindowDialog)
-        val currencySymbols = remember { listOf("¥", "$", "€", "£", "HK$", "NT$", "₩", "₽") }
-        WindowDialog(
-            show = showCurrencyDialog,
-            title = "选择货币单位",
-            onDismissRequest = { showCurrencyDialog = false }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                currencySymbols.chunked(4).forEach { rowSyms ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Currency Picker Dialog (原生 Miuix WindowDialog，与货币单位设置页 AllCurrencies 保持完全一致)
+        if (showCurrencyDialog) {
+            var currencyQuery by remember { mutableStateOf("") }
+            val filteredCurrencies = remember(currencyQuery) {
+                val q = currencyQuery.trim().lowercase()
+                if (q.isEmpty()) AllCurrencies else AllCurrencies.filter {
+                    it.code.lowercase().contains(q) ||
+                        it.name.lowercase().contains(q) ||
+                        it.symbol.lowercase().contains(q)
+                }
+            }
+            WindowDialog(
+                show = showCurrencyDialog,
+                title = "选择货币单位",
+                onDismissRequest = { showCurrencyDialog = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextField(
+                        value = currencyQuery,
+                        onValueChange = { currencyQuery = it },
+                        label = "搜索币种名称或代码",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
                     ) {
-                        rowSyms.forEach { sym ->
-                            TextButton(
-                                text = sym,
-                                colors = if (sym == currencySymbol) {
-                                    ButtonDefaults.textButtonColorsPrimary()
-                                } else {
-                                    ButtonDefaults.textButtonColors()
-                                },
-                                onClick = {
-                                    currencySymbol = sym
-                                    showCurrencyDialog = false
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            filteredCurrencies.forEach { item ->
+                                val selected = item.symbol == currencySymbol
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) MiuixTheme.colorScheme.primary
+                                            else MiuixTheme.colorScheme.secondaryContainer
+                                        )
+                                        .clickable {
+                                            currencySymbol = item.symbol
+                                            showCurrencyDialog = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "${item.symbol} ${item.name}",
+                                        fontSize = 13.sp,
+                                        color = if (selected) {
+                                            MiuixTheme.colorScheme.onPrimary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSecondaryContainer
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
+                    TextButton(
+                        text = "关闭",
+                        onClick = { showCurrencyDialog = false },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

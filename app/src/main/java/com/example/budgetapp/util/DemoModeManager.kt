@@ -55,7 +55,11 @@ object DemoModeManager {
         "key_renewal_list_json",
         "weekday_overtime_rate",
         "holiday_overtime_rate",
-        "monthly_base_salary"
+        "monthly_base_salary",
+        "enable_currency",
+        "single_currency_mode",
+        "default_currency_code",
+        "default_currency_symbol"
     )
 
     @JvmStatic
@@ -265,9 +269,13 @@ object DemoModeManager {
         editor.putFloat("budget_cat_医疗", 250f)
         editor.putFloat("budget_cat_教育", 250f)
 
-        // 开启资产与明细模块，设置默认资产与薪资标准
+        // 开启资产、明细与多币种汇率模块，设置默认资产与薪资标准
         editor.putBoolean("key_enable_assets_module", true)
         editor.putBoolean("enable_details_module", true)
+        editor.putBoolean("enable_currency", true)
+        editor.putBoolean("single_currency_mode", true)
+        editor.putString("default_currency_code", "CNY")
+        editor.putString("default_currency_symbol", "¥")
         editor.putInt("key_default_asset_id", defaultAssetId)
         editor.putFloat("weekday_overtime_rate", 65f)
         editor.putFloat("holiday_overtime_rate", 130f)
@@ -406,6 +414,17 @@ object DemoModeManager {
                 assetCategory = "现金"
                 updateTime = nowMs - 5000L
             },
+            // 外币资产账户（演示多币种与自动汇率换算）
+            AssetAccount("招行美元现汇", 1280.00, 0).apply {
+                assetCategory = "银行卡"
+                currencySymbol = "$"
+                updateTime = nowMs - 5200L
+            },
+            AssetAccount("香港八达通", 620.00, 0).apply {
+                assetCategory = "线上钱包"
+                currencySymbol = "HK$"
+                updateTime = nowMs - 5400L
+            },
             // 理财 (type = 3)
             AssetAccount("招商一年定期存款", 50000.00, 3).apply {
                 isFixedTerm = true
@@ -482,6 +501,8 @@ object DemoModeManager {
         val idCredit = assetIdOf("招商银行信用卡")
         val idHuabei = assetIdOf("支付宝花呗")
         val idBaitiao = assetIdOf("京东白条")
+        val idUsd = assetIdOf("招行美元现汇")
+        val idHkd = assetIdOf("香港八达通")
 
         // 2. 储蓄目标（包含优先目标、进行中目标与已完成目标）
         val goalDao = db.goalDao()
@@ -707,11 +728,29 @@ object DemoModeManager {
             tags = "咖啡续命,周末探店"
         }
 
+        // 7) 【多币种与跨币种自动换算】演示账单（美元订阅 / 港币消费 / 外币刷人民币信用卡）
+        txs += makeTx(dateTs(today.minusDays(1), 10, 5), 0, "娱乐", "游戏会员", 20.00, "ChatGPT Plus 月度订阅", "OpenAI（美元直扣）", idUsd, currency = "$").apply {
+            assetAmount = 20.00
+            tags = "海外订阅"
+        }
+        txs += makeTx(dateTs(today.minusDays(2), 16, 40), 0, "娱乐", "游戏会员", 14.99, "Steam 独立游戏购入", "Steam（人民币卡跨币种扣款）", idCredit, currency = "$").apply {
+            assetAmount = ExchangeRateManager.convertAmountSync(context, 14.99, "$", "¥")
+            tags = "海外订阅"
+        }
+        txs += makeTx(dateTs(today.minusDays(4), 13, 15), 0, "餐饮", "午餐", 68.00, "港式烧腊双拼饭", "中环茶餐厅（港币扣款）", idHkd, currency = "HK$").apply {
+            assetAmount = 68.00
+            tags = "跨境消费"
+        }
+        txs += makeTx(dateTs(today.minusDays(7), 18, 25), 0, "购物", "日用百货", 2480.0, "免税店伴手礼", "东京羽田免税店（日元刷招行卡）", idCredit, currency = "JP¥").apply {
+            assetAmount = ExchangeRateManager.convertAmountSync(context, 2480.0, "JP¥", "¥")
+            tags = "跨境消费"
+        }
+
         // 清空并写入演示专用常用标签库（关闭演示模式时自动还原用户真实标签库）
         context.getSharedPreferences(TAG_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         TagManager.recordUsedTags(
             context,
-            listOf("日常通勤", "咖啡续命", "周末探店", "出差", "团队聚餐", "数码升级", "健身计划", "双十二")
+            listOf("日常通勤", "咖啡续命", "周末探店", "出差", "团队聚餐", "数码升级", "健身计划", "双十二", "海外订阅", "跨境消费")
         )
 
         db.transactionDao().insertAll(txs)
@@ -761,12 +800,13 @@ object DemoModeManager {
         assetId: Int,
         excludeBudget: Boolean = false,
         settled: Boolean = true,
-        recurringId: Int = 0
+        recurringId: Int = 0,
+        currency: String = "¥"
     ): Transaction {
         return Transaction(dateMs, type, category, amount, note, remark).apply {
             this.subCategory = subCategory
             this.assetId = assetId
-            this.currencySymbol = "¥"
+            this.currencySymbol = currency
             this.excludeFromBudget = excludeBudget
             this.isSettled = settled
             this.recurringRuleId = recurringId

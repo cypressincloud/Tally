@@ -1564,8 +1564,15 @@ class MiuixDetailsPage(
             fp = fp * 31L + (if (tx.hasReimbursement()) 1L else 0L)
             fp = fp * 31L + java.lang.Double.doubleToLongBits(tx.reimbursedAmount)
             if (tx.isSettled && tx.type != 2 && "资产互转" != tx.category) {
-                if (tx.type == 1) income += tx.amount
-                else if (tx.type == 0) expense += tx.effectiveAmount
+                if (tx.type == 1) {
+                    income += com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                        activity, tx.amount, tx.currencySymbol
+                    )
+                } else if (tx.type == 0) {
+                    expense += com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                        activity, tx.effectiveAmount, tx.currencySymbol
+                    )
+                }
             }
             val ld = Instant.ofEpochMilli(tx.date).atZone(zone).toLocalDate()
             val key = ld.format(DETAILS_DAY_KEY_FMT)

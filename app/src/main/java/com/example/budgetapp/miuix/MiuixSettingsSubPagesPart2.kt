@@ -7,8 +7,13 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,27 +45,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.budgetapp.database.AppDatabase
 import com.example.budgetapp.database.AssetAccount
 import com.example.budgetapp.ui.AssetCategorySettingsActivity
 import com.example.budgetapp.util.AutoAssetManager
 import com.example.budgetapp.util.AutoTrackLogManager
 import com.example.budgetapp.util.CategoryManager
+import com.example.budgetapp.util.HapticUtils
 import com.example.budgetapp.util.KeywordManager
 import com.example.budgetapp.util.ThemeConfig
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
@@ -326,9 +349,9 @@ object MiuixCurrencySettingsEntry {
     }
 }
 
-private data class CurrencyDef(val code: String, val symbol: String, val name: String)
+internal data class CurrencyDef(val code: String, val symbol: String, val name: String)
 
-private val AllCurrencies = listOf(
+internal val AllCurrencies = listOf(
     CurrencyDef("CNY", "¥", "人民币"), CurrencyDef("USD", "$", "美元"),
     CurrencyDef("EUR", "€", "欧元"), CurrencyDef("GBP", "£", "英镑"),
     CurrencyDef("HKD", "HK$", "港币"), CurrencyDef("TWD", "NT$", "新台币"),
@@ -597,48 +620,27 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                 item {
                     val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
                     val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
-                    SmallTitle(text = "点击分类可编辑、删除或管理二级分类")
+                    SmallTitle(text = "点击编辑或管理二级分类，长按拖动调整顺序")
                     MiuixSubPageCard(modifier = Modifier.fillMaxWidth()) {
-                        FlowRow(
+                        MiuixReorderableFlowChips(
+                            items = currentList,
+                            isCustomBg = isCustomBg,
+                            isDark = isDark,
+                            isFixed = { it == "自定义" },
+                            onClickItem = { cat -> editingCategory = cat },
+                            onOrderCommitted = { reordered ->
+                                if (selectedTab == 0) {
+                                    CategoryManager.saveExpenseCategories(context, reordered)
+                                    expenseCats = CategoryManager.getExpenseCategories(context)
+                                } else {
+                                    CategoryManager.saveIncomeCategories(context, reordered)
+                                    incomeCats = CategoryManager.getIncomeCategories(context)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            currentList.forEach { cat ->
-                                val isFixed = cat == "自定义"
-                                val chipBgMod = if (isCustomBg) {
-                                    Modifier.miuixLiveGlass(
-                                        cornerRadius = 12.dp,
-                                        tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
-                                        tintAlpha = if (isDark) (if (isFixed) 64 else 112) else (if (isFixed) 86 else 138),
-                                        blurRadiusDp = 18f
-                                    )
-                                } else {
-                                    Modifier.background(
-                                        MiuixTheme.colorScheme.secondaryContainer.copy(
-                                            alpha = if (isFixed) 0.5f else 1f
-                                        )
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .then(chipBgMod)
-                                        .clickable(enabled = !isFixed) { editingCategory = cat }
-                                        .padding(horizontal = 14.dp, vertical = 9.dp)
-                                ) {
-                                    Text(
-                                        text = cat,
-                                        fontSize = 14.sp,
-                                        color = MiuixTheme.colorScheme.onSecondaryContainer.copy(
-                                            alpha = if (isFixed) 0.6f else 1f
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                                .padding(16.dp)
+                        )
                     }
                 }
             }
@@ -695,12 +697,15 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
             var renameText by remember { mutableStateOf("") }
             var subList by remember { mutableStateOf<List<String>>(emptyList()) }
             var newSubText by remember { mutableStateOf("") }
+            var pendingDeleteSub by remember { mutableStateOf<String?>(null) }
+            val hostView = LocalView.current
             LaunchedEffect(editingCategory) {
                 val c = editingCategory
                 if (c != null) {
                     renameText = c
                     subList = CategoryManager.getSubCategories(context, c)
                     newSubText = ""
+                    pendingDeleteSub = null
                 }
             }
 
@@ -724,43 +729,34 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                         )
                         if (subCatEnabled) {
                             Text(
-                                text = "二级分类 (${subList.size})",
+                                text = "二级分类 (${subList.size}) · 长按拖动排序，点击删除",
                                 fontSize = 13.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                             if (subList.isNotEmpty()) {
                                 val isCustomBg = remember(context) { ThemeConfig.isMiuixCustomBgActive(context) }
                                 val isDark = remember(context) { ThemeConfig.isMiuixEffectiveDark(context) }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    subList.forEach { sub ->
-                                        val subChipMod = if (isCustomBg) {
-                                            Modifier.miuixLiveGlass(
-                                                cornerRadius = 10.dp,
-                                                tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
-                                                tintAlpha = if (isDark) 118 else 144,
-                                                blurRadiusDp = 16f
-                                            )
-                                        } else {
-                                            Modifier.background(MiuixTheme.colorScheme.secondaryContainer)
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .then(subChipMod)
-                                                .clickable {
-                                                    val next = subList.filter { it != sub }
-                                                    CategoryManager.saveSubCategories(context, targetCat, next)
-                                                    subList = next
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(text = "$sub ×", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSecondaryContainer)
-                                        }
-                                    }
-                                }
+                                MiuixReorderableFlowChips(
+                                    items = subList,
+                                    isCustomBg = isCustomBg,
+                                    isDark = isDark,
+                                    cornerRadius = 10.dp,
+                                    horizontalSpacing = 8.dp,
+                                    verticalSpacing = 8.dp,
+                                    chipHorizontalPadding = 10.dp,
+                                    chipVerticalPadding = 6.dp,
+                                    fontSize = 13.sp,
+                                    labelFor = { "$it ×" },
+                                    onClickItem = { sub ->
+                                        HapticUtils.tap(hostView)
+                                        pendingDeleteSub = sub
+                                    },
+                                    onOrderCommitted = { reordered ->
+                                        CategoryManager.saveSubCategories(context, targetCat, reordered)
+                                        subList = reordered
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -827,11 +823,282 @@ internal fun MiuixCategorySettingsScreen(onBack: () -> Unit) {
                     }
                 }
 
+            val subToDelete = pendingDeleteSub
+            WindowDialog(
+                show = subToDelete != null,
+                title = "删除二级分类",
+                summary = "确定要删除二级分类「${subToDelete ?: ""}」吗？已记录的历史账单不受影响。",
+                onDismissRequest = { pendingDeleteSub = null }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { pendingDeleteSub = null },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = "确认删除",
+                        onClick = {
+                            val del = pendingDeleteSub
+                            if (del != null) {
+                                val next = subList.filter { it != del }
+                                CategoryManager.saveSubCategories(context, targetCat, next)
+                                subList = next
+                                HapticUtils.confirm(hostView)
+                                Toast.makeText(context, "已删除二级分类 $del", Toast.LENGTH_SHORT).show()
+                            }
+                            pendingDeleteSub = null
+                        },
+                        colors = ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.errorContainer,
+                            textColor = MiuixTheme.colorScheme.onErrorContainer
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             MiuixPresetCategoryDialogs(
                 context = context,
                 controller = presetController
             )
         }
+}
+
+/**
+ * 通用多行流式胶囊长按拖动排序组件（同时服务于一级分类与二级分类）：
+ * - 长按任意可排序胶囊后浮起高亮（微放大 + 阴影 + 置顶），可在多行流式布局中自由上下左右拖动换位；
+ * - 使用视觉锚点与布局槽位差值计算位移，跨行换位时 0 跳变、完全跟手；
+ * - 松手后使用弹簧动画平滑归位并淡出浮起样式，立即持久化新顺序。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MiuixReorderableFlowChips(
+    items: List<String>,
+    isCustomBg: Boolean,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+    horizontalSpacing: Dp = 10.dp,
+    verticalSpacing: Dp = 10.dp,
+    chipHorizontalPadding: Dp = 14.dp,
+    chipVerticalPadding: Dp = 9.dp,
+    fontSize: TextUnit = 14.sp,
+    isFixed: (String) -> Boolean = { false },
+    labelFor: (String) -> String = { it },
+    onClickItem: (String) -> Unit,
+    onOrderCommitted: (List<String>) -> Unit
+) {
+    val hostView = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    val ordered = remember { mutableStateListOf<String>() }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragVisualTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var settlingKey by remember { mutableStateOf<String?>(null) }
+    val settlingOffsetX = remember { Animatable(0f) }
+    val settlingOffsetY = remember { Animatable(0f) }
+    val itemRects = remember { mutableStateMapOf<String, Rect>() }
+    var lastSwapMs by remember { mutableStateOf(0L) }
+
+    // 外部列表变化（增删/切换标签）且未在拖动时同步内部列表
+    LaunchedEffect(items) {
+        if (draggingKey == null) {
+            ordered.clear()
+            ordered.addAll(items)
+        }
+    }
+
+    fun finishDrag(key: String) {
+        val layoutRect = itemRects[key]
+        val residual = if (layoutRect != null) {
+            dragVisualTopLeft - layoutRect.topLeft
+        } else {
+            Offset.Zero
+        }
+        val finalOrder = ordered.toList()
+        draggingKey = null
+        settlingKey = key
+        HapticUtils.tick(hostView, HapticUtils.Scope.DRAG_REORDER)
+        if (finalOrder != items) {
+            onOrderCommitted(finalOrder)
+        }
+        scope.launch {
+            settlingOffsetX.snapTo(residual.x)
+            settlingOffsetY.snapTo(residual.y)
+            launch {
+                settlingOffsetX.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 480f))
+            }
+            launch {
+                settlingOffsetY.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 480f))
+            }
+        }.invokeOnCompletion {
+            if (settlingKey == key) {
+                settlingKey = null
+            }
+        }
+    }
+
+    val shape = RoundedCornerShape(cornerRadius)
+    val restBgColor = MiuixTheme.colorScheme.secondaryContainer
+    val dragBgColor = if (isDark) MiuixTheme.colorScheme.surfaceContainerHigh else Color.White
+
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing)
+    ) {
+        ordered.forEach { cat ->
+            key(cat) {
+            val fixed = isFixed(cat)
+            val isDragging = draggingKey == cat
+            val isSettling = settlingKey == cat
+            val isOtherDragging = draggingKey != null && !isDragging
+            val liftProgress by animateFloatAsState(
+                targetValue = if (isDragging) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 480f),
+                label = "chipLift"
+            )
+            val chipAlpha by animateFloatAsState(
+                targetValue = if (isOtherDragging) 0.76f else 1f,
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 480f),
+                label = "chipDim"
+            )
+            val currentRect = itemRects[cat]
+            val tx = when {
+                isDragging && currentRect != null -> dragVisualTopLeft.x - currentRect.left
+                isSettling -> settlingOffsetX.value
+                else -> 0f
+            }
+            val ty = when {
+                isDragging && currentRect != null -> dragVisualTopLeft.y - currentRect.top
+                isSettling -> settlingOffsetY.value
+                else -> 0f
+            }
+            val scale = 1f + 0.06f * liftProgress
+            val elevationPx = with(density) { (8.dp * liftProgress).toPx() }
+            val animatedBg = lerp(restBgColor.copy(alpha = if (fixed) 0.5f else 1f), dragBgColor, liftProgress)
+            val borderAlpha = (if (isDark) 0.30f else 0.16f) * liftProgress
+
+            val bgMod = if (liftProgress > 0.01f) {
+                Modifier
+                    .clip(shape)
+                    .background(animatedBg)
+                    .border(
+                        width = 0.75.dp,
+                        color = MiuixTheme.colorScheme.primary.copy(alpha = borderAlpha * 2.5f),
+                        shape = shape
+                    )
+            } else if (isCustomBg) {
+                Modifier
+                    .clip(shape)
+                    .miuixLiveGlass(
+                        cornerRadius = cornerRadius,
+                        tintBaseColor = MiuixTheme.colorScheme.secondaryContainer,
+                        tintAlpha = if (isDark) (if (fixed) 64 else 112) else (if (fixed) 86 else 138),
+                        blurRadiusDp = 18f
+                    )
+            } else {
+                Modifier
+                    .clip(shape)
+                    .background(restBgColor.copy(alpha = if (fixed) 0.5f else 1f))
+            }
+
+            val dragMod = if (fixed) {
+                Modifier
+            } else {
+                Modifier.pointerInput(cat) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = {
+                            val startRect = itemRects[cat] ?: return@detectDragGesturesAfterLongPress
+                            settlingKey = null
+                            draggingKey = cat
+                            dragVisualTopLeft = startRect.topLeft
+                            lastSwapMs = 0L
+                            HapticUtils.longPress(hostView, HapticUtils.Scope.DRAG_REORDER)
+                        },
+                        onDragEnd = {
+                            if (draggingKey == cat) finishDrag(cat)
+                        },
+                        onDragCancel = {
+                            if (draggingKey == cat) finishDrag(cat)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            if (draggingKey != cat) return@detectDragGesturesAfterLongPress
+                            dragVisualTopLeft += dragAmount
+
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastSwapMs < 110L) return@detectDragGesturesAfterLongPress
+
+                            val curRect = itemRects[cat] ?: return@detectDragGesturesAfterLongPress
+                            val visualCenter = Offset(
+                                dragVisualTopLeft.x + curRect.width * 0.5f,
+                                dragVisualTopLeft.y + curRect.height * 0.5f
+                            )
+                            val fromIdx = ordered.indexOf(cat)
+                            if (fromIdx < 0) return@detectDragGesturesAfterLongPress
+
+                            val hitTarget = ordered.firstOrNull { candidate ->
+                                candidate != cat && !isFixed(candidate) &&
+                                    (itemRects[candidate]?.contains(visualCenter) == true)
+                            }
+                            if (hitTarget != null) {
+                                val toIdx = ordered.indexOf(hitTarget)
+                                if (toIdx >= 0 && toIdx != fromIdx) {
+                                    val moved = ordered.removeAt(fromIdx)
+                                    ordered.add(toIdx, moved)
+                                    lastSwapMs = now
+                                    HapticUtils.tick(hostView, HapticUtils.Scope.DRAG_REORDER)
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        itemRects[cat] = coords.boundsInParent()
+                    }
+                    .zIndex(if (isDragging) 10f else if (isSettling) 9f else 0f)
+                    .graphicsLayer {
+                        translationX = tx
+                        translationY = ty
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = chipAlpha
+                        this.shape = shape
+                        shadowElevation = elevationPx
+                        ambientShadowColor = Color.Black.copy(alpha = (if (isDark) 0.36f else 0.10f) * liftProgress)
+                        spotShadowColor = Color.Black.copy(alpha = (if (isDark) 0.45f else 0.16f) * liftProgress)
+                        clip = false
+                    }
+                    .then(bgMod)
+                    .then(dragMod)
+                    .clickable(enabled = !fixed && draggingKey == null && settlingKey == null) {
+                        onClickItem(cat)
+                    }
+                    .padding(horizontal = chipHorizontalPadding, vertical = chipVerticalPadding)
+            ) {
+                Text(
+                    text = labelFor(cat),
+                    fontSize = fontSize,
+                    color = if (isDragging) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSecondaryContainer.copy(alpha = if (fixed) 0.6f else 1f)
+                    }
+                )
+            }
+            }
+        }
+    }
 }
 
 // =====================================================================

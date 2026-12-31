@@ -970,6 +970,9 @@ private fun AiDraftCard(
     val expenseGreen = remember(context) { Color(MiuixViewStyler.resolveColor(context, R.color.expense_green)) }
     val incomeRed = remember(context) { Color(MiuixViewStyler.resolveColor(context, R.color.income_red)) }
     val timeFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
+    val appPrefs = remember(context) { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val isCurrencyEnabled = appPrefs.getBoolean("enable_currency", false)
+    val defaultCurrencySymbol = appPrefs.getString("default_currency_symbol", "¥") ?: "¥"
 
     val d = entry.draft
     var editType by remember(entry.id, d.type, d.isTransfer) {
@@ -1026,7 +1029,7 @@ private fun AiDraftCard(
         copy.fromAssetId = if (editType == 2) editFromAssetId else 0
         copy.toAssetId = if (editType == 2) editToAssetId else 0
         copy.ledgerId = editLedgerId
-        copy.currencySymbol = d.currencySymbol
+        copy.currencySymbol = d.currencySymbol.orEmpty().ifBlank { defaultCurrencySymbol }
         copy.discount = d.discount
         copy.transferFee = d.transferFee
         copy.photoPath = d.photoPath
@@ -1078,11 +1081,15 @@ private fun AiDraftCard(
                     d.type == 1 -> "+"
                     else -> "-"
                 }
-                val sym = d.currencySymbol.orEmpty().ifBlank { "¥" }
+                val displaySym = if (isCurrencyEnabled) {
+                    d.currencySymbol.orEmpty().ifBlank { defaultCurrencySymbol }
+                } else {
+                    ""
+                }
                 val isMasked = com.example.budgetapp.util.PrivacyMaskManager.isMasked
                 Text(
                     text = if (isMasked) com.example.budgetapp.util.PrivacyMaskManager.MASK_TEXT
-                    else String.format(Locale.CHINA, "%s%s%.2f", prefix, sym, d.amount),
+                    else String.format(Locale.CHINA, "%s%s%.2f", prefix, displaySym, d.amount),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = typeColor

@@ -613,12 +613,18 @@ public final class FloatingConfirmWindowHelper {
                             ? selectedLedgerIdFinal
                             : com.example.budgetapp.util.LedgerManager.getDefaultLedgerIdSync(appCtx);
 
-                    db.transactionDao().insert(tx);
                     if (txType == 2) {
                         if (assetId > 0) {
                             AssetAccount fromAcc = db.assetAccountDao().getAssetByIdSync(assetId);
                             if (fromAcc != null) {
-                                double outDelta = finalAmount + Math.max(0.0, transferFeeFinal);
+                                double baseDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                        appCtx, finalAmount, tx.currencySymbol, fromAcc.currencySymbol);
+                                double feeDelta = transferFeeFinal > 0.004
+                                        ? com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                        appCtx, transferFeeFinal, tx.currencySymbol, fromAcc.currencySymbol)
+                                        : 0.0;
+                                tx.assetAmount = baseDelta;
+                                double outDelta = baseDelta + feeDelta;
                                 if (fromAcc.type == 0) fromAcc.amount -= outDelta;
                                 else if (fromAcc.type == 1 || fromAcc.type == 2) fromAcc.amount += outDelta;
                                 fromAcc.updateTime = System.currentTimeMillis();
@@ -628,8 +634,11 @@ public final class FloatingConfirmWindowHelper {
                         if (transferTargetIdFinal > 0 && transferTargetIdFinal != assetId) {
                             AssetAccount toAcc = db.assetAccountDao().getAssetByIdSync(transferTargetIdFinal);
                             if (toAcc != null) {
-                                if (toAcc.type == 0) toAcc.amount += finalAmount;
-                                else if (toAcc.type == 1 || toAcc.type == 2) toAcc.amount = Math.max(0.0, toAcc.amount - finalAmount);
+                                double inDelta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                        appCtx, finalAmount, tx.currencySymbol, toAcc.currencySymbol);
+                                tx.targetAssetAmount = inDelta;
+                                if (toAcc.type == 0) toAcc.amount += inDelta;
+                                else if (toAcc.type == 1 || toAcc.type == 2) toAcc.amount = Math.max(0.0, toAcc.amount - inDelta);
                                 toAcc.updateTime = System.currentTimeMillis();
                                 db.assetAccountDao().update(toAcc);
                             }
@@ -637,12 +646,21 @@ public final class FloatingConfirmWindowHelper {
                     } else if (assetId > 0) {
                         AssetAccount acc = db.assetAccountDao().getAssetByIdSync(assetId);
                         if (acc != null) {
-                            if (txType == 1) acc.amount += finalAmount;
-                            else if (txType == 0) acc.amount -= finalAmount;
+                            double delta = com.example.budgetapp.util.ExchangeRateManager.convertAmountSync(
+                                    appCtx, finalAmount, tx.currencySymbol, acc.currencySymbol);
+                            tx.assetAmount = delta;
+                            if (acc.type == 0) {
+                                if (txType == 1) acc.amount += delta;
+                                else if (txType == 0) acc.amount -= delta;
+                            } else if (acc.type == 1 || acc.type == 2) {
+                                if (txType == 1) acc.amount -= delta;
+                                else if (txType == 0) acc.amount += delta;
+                            }
                             acc.updateTime = System.currentTimeMillis();
                             db.assetAccountDao().update(acc);
                         }
                     }
+                    db.transactionDao().insert(tx);
                     BackupManager.triggerAutoUploadIfEnabled(appCtx);
                 });
 

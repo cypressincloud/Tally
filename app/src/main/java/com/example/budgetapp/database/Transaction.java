@@ -88,6 +88,14 @@ public class Transaction {
     @androidx.room.ColumnInfo(defaultValue = "0.0")
     public double transferFee = 0.0;
 
+    // 【多币种】跨币种记账时实际扣减/入账到己方账户(assetId)的本币金额（0 表示与 amount 同币种）
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double assetAmount = 0.0;
+
+    // 【多币种】跨币种转账(type == 2)时实际入账到目标账户(targetAssetId)的本币金额（0 表示与 amount 同币种）
+    @androidx.room.ColumnInfo(defaultValue = "0.0")
+    public double targetAssetAmount = 0.0;
+
     public boolean hasTags() {
         return tags != null && !tags.trim().isEmpty();
     }

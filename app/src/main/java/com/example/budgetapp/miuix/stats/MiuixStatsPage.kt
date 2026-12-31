@@ -2245,19 +2245,24 @@ class MiuixStatsPage(
             }
 
             if (t.type == 1) {
+                val incAmt = com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                    activity, t.amount, t.currencySymbol
+                )
                 if ("加班" == t.category) {
-                    overtimeTotal += t.amount
+                    overtimeTotal += incAmt
                     overtimeCount++
                 } else {
-                    totalIncome += t.amount
+                    totalIncome += incAmt
                     if (idx != -1) {
-                        incomeMap[idx] = (incomeMap[idx] ?: 0.0) + t.amount
+                        incomeMap[idx] = (incomeMap[idx] ?: 0.0) + incAmt
                         val cat = t.category ?: "其他"
-                        incomePieCats[cat] = (incomePieCats[cat] ?: 0.0) + t.amount
+                        incomePieCats[cat] = (incomePieCats[cat] ?: 0.0) + incAmt
                     }
                 }
             } else if (t.type == 0) {
-                val eff = t.effectiveAmount
+                val eff = com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                    activity, t.effectiveAmount, t.currencySymbol
+                )
                 totalExpense += eff
                 if (idx != -1) {
                     expenseMap[idx] = (expenseMap[idx] ?: 0.0) + eff
@@ -2302,7 +2307,11 @@ class MiuixStatsPage(
 
             if (t.hasTags()) {
                 val tagList = TagManager.parseTags(t.tags)
-                val contribution = if (t.type == 0) t.effectiveAmount else 0.0
+                val contribution = if (t.type == 0) {
+                    com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                        activity, t.effectiveAmount, t.currencySymbol
+                    )
+                } else 0.0
                 for (tg in tagList) {
                     tagCountMap[tg] = (tagCountMap[tg] ?: 0) + 1
                     tagSumMap[tg] = (tagSumMap[tg] ?: 0.0) + contribution
@@ -2310,7 +2319,11 @@ class MiuixStatsPage(
             }
         }
 
-        val topExpenses = expenseList.sortedByDescending { it.effectiveAmount }.take(5)
+        val topExpenses = expenseList.sortedByDescending {
+            com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                activity, it.effectiveAmount, it.currencySymbol
+            )
+        }.take(5)
         val topPlaces = placeCountMap.keys
             .sortedWith(compareByDescending<String> { placeCountMap[it] ?: 0 }.thenByDescending { placeSumMap[it] ?: 0.0 })
             .take(5)
@@ -2413,9 +2426,13 @@ class MiuixStatsPage(
             for (i in 0 until 6) {
                 if (t.date >= buckets[i].second && t.date <= buckets[i].third) {
                     if (t.type == 1 && "加班" != t.category) {
-                        incArr[i] += t.amount
+                        incArr[i] += com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                            appCtx, t.amount, t.currencySymbol
+                        )
                     } else if (t.type == 0) {
-                        expArr[i] += t.effectiveAmount
+                        expArr[i] += com.example.budgetapp.util.ExchangeRateManager.convertToDefaultCurrencyIfNeeded(
+                            appCtx, t.effectiveAmount, t.currencySymbol
+                        )
                     }
                     break
                 }
